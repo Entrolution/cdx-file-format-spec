@@ -63,5 +63,19 @@ row('crdt holding a non-NFC string', '{"type":"paragraph","crdt":{"s":"cafe\\u03
 row('codeBlock tokens, non-NFC', '{"type":"codeBlock","children":[{"type":"text","value":"k"}],"tokens":[{"type":"keyword","value":"cafe\\u0301"}]}');
 console.log('SITE 3/7  asset resolution (resolver / _asset_reference_findings)');
 row('image src -> no such asset', '{"type":"image","src":"assets/images/GHOST.svg","alt":"x"}');
+// SITE 9 is not an `inTextMarks` consumer — it is the `attributes` barrier, which must reach
+// THROUGH the mark-content recursion once that exists. Without the flag threaded in, canon
+// merges inside `attributes` and rejects the merged non-NFC string: a conformant document
+// REJECTED, which is the defect this whole issue exists to remove, one position over.
+console.log('SITE 9  the attributes barrier, through a mark');
+{
+  const c = '{"version":"0.1","blocks":[{"type":"paragraph","attributes":{"semantic":{"@type":"Q","children":[{"type":"text","value":"x","marks":[{"type":"presentation:footnote","content":[{"type":"text","value":"cafe"},{"type":"text","value":"\\u0301"}]}]}]}},"children":[]}]}';
+  let canon: string;
+  try { canonicalContent({ manifest: '{}', content: c, dublinCore: DC }); canon = 'accepts'; }
+  catch { canon = 'THROWS'; }
+  console.log(`  split run in a footnote UNDER attributes  mark   schema=${v(parseStrictJson(c)) ? 'ok ' : 'BAD'} canon=${canon.padEnd(7)} scan=${collectStoredTextViolations(parseStrictJson(c))?.code ?? '—'}`);
+  console.log('  (must stay accepts/silent — a REJECT here means the barrier did not reach through the mark)');
+}
+
 console.log('SITE 8  _footnote_findings');
 row('a footnote mark with no target', '{"type":"paragraph","children":[{"type":"text","value":"t","marks":[{"type":"footnote","number":1}]}]}');
