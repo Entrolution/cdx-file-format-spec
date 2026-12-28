@@ -636,7 +636,25 @@ def _text_violation(s):
     return None
 
 
-def _walk_text_violations(value, out, in_derived=False, in_text_marks=False, key=None, blocked=False):
+# Position relative to a TEXT node's `marks`: "array" is the marks array, "mark" one of its
+# elements, "inert" anything beneath a mark that canonicalization carries as authored. None is
+# everywhere else, INCLUDING inside a mark's block-content arrays, which section 4.3.1 item 4
+# makes ordinary block content.
+def _element_at(at):
+    if at is None:
+        return None
+    return "mark" if at == "array" else "inert"
+
+
+def _member_at(node, key, at):
+    if at is None:
+        return "array" if key == "marks" and node.get("type") == "text" else None
+    if at == "mark" and key in BLOCK_CONTENT_KEYS and isinstance(node[key], list):
+        return None
+    return "inert"
+
+
+def _walk_text_violations(value, out, in_derived=False, at=None, key=None, blocked=False):
     """Record every section 4.3.2 item-2 violation class present in the HASHED material.
 
     Scans object KEYS as well as string values, and each maximal run of two or more
@@ -645,9 +663,9 @@ def _walk_text_violations(value, out, in_derived=False, in_text_marks=False, key
 
     Scope is what canonicalization HASHES: section 5.4.2's rows and both codes bind a
     "hashed object key or string value", and a field canon deletes (crdt, a measurement
-    display, a codeBlock tokens) is not hashed. Suppression stops at a TEXT NODE's marks,
-    which canon does not recurse into, so a derived field carried under such a mark
-    survives canonicalization and IS reported.
+    display, a codeBlock tokens) is not hashed. A TEXT NODE's mark is neither block nor text
+    node, so a derived field carried on one survives canonicalization and IS reported;
+    `at` (see _member_at) tracks that position.
     """
     if isinstance(value, str):
         if in_derived:
@@ -657,10 +675,8 @@ def _walk_text_violations(value, out, in_derived=False, in_text_marks=False, key
             out.add(v)
     elif isinstance(value, list):
         # The run rule applies only where the array holds block content; every string is still
-        # checked individually. Same key test as the merge, but canon skips a text node's `marks`
-        # and `content` occurs only there, so at that position this fires and the merge cannot.
-        # Elsewhere a run reported where canon merged is a REJECT on a document canon accepts.
-        in_content = (not blocked) and key in BLOCK_CONTENT_KEYS
+        # checked individually. Same key test as the merge.
+        in_content = at is None and (not blocked) and key in BLOCK_CONTENT_KEYS
         run, run_nodes = "", 0
         for el in value:
             if in_content and isinstance(el, dict) and el.get("type") == "text" and isinstance(el.get("value"), str):
@@ -670,7 +686,7 @@ def _walk_text_violations(value, out, in_derived=False, in_text_marks=False, key
                 if not in_derived and run_nodes >= 2 and unicodedata.normalize("NFC", run) != run:
                     out.add("non-nfc")
                 run, run_nodes = "", 0
-            _walk_text_violations(el, out, in_derived, in_text_marks, key, blocked)
+            _walk_text_violations(el, out, in_derived, _element_at(at), key, blocked)
         if not in_derived and run_nodes >= 2 and unicodedata.normalize("NFC", run) != run:
             out.add("non-nfc")
     elif isinstance(value, dict):
@@ -682,8 +698,8 @@ def _walk_text_violations(value, out, in_derived=False, in_text_marks=False, key
             _walk_text_violations(
                 v,
                 out,
-                in_derived or (not in_text_marks and _is_derived_field(value, k)),
-                in_text_marks or (k == "marks" and value.get("type") == "text"),
+                in_derived or (at is None and _is_derived_field(value, k)),
+                _member_at(value, k, at),
                 k,
                 blocked or k == CONTENT_BARRIER_KEY,
             )
@@ -1122,24 +1138,75 @@ def _is_packaged_asset_ref(v):
     return v.startswith("assets/") or _normalize_path(v).startswith("assets/")
 
 
-def _resolve_link_href_for_merge(m, asset_map):
-    """normalizeMarks' href resolution, WITHOUT resolveAssetRef's throw — branch order
-    mirrors canonicalize.ts `resolveLinkHrefForMerge` exactly: a `#` reference and a
-    scheme-bearing URL come back verbatim, THEN the map is consulted, and only a MISS that is
-    `assets/`-rooted becomes the placeholder. Consulting the map before testing the prefix
-    matters because buildAssetMap does not constrain an index entry's `path`: an entry whose
-    path escapes its category directory registers a key that is not `assets/`-rooted, and
-    gating the LOOKUP on that prefix would key two aliased hrefs differently and fail to merge
-    nodes the canonicalizer merges."""
-    if not (isinstance(m, dict) and m.get("type") == "link" and isinstance(m.get("href"), str)):
-        return m
-    href = m["href"]
-    if href.startswith("#") or re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", href):
-        return m
-    resolved = asset_map.get(_normalize_path(href))
-    if resolved is not None:
-        return dict(m, href=resolved)
-    return dict(m, href="\u0000unresolved-asset") if _is_packaged_asset_ref(href) else m
+def _resolve_ref_for_comparison(ref, external, asset_map):
+    """Section 4.3.1 item 2's resolution without the error, for comparing raw nodes. The map
+    comes before the `assets/` test because an index entry's `path` can escape its category
+    directory. A miss names its path only when there is a map to have missed."""
+    if external or ref.startswith("#") or re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:", ref):
+        return ref
+    path = _normalize_path(ref)
+    if asset_map is not None and path in asset_map:
+        return asset_map[path]
+    if not _is_packaged_asset_ref(ref):
+        return ref
+    return "\u0000unresolved-asset" if asset_map is None else "\u0000unresolved-asset:" + path
+
+
+def _comparable_mark(mark, asset_map, blocked):
+    """One mark of a TEXT node as section 4.3.1 leaves it before identifiers are relabelled:
+    its own link href resolved, its block-content arrays transformed, the rest as authored."""
+    if not isinstance(mark, dict):
+        return mark
+    out = dict(mark)
+    if mark.get("type") == "link" and isinstance(mark.get("href"), str):
+        out["href"] = _resolve_ref_for_comparison(mark["href"], False, asset_map)
+    for key in mark:
+        if key in BLOCK_CONTENT_KEYS and isinstance(mark[key], list):
+            out[key] = _comparable(mark[key], asset_map, key, blocked)
+    return out
+
+
+def _comparable_marks(marks, asset_map, blocked):
+    by_jcs = {_jcs(m): m for m in (_comparable_mark(m, asset_map, blocked) for m in marks)}
+    return [by_jcs[k] for k in sorted(by_jcs)]
+
+
+def _comparable(value, asset_map, key=None, blocked=False):
+    """Section 4.3.1 items 1 to 4 over raw content, used ONLY to decide whether two marks
+    are equal. Both sides of that comparison go through here, so its key order is immaterial."""
+    if isinstance(value, list):
+        out = []
+        for el in (_comparable(v, asset_map, key, blocked) for v in value):
+            prev = out[-1] if out else None
+            if (not blocked and key in BLOCK_CONTENT_KEYS and _is_plain_text(el) and _is_plain_text(prev)
+                    and _jcs(prev.get("marks", [])) == _jcs(el.get("marks", []))):
+                prev["value"] += el["value"]
+            else:
+                out.append(el)
+        return out
+    if not isinstance(value, dict):
+        return value
+    out = {}
+    for k, v in value.items():
+        if _is_derived_field(value, k):
+            continue
+        if k == "marks" and value.get("type") == "text":
+            if isinstance(v, list):
+                v = _comparable_marks(v, asset_map, blocked)
+                if not v:
+                    continue
+            out[k] = v
+            continue
+        out[k] = _comparable(v, asset_map, k, blocked or k == CONTENT_BARRIER_KEY)
+    field = {"image": "src", "svg": "src", "signature": "image"}.get(value.get("type")) if isinstance(value.get("type"), str) else None
+    if field is not None and isinstance(value.get(field), str):
+        out[field] = _resolve_ref_for_comparison(value[field], value.get("external") is True, asset_map)
+    return out
+
+
+def _is_plain_text(node):
+    return (isinstance(node, dict) and node.get("type") == "text" and isinstance(node.get("value"), str)
+            and set(node) <= {"type", "value", "marks"})
 
 
 def _merge_key(node, asset_map=None):
@@ -1151,10 +1218,7 @@ def _merge_key(node, asset_map=None):
 
     A packaged-asset link href resolves through `asset_map` exactly as normalizeMarks does,
     so hrefs naming the same bytes under different paths compare EQUAL (their nodes merge)
-    while hrefs naming different bytes stay distinct (their nodes do not). A miss falls back
-    to a placeholder rather than raising: canon rejects such a document outright, and
-    over-merging costs a missed collision where under-merging would be a FALSE
-    INTEGRITY-ERROR on a document canon accepts."""
+    while hrefs naming different bytes stay distinct (their nodes do not)."""
     if not (isinstance(node, dict) and node.get("type") == "text" and isinstance(node.get("value"), str)):
         return None
     kept = [k for k in node if not _is_derived_field(node, k)]
@@ -1162,10 +1226,7 @@ def _merge_key(node, asset_map=None):
         return None
     marks = node.get("marks")
     if isinstance(marks, list):
-        amap = asset_map or {}
-        masked = [_resolve_link_href_for_merge(m, amap) for m in marks]
-        keyed = sorted(_jcs(m) for m in masked)
-        normalized = "[" + ",".join(k for i, k in enumerate(keyed) if i == 0 or k != keyed[i - 1]) + "]"
+        normalized = _jcs(_comparable_marks(marks, asset_map, False))
     else:
         normalized = _jcs(marks if marks is not None else [])
     return normalized
@@ -1185,48 +1246,40 @@ def _drop_absorbed_text_nodes(arr, asset_map=None):
     return out
 
 
-def _walk_content(value, visit, in_marks=False, in_array=False, parent_key=None, in_text_marks=False, asset_map=None, blocked=False):
+def _walk_content(value, visit, in_marks=False, in_array=False, parent_key=None, at=None, asset_map=None, blocked=False):
     """Raw-content walk reproducing every canon transform that changes which ids exist:
     adjacent merge-eligible text nodes with equal mark sets collapse, marks identical
     within ONE TEXT NODE's array dedup, and derived fields drop. The last two are scoped
     like canon's: it normalizes `marks` under `case 'text'` alone (so a non-text node's
-    duplicate marks genuinely survive) and does NOT recurse into a text node's marks (so a
-    derived field carried on or under such a mark survives and its ids ARE relabelled)."""
+    duplicate marks genuinely survive), and a derived field carried on such a mark itself
+    survives and its ids ARE relabelled. A mark's block-content arrays are block content."""
     if isinstance(value, list):
         # Scoped exactly as the merge is (BLOCK_CONTENT_KEYS). This walk exists to reproduce
         # canon's view of which ids exist, so dropping a node where canon no longer merges
         # inverts the answer: canon rejects a duplicate id the document verdict never sees.
-        merges_here = (not blocked) and parent_key in BLOCK_CONTENT_KEYS
-        items = value if (in_text_marks or not merges_here) else _drop_absorbed_text_nodes(value, asset_map)
+        merges_here = at is None and (not blocked) and parent_key in BLOCK_CONTENT_KEYS
+        items = _drop_absorbed_text_nodes(value, asset_map) if merges_here else value
         for el in items:
-            _walk_content(el, visit, in_marks, True, parent_key, in_text_marks, asset_map, blocked)
+            _walk_content(el, visit, in_marks, True, parent_key, _element_at(at), asset_map, blocked)
         return
     if not isinstance(value, dict):
         return
     visit(value, in_marks, in_array, parent_key)
     for key in sorted(value.keys()):
-        if not in_text_marks and _is_derived_field(value, key):
+        if at is None and _is_derived_field(value, key):
             continue
         child = value[key]
-        if key == "marks" and value.get("type") == "text":
-            # canon's skip is `type == 'text' and key == 'marks'` with NO list test, so the
-            # subtree survives either way: in_text_marks must be set for a non-list `marks`
-            # too, or derived fields inside one are erased here and kept there. in_marks
-            # still requires a list, matching rewriteIds' dispatch.
-            if isinstance(child, list):
-                seen, deduped = set(), []
-                for mark in child:
-                    k = _jcs(mark)
-                    if k in seen:
-                        continue
+        child_at = _member_at(value, key, at)
+        is_marks = key == "marks" and isinstance(child, list)
+        if is_marks and child_at == "array":
+            seen, deduped = set(), []
+            for mark in child:
+                k = _jcs(_comparable_mark(mark, asset_map, blocked))
+                if k not in seen:
                     seen.add(k)
                     deduped.append(mark)
-                _walk_content(deduped, visit, True, False, key, True, asset_map, blocked)
-            else:
-                _walk_content(child, visit, False, False, key, True, asset_map, blocked)
-            continue
-        _walk_content(child, visit, key == "marks" and isinstance(child, list), False, key, in_text_marks, asset_map,
-                      blocked or key == CONTENT_BARRIER_KEY)
+            child = deduped
+        _walk_content(child, visit, is_marks, False, key, child_at, asset_map, blocked or key == CONTENT_BARRIER_KEY)
 
 
 def _collect_ids(content, asset_map=None):
@@ -1271,7 +1324,7 @@ def _content_reference_findings(data, cd):
     # The asset map decides which adjacent text nodes MERGE, so it decides which ids
     # survive into the namespace — without it two nodes linking to DIFFERENT assets
     # over-merge and a real collision goes unseen.
-    ids, duplicates = _collect_ids(content, _asset_map(data, cd))
+    ids, duplicates = _collect_ids(content, _complete_asset_map(data, cd))
     if duplicates:
         out.add("collision")
     defined = set(ids)
@@ -1573,7 +1626,7 @@ def annotation_anchor_dangling(data, cd):
     content = _content_value(data, cd)
     if content is None:
         return False
-    defined = set(_collect_ids(content, _asset_map(data, cd))[0])
+    defined = set(_collect_ids(content, _complete_asset_map(data, cd))[0])
     cdm = cd_map(cd)
     for path in sorted(_annotation_paths(data, cd)):
         text = part_text(data, cdm, path)
@@ -1682,6 +1735,27 @@ def _asset_map(data, cd):
             if isinstance(a.get("path"), str) and isinstance(a.get("hash"), str):
                 out[_normalize_path(f"assets/{category}/{a['path']}")] = a["hash"]
     return out
+
+
+def _complete_asset_map(data, cd):
+    """`_asset_map`, or None when a category did not load or its index is ambiguous: a path
+    missing from a partial map may name the same bytes as one present, so treating it as
+    distinct reports a false collision."""
+    if _unresolvable_categories(data, cd):
+        return None
+    seen = {}
+    for category in _asset_categories(data, cd):
+        if has_duplicate_key(part_text(data, cd_map(cd), f"assets/{category}/index.json")):
+            return None
+        for a in _asset_entries(_asset_index(data, cd, category)):
+            path, declared = a.get("path"), a.get("hash")
+            if not (isinstance(path, str) and isinstance(declared, str)):
+                continue
+            if not is_valid_content_hash(declared):
+                return None
+            if seen.setdefault(_normalize_path(f"assets/{category}/{path}"), declared) != declared:
+                return None
+    return _asset_map(data, cd)
 
 
 def asset_index_path_divergent(data, cd):
@@ -1921,7 +1995,8 @@ def _asset_reference_findings(data, cd):
     """Every unresolvable packaged-asset reference in the content, mirroring which nodes
     the canonicalizer actually resolves: `image`/`svg` `src` and `signature` `image`
     (honouring `external`), and a `link` mark href taken from the TEXT node that owns it —
-    the canonicalizer resolves link hrefs only under `case 'text'`. References into an
+    the canonicalizer resolves link hrefs only under `case 'text'`. A mark's block-content
+    arrays are resolved as any block content is. References into an
     unresolvable category are indeterminate and excluded."""
     content = _content_value(data, cd)
     if content is None:
@@ -1945,14 +2020,14 @@ def _asset_reference_findings(data, cd):
             return
         hits.append(normalized)
 
-    def walk(node, in_text_marks):
+    def walk(node, at):
         if isinstance(node, list):
             for x in node:
-                walk(x, in_text_marks)
+                walk(x, _element_at(at))
             return
         if not isinstance(node, dict):
             return
-        if not in_text_marks:
+        if at is None:
             t = node.get("type")
             if t in ("image", "svg"):
                 check(node.get("src"), node.get("external") is True)
@@ -1963,9 +2038,9 @@ def _asset_reference_findings(data, cd):
                     if isinstance(mk, dict) and mk.get("type") == "link":
                         check(mk.get("href"), False)
         for key, child in node.items():
-            walk(child, in_text_marks or (key == "marks" and node.get("type") == "text"))
+            walk(child, _member_at(node, key, at))
 
-    walk(content, False)
+    walk(content, None)
     return bool(hits)
 
 
@@ -1974,7 +2049,7 @@ def _presentation_reference_findings(data, cd):
     content = _content_value(data, cd)
     if content is None:
         return False
-    ids = _collect_ids(content, _asset_map(data, cd))[0]
+    ids = _collect_ids(content, _complete_asset_map(data, cd))[0]
     cdm = cd_map(cd)
     for entry in _presentation_entries(data, cd):
         path = entry.get("path")
@@ -2142,10 +2217,10 @@ def _footnote_findings(data, cd):
             return node["type"] == "codeBlock"
         return False
 
-    def walk(node, in_marks, in_text_marks=False):
+    def walk(node, in_marks, at=None):
         if isinstance(node, list):
             for x in node:
-                walk(x, in_marks, in_text_marks)
+                walk(x, in_marks, _element_at(at))
             return
         if not isinstance(node, dict):
             return
@@ -2167,15 +2242,11 @@ def _footnote_findings(data, cd):
             # guards clean cases: without it, a clean fixture the reference implementation
             # correctly reports as dangling would be confirmed loadable.
             #
-            # The erasure stops AT OR BELOW a TEXT node's `marks` — canon normalizes that
-            # subtree in place and then does not recurse into it, so a derived field carried
-            # there survives. `in_text_marks` is therefore STICKY once set, matching
-            # WalkContext.inTextMarks; an earlier version reused `in_marks`, which both reset
-            # at the next non-`marks` key and fired for a `marks` array on a non-text node.
-            if not in_text_marks and is_derived_field(node, key):
+            # A derived field carried on a TEXT node's mark survives, so the erasure is keyed
+            # on `at` and not on `in_marks`, which also fires for a non-text node's `marks`.
+            if at is None and is_derived_field(node, key):
                 continue
-            child_in_marks = key == "marks" and isinstance(child, list)
-            walk(child, child_in_marks, in_text_marks or (child_in_marks and t == "text"))
+            walk(child, key == "marks" and isinstance(child, list), _member_at(node, key, at))
 
     walk(content, False)
 
@@ -2263,7 +2334,7 @@ CONFIRMERS = {
 }
 
 
-def confirm_clean(name, data):
+def confirm_clean(name, data, tolerated=frozenset()):
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             z.namelist()
@@ -2333,7 +2404,7 @@ def confirm_clean(name, data):
         return "clean case out-of-hash annotation anchor carries a defective position"
     # B1b-2: a genuinely clean fixture's content tree must carry no unknown/malformed
     # block or mark — otherwise it would not be CLEAN. Independently re-derive.
-    findings = classify_content(data, cd)
+    findings = classify_content(data, cd) - tolerated
     if findings:
         return f"clean case content has block/mark classifier finding(s): {sorted(findings)}"
     # B1b-3b-1: a genuinely clean document must have required metadata, no dangling
@@ -2464,6 +2535,12 @@ def check():
                 n_malformed += 1
             else:
                 print(f"FAIL {name}: could not independently confirm {code} in case.cdx")
+                failures += 1
+        # An unknown namespaced mark leaves the document loadable, so all else must be clean.
+        if set(codes) == {"CDX-E-MARK-TYPE-UNKNOWN-NAMESPACED"}:
+            err = confirm_clean(name, data, frozenset({"mark_ns"}))
+            if err is not None:
+                print(f"FAIL {name}: {err}")
                 failures += 1
     if failures:
         print(f"{failures} defect(s) not independently confirmed.")

@@ -1,0 +1,32 @@
+{
+  "description": "Two footnote marks on one text node differ only in how the text of their `content` is split into nodes, and both carry the `anchor` id `n`. The text merges before marks are compared, so they are one mark and the id is defined once. CLEAN.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document"
+  ],
+  "clause": "Document Hashing section 4.3.1 items 3, 4",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:24bbbbe3082862e394f1aac3d04489eda66ee3ece7bea8ec2355b7bc357f02d7\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"}}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"presentation:footnote\",\"content\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"ab\"},{\"type\":\"text\",\"value\":\"n\",\"marks\":[{\"type\":\"anchor\",\"id\":\"n\"}]}]}]},{\"type\":\"presentation:footnote\",\"content\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"a\"},{\"type\":\"text\",\"value\":\"b\"},{\"type\":\"text\",\"value\":\"n\",\"marks\":[{\"type\":\"anchor\",\"id\":\"n\"}]}]}]}]}]}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Marks Equal After Merge\",\"creator\":\"A. Author\"}}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "IGNORE",
+      "atMost": "IGNORE"
+    },
+    "findings": []
+  }
+}

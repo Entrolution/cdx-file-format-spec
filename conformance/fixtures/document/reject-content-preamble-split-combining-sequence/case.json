@@ -1,5 +1,5 @@
 {
-  "description": "The same defect in an `academic:exercise-set` `preamble`, the sixth and last block-content position. Not redundant with the `hints` case: the two keys are declared on DIFFERENT blocks, so an implementation deriving its positions per-block can admit one and miss the other. Between them the corpus now exercises five of the six positions with a real document — the sixth, `content`, is a `presentation:footnote` mark's content, where the run rule fires but the merge does not, so it is deliberately left to the canonicalize vectors rather than pinned here.",
+  "description": "The same defect in an `academic:exercise-set` `preamble`, the sixth and last block-content position. Not redundant with the `hints` case: the two keys are declared on DIFFERENT blocks, so an implementation deriving its positions per-block can admit one and miss the other.",
   "layer": "document",
   "requires": [
     "container",

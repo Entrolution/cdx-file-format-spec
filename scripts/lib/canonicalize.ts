@@ -323,7 +323,7 @@ export function canonicalContent(parts: DocumentParts, options: CanonicalizeOpti
 
   const assetMap = buildAssetMap(manifest, parts.assetIndexes);
   const metadata = projectMetadata(dublinCore);
-  const canonicalizedContent = canon(content, assetMap);
+  const canonicalizedContent = canon(content, { resolveAsset: (ref, external) => resolveAssetRef(ref, assetMap, external) });
 
   // Validate stored-byte invariants (NFC, well-formed Unicode, safe integers) on
   // the transformed content *before* alpha-renaming, so the original id bytes are
@@ -519,7 +519,7 @@ export const BLOCK_CONTENT_KEYS: ReadonlySet<string> = new Set([
   'blocks',    // the root content array, and a phantom's content
   'caption',   // figure, subfigure — a rich caption array, not the string form
   'children',  // every text-bearing and container block, core and extension
-  'content',   // a `presentation:footnote` mark's content blocks
+  'content',   // a `presentation:footnote` mark's body
   'hints',     // academic exercise and exercise part
   'preamble',  // academic exercise set
 ]);
@@ -535,7 +535,12 @@ export const BLOCK_CONTENT_KEYS: ReadonlySet<string> = new Set([
  */
 export const CONTENT_BARRIER_KEY = 'attributes';
 
-/** True iff an array reached by `key` holds block content (see BLOCK_CONTENT_KEYS). */
+/** True iff an array at this position holds block content (see BLOCK_CONTENT_KEYS). */
+function isBlockContentPosition(key: string | null | undefined, at: MarkPosition, blocked: boolean): boolean {
+  return at === null && !blocked && isBlockContentKey(key ?? null);
+}
+
+/** The field-name half of that test. */
 function isBlockContentKey(key: string | null): boolean {
   return key !== null && BLOCK_CONTENT_KEYS.has(key);
 }
@@ -544,9 +549,23 @@ function isBlockContentKey(key: string | null): boolean {
 // Content transform (§4.3.1 "Content transforms")
 // ---------------------------------------------------------------------------
 
-function canon(value: unknown, assetMap: Map<string, string>, key: string | null = null, blocked = false): unknown {
+/** Maps a content asset reference to what the canonical form carries in its place. */
+type AssetResolver = (ref: string, external: boolean) => string;
+
+/** What one run of the content transform carries down the tree. */
+interface TransformPass {
+  resolveAsset: AssetResolver;
+  /**
+   * Marks already transformed, by identity, for unblocked and blocked positions. A raw walk
+   * compares marks at every nesting level, and without this each comparison transforms the
+   * whole subtree again.
+   */
+  seenMarks?: { open: WeakMap<object, unknown>; blocked: WeakMap<object, unknown> };
+}
+
+function canon(value: unknown, pass: TransformPass, key: string | null = null, blocked = false): unknown {
   if (Array.isArray(value)) {
-    const mapped = value.map((v) => canon(v, assetMap, key, blocked));
+    const mapped = value.map((v) => canon(v, pass, key, blocked));
     // §4.3.1 item 4, scoped to block content. `key` is the property this array was reached
     // by; `blocked` is set once `attributes` has been entered and never cleared. See
     // BLOCK_CONTENT_KEYS for why the rule is a property of position, not of element shape.
@@ -573,17 +592,17 @@ function canon(value: unknown, assetMap: Map<string, string>, key: string | null
       case 'image':
       case 'svg':
         if (typeof obj.src === 'string') {
-          obj.src = resolveAssetRef(obj.src, assetMap, obj.external === true);
+          obj.src = pass.resolveAsset(obj.src, obj.external === true);
         }
         break;
       case 'signature':
         if (typeof obj.image === 'string') {
-          obj.image = resolveAssetRef(obj.image, assetMap, obj.external === true);
+          obj.image = pass.resolveAsset(obj.image, obj.external === true);
         }
         break;
       case 'text':
         if (Array.isArray(obj.marks)) {
-          const normalized = normalizeMarks(obj.marks, assetMap); // §4.3.1 item 3
+          const normalized = normalizeMarks(obj.marks, pass, blocked); // §4.3.1 item 3
           if (normalized.length === 0) delete obj.marks; // omit empty (absent ≡ [])
           else obj.marks = normalized;
         }
@@ -591,35 +610,65 @@ function canon(value: unknown, assetMap: Map<string, string>, key: string | null
     }
   }
 
-  // Recurse into the remaining properties. A text node's `marks` is already
-  // final (resolved + sorted + deduped); re-canonicalizing it would be
-  // redundant, so skip it.
+  // `normalizeMarks` has already produced a text node's final `marks`.
   for (const key of Object.keys(obj)) {
     if (type === 'text' && key === 'marks') continue;
     // The barrier STICKS. `attributes.semantic` is a JSON-LD annotation with
     // `additionalProperties: true`, so an author may put a member named `children` inside it
     // at any depth; clearing the flag on the way down would readmit exactly the false REJECT
     // this scoping removes.
-    obj[key] = canon(obj[key], assetMap, key, blocked || key === CONTENT_BARRIER_KEY);
+    obj[key] = canon(obj[key], pass, key, blocked || key === CONTENT_BARRIER_KEY);
   }
   return obj;
 }
 
 /**
- * Normalize a text node's `marks` (§4.3.1 item 3): resolve any link-mark href
- * to an asset hash, then sort by JCS serialization (UTF-16 code-unit order, so
- * bare string marks sort before structured object marks) and deduplicate by
- * identical JCS serialization.
+ * Normalize a text node's `marks` (§4.3.1 item 3): canonicalize each mark, then sort by
+ * JCS serialization and deduplicate. In that order, because both compare the mark's bytes.
  */
-function normalizeMarks(marks: unknown[], assetMap: Map<string, string>): unknown[] {
-  const resolved = marks.map((m) => {
-    if (isPlainObject(m) && m.type === 'link' && typeof m.href === 'string') {
-      return { ...m, href: resolveAssetRef(m.href, assetMap, false) };
-    }
-    return m;
-  });
+function normalizeMarks(marks: unknown[], pass: TransformPass, blocked: boolean): unknown[] {
+  return sortDedupMarks(marks.map((m) => canonMark(m, pass, blocked)));
+}
 
-  return sortDedupMarks(resolved);
+/**
+ * Canonicalize one mark of a text node: resolve a `link` href, and transform each
+ * block-content array the mark carries (§4.3.1 item 4). Every other field of a mark is left
+ * as authored, a `crdt` on the mark itself included.
+ */
+function canonMark(mark: unknown, pass: TransformPass, blocked: boolean): unknown {
+  if (!isPlainObject(mark)) return mark;
+  const seen = pass.seenMarks?.[blocked ? 'blocked' : 'open'];
+  const known = seen?.get(mark);
+  if (known !== undefined) return known;
+  const out = { ...mark };
+  if (out.type === 'link' && typeof out.href === 'string') out.href = pass.resolveAsset(out.href, false);
+  for (const key of Object.keys(out)) {
+    if (isMarkContent(out, key)) out[key] = canon(out[key], pass, key, blocked);
+  }
+  seen?.set(mark, out);
+  return out;
+}
+
+/** True iff `mark[key]` is a block-content array, which `canonMark` transforms. */
+function isMarkContent(mark: Record<string, unknown>, key: string): boolean {
+  return isBlockContentKey(key) && Array.isArray(mark[key]);
+}
+
+/**
+ * Where a walk stands relative to a TEXT node's `marks`, so that a raw walk re-enters
+ * canon's transforms exactly where `canonMark` does. `array` is the marks array, `mark` one
+ * of its elements, `inert` anything beneath a mark that canon leaves as authored; `null` is
+ * everywhere else, a mark's block content included.
+ */
+type MarkPosition = 'array' | 'mark' | 'inert' | null;
+
+function elementMarkPosition(at: MarkPosition): MarkPosition {
+  return at === null ? null : at === 'array' ? 'mark' : 'inert';
+}
+
+function memberMarkPosition(node: Record<string, unknown>, key: string, at: MarkPosition): MarkPosition {
+  if (at === null) return key === 'marks' && node.type === 'text' ? 'array' : null;
+  return at === 'mark' && isMarkContent(node, key) ? null : 'inert';
 }
 
 /**
@@ -749,7 +798,7 @@ export interface CollectOptions {
    * that resolves references against raw content must reproduce every `canon` transform
    * that changes which ids exist, or it will disagree with `computeDocumentId` — in
    * either direction: reporting a collision on a document the canonicalizer accepts, or
-   * missing a reference the canonicalizer resolves. Three transforms qualify:
+   * missing a reference the canonicalizer resolves. These transforms qualify:
    *   - ADJACENT TEXT MERGING (§4.3.1 item 4): consecutive merge-eligible text nodes
    *     with equal canonical mark sets collapse into one, so the absorbed node's marks
    *     — and any `anchor` id they carry — cease to exist;
@@ -758,25 +807,29 @@ export interface CollectOptions {
    *     `canon` normalizes `marks` under `case 'text'` alone;
    *   - DERIVED-FIELD DELETION (§4.3.1 item 1; §4.1a): `crdt` on any typed node,
    *     `measurement` `display`, `codeBlock` `tokens`, so an id inside an opaque `crdt`
-   *     payload is not in the namespace. This one stops at a text node's `marks`: canon
-   *     does NOT recurse into those (they are already final), so a derived field carried
-   *     on or under such a mark SURVIVES and its ids ARE relabelled.
+   *     payload is not in the namespace. It does not apply to a mark's own fields:
+   *     a derived field carried on a text node's mark SURVIVES and its ids ARE relabelled.
+   * All three reach a mark's block-content arrays, as `canonMark` does.
    * The remaining `canon` transforms — asset-reference resolution on `link` hrefs and on
    * `image`/`svg`/`signature` sources — cannot affect the namespace directly: none of those
    * nodes defines an id, and `resolveAssetRef` returns a `#`-prefixed value verbatim. They
-   * do affect it INDIRECTLY, through the merge above, which is what `assetMap` supplies.
+   * do affect it INDIRECTLY, through the merge and the mark dedup above, which is what
+   * `assetMap` supplies.
    * Left off (the default) this is a pure traversal, so `alphaRenameIds` is unaffected.
    */
   rawInput?: boolean;
   /**
    * The document's resolved asset map (`buildAssetMap`), used ONLY under `rawInput` and
-   * ONLY by the merge key.
+   * ONLY to compare marks.
    *
-   * `normalizeMarks` resolves a `link` mark's href to its asset HASH before
-   * `mergeAdjacentText` compares mark sets, so whether two adjacent text nodes merge depends
-   * on the asset index: hrefs naming different paths that carry the SAME bytes compare equal
-   * and merge, while hrefs naming different bytes do not. Supplying the map makes the raw
-   * walk agree with the canonicalizer in both directions.
+   * `normalizeMarks` resolves asset references to HASHES before marks are compared, so
+   * whether two marks dedup, or two adjacent text nodes merge, depends on the asset index:
+   * references naming different paths that carry the SAME bytes compare equal, while
+   * references naming different bytes do not. Supplying the map makes the raw walk agree
+   * with the canonicalizer in both directions.
+   *
+   * Supply only a COMPLETE map where a duplicate id is reported: two unregistered paths are
+   * taken as different assets, which is false of a path whose index did not load.
    *
    * Omitted, every packaged-asset href keys as one placeholder — the conservative fallback
    * for a caller that cannot resolve assets (a missing or malformed index). That OVER-merges:
@@ -842,8 +895,8 @@ export interface WalkContext {
   /** The field name the node was reached through. */
   parentKey: string | undefined;
   /**
-   * The node sits at or below a TEXT node's `marks` — the one subtree `canon` normalizes
-   * in place and then skips, so none of its recursive transforms reach inside. A consumer
+   * The node is a TEXT node's mark, or beneath one outside its block-content arrays:
+   * material `canon` carries as authored. False again inside those arrays. A consumer
    * mirroring a transform `canon` applies during recursion (asset-reference resolution on
    * an `image`/`svg`/`signature` source, derived-field deletion) must not apply it here, or
    * it models a rewrite the canonicalizer never performs.
@@ -875,53 +928,38 @@ export function walkContentNodes(
   options: CollectOptions = {},
 ): void {
   const raw = options.rawInput === true;
+  const comparison = comparisonPass(options.assetMap);
 
-  // `inTextMarks` tracks the one subtree canon leaves alone: a text node's `marks` are
-  // normalized in place and then SKIPPED by canon's recursion, so neither the merge nor
-  // the derived-field deletion reaches inside them.
-  const walk = (value: unknown, inMarks: boolean, inArray: boolean, parentKey: string | undefined, inTextMarks: boolean, blocked = false): void => {
+  const walk = (value: unknown, inMarks: boolean, inArray: boolean, parentKey: string | undefined, at: MarkPosition, blocked: boolean): void => {
     if (Array.isArray(value)) {
       // Scoped exactly as `canon`'s merge is: this walk reproduces canon's view of the tree,
       // so a position where canon no longer merges must not drop a node here. Getting it wrong
       // inverts a verdict rather than losing one — the walks disagree about which ids exist,
       // and a document canon rejects for a duplicate id loads clean.
-      const mergesHere = !blocked && isBlockContentKey(parentKey ?? null);
-      const items = raw && !inTextMarks && mergesHere ? dropAbsorbedTextNodes(value, options.assetMap) : value;
-      for (const el of items) walk(el, inMarks, true, parentKey, inTextMarks, blocked); // items inherit the array's field name
+      const mergesHere = isBlockContentPosition(parentKey, at, blocked);
+      const items = raw && mergesHere ? dropAbsorbedTextNodes(value, comparison) : value;
+      for (const el of items) walk(el, inMarks, true, parentKey, elementMarkPosition(at), blocked); // items inherit the array's field name
       return;
     }
     if (!isPlainObject(value)) return;
-    visit(value, { inMarks, inArray, parentKey, inTextMarks, blocked });
+    visit(value, { inMarks, inArray, parentKey, inTextMarks: at !== null, blocked });
     for (const key of Object.keys(value).sort()) {
-      if (raw && !inTextMarks && isDerivedField(value, key)) continue; // canon deletes it before relabeling
-      const child = value[key];
-      // Positional, so it is tracked whether or not `rawInput` is set — the raw-only
-      // ERASURES below still gate on `raw`, leaving canonical-path traversal unchanged.
-      const childInTextMarks = inTextMarks || (key === 'marks' && value.type === 'text');
-      if (raw && key === 'marks' && value.type === 'text') {
-        // canon's skip (`type === 'text' && key === 'marks'`) has NO array test, so the
-        // whole subtree is preserved either way — `inTextMarks` must be set even for a
-        // non-array `marks`, or derived fields inside one get erased here and kept there.
-        // `inMarks` still requires an array, matching rewriteIds' dispatch.
-        walk(Array.isArray(child) ? dedupByJcs(child) : child, Array.isArray(child), false, key, true, blocked);
-        continue;
-      }
+      if (raw && at === null && isDerivedField(value, key)) continue; // canon deletes it before relabeling
+      const childAt = memberMarkPosition(value, key, at);
+      const childBlocked = blocked || key === CONTENT_BARRIER_KEY;
       // `Array.isArray` matches rewriteIds' own dispatch: a `marks` value that is not an
       // array is not a mark collection to the canonicalizer, so treating its members as
       // marks here would resolve references the canonicalizer never rewrites.
-      walk(child, key === 'marks' && Array.isArray(child), false, key, childInTextMarks, blocked || key === CONTENT_BARRIER_KEY);
+      const isMarks = key === 'marks' && Array.isArray(value[key]);
+      const child = raw && isMarks && childAt === 'array' ? dedupMarks(value[key] as unknown[], comparison, blocked) : value[key];
+      walk(child, isMarks, false, key, childAt, childBlocked);
     }
   };
-  walk(content, false, false, undefined, false, false);
+  walk(content, false, false, undefined, null, false);
 }
 
-/**
- * Stands in for a packaged-asset href no asset map could resolve. Written as an explicit
- * escape because it must be a value no conformant href can hold — `safeUri` and
- * `relativePath` both exclude control characters — so two marks compare equal here only
- * when both genuinely reference packaged assets.
- */
-const UNRESOLVED_ASSET_HREF = '\u0000unresolved-asset';
+/** Stands in for a packaged-asset reference no asset map could resolve. */
+const UNRESOLVED_ASSET_REF = '\u0000unresolved-asset';
 
 /**
  * A `link` href that `resolveAssetRef` would rewrite to an asset hash — a packaged-asset
@@ -961,17 +999,10 @@ export function isPackagedAssetRef(value: unknown): boolean {
  * and their nodes merge, while two naming DIFFERENT bytes stay distinct. `assetMap`
  * reproduces both directions.
  *
- * The lookup is deliberately NOT `resolveAssetRef`, even though that is the function being
- * mirrored: it THROWS for an `assets/`-rooted href the map does not carry, and nothing on
- * this path catches such a throw (`mergeKeyOf`'s own `try` covers `jcsOf` alone). It would
- * propagate out through `dropAbsorbedTextNodes` and `walkContentNodes` to the conformance
- * resolver's catch-all, silently discarding EVERY finding of that pass — the id collision
- * included. One dangling asset href would then switch off an INTEGRITY-ERROR. So a miss
- * falls back to the placeholder instead, which is also what a caller with no map at all
- * gets: over-merging (a possibly missed collision) rather than under-merging (a FALSE
- * INTEGRITY-ERROR on a document the canonicalizer accepts).
+ * The lookup is deliberately NOT `resolveAssetRef`, which THROWS on a miss: see
+ * `comparisonPass`.
  */
-function mergeKeyOf(node: unknown, assetMap?: ReadonlyMap<string, string>): string | null {
+function mergeKeyOf(node: unknown, comparison: TransformPass): string | null {
   if (!isPlainObject(node) || node.type !== 'text' || typeof node.value !== 'string') return null;
   const stripped = Object.keys(node).filter((k) => !isDerivedField(node, k));
   if (!stripped.every((k) => k === 'type' || k === 'value' || k === 'marks')) return null;
@@ -985,7 +1016,7 @@ function mergeKeyOf(node: unknown, assetMap?: ReadonlyMap<string, string>): stri
   try {
     let normalized: unknown;
     if (Array.isArray(marks)) {
-      normalized = sortDedupMarks(marks.map((m) => resolveLinkHrefForMerge(m, assetMap)));
+      normalized = normalizeMarks(marks, comparison, false); // never blocked: nothing merges there
     } else {
       normalized = marks ?? [];
     }
@@ -996,27 +1027,25 @@ function mergeKeyOf(node: unknown, assetMap?: ReadonlyMap<string, string>): stri
 }
 
 /**
- * Apply to one mark what `normalizeMarks` applies to a `link` href, WITHOUT `resolveAssetRef`'s
- * throw. The branch order mirrors that function exactly (canonicalize.ts, "Resolve one content
- * asset reference"): a `#` reference and a scheme-bearing URL come back verbatim, then the map
- * is consulted, and only a MISS that is `assets/`-rooted is the case `resolveAssetRef` rejects.
+ * The transform for comparing raw marks as `canon` would, for the length of one walk. It
+ * resolves references as `resolveAssetRef` does, except that a miss yields a placeholder
+ * instead of a throw. The placeholder names the path when there is a map to have missed.
  *
- * Consulting the map for every non-`#`, non-scheme href — rather than only for an
- * `assets/`-rooted one — matters because `buildAssetMap` does not constrain an index entry's
- * `path`: an entry whose path escapes its category directory registers a key that is not
- * `assets/`-rooted at all. Gating the LOOKUP on `assets/`-rootedness would then miss that key,
- * key two aliased hrefs differently, and fail to merge nodes the canonicalizer merges — a
- * false collision. The `assets/` test belongs only on the fallback, where it reproduces
- * exactly which references `resolveAssetRef` throws for.
+ * The map is consulted before the `assets/` test because an index entry's `path` can escape
+ * its category directory.
  */
-function resolveLinkHrefForMerge(m: unknown, assetMap?: ReadonlyMap<string, string>): unknown {
-  if (!isPlainObject(m) || m.type !== 'link' || typeof m.href !== 'string') return m;
-  const href = m.href;
-  if (href.startsWith('#')) return m; // an internal reference, returned verbatim
-  if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(href)) return m; // carries a URL scheme
-  const resolved = assetMap?.get(normalizePath(href));
-  if (resolved !== undefined) return { ...m, href: resolved };
-  return isPackagedAssetRef(href) ? { ...m, href: UNRESOLVED_ASSET_HREF } : m;
+function comparisonPass(assetMap?: ReadonlyMap<string, string>): TransformPass {
+  return {
+    resolveAsset: (ref, external) => {
+      if (external || ref.startsWith('#') || /^[A-Za-z][A-Za-z0-9+.-]*:/.test(ref)) return ref;
+      const path = normalizePath(ref);
+      const hash = assetMap?.get(path);
+      if (hash !== undefined) return hash;
+      if (!isPackagedAssetRef(ref)) return ref;
+      return assetMap === undefined ? UNRESOLVED_ASSET_REF : `${UNRESOLVED_ASSET_REF}:${path}`;
+    },
+    seenMarks: { open: new WeakMap(), blocked: new WeakMap() },
+  };
 }
 
 /**
@@ -1027,15 +1056,12 @@ function resolveLinkHrefForMerge(m: unknown, assetMap?: ReadonlyMap<string, stri
  * text nodes carrying the SAME `anchor` id are ONE id after canonicalization, not a
  * collision. An id-bearing text node has a key outside {type, value, marks} and is never
  * absorbed.
- *
- * `assetMap` is threaded to `mergeKeyOf`, whose doc explains why the resolution it performs
- * cannot be `resolveAssetRef` itself.
  */
-function dropAbsorbedTextNodes(arr: unknown[], assetMap?: ReadonlyMap<string, string>): unknown[] {
+function dropAbsorbedTextNodes(arr: unknown[], comparison: TransformPass): unknown[] {
   const out: unknown[] = [];
   let prevKey: string | null = null; // merge key of the last kept node, if mergeable
   for (const node of arr) {
-    const key = mergeKeyOf(node, assetMap);
+    const key = mergeKeyOf(node, comparison);
     if (key !== null && prevKey !== null && key === prevKey) continue; // absorbed
     prevKey = key; // null for a non-mergeable element, which breaks the run as canon's does
     out.push(node);
@@ -1053,20 +1079,18 @@ function isDerivedField(node: Record<string, unknown>, key: string): boolean {
 }
 
 /**
- * Drop marks with an identical JCS serialization, as `normalizeMarks` does (§4.3.1
- * item 3). Asset resolution is irrelevant to THIS use: dedup only removes a mark that is
- * already byte-identical to another, and a `link` defines no id, so a collapse cannot
- * change the namespace. (It is NOT irrelevant to the adjacent-text MERGE, where a link
- * href decides whether a whole node survives — see `mergeKeyOf`.) A mark that cannot be
- * serialized is kept, since it cannot be proven a duplicate.
+ * Drop each mark whose CANONICAL form repeats an earlier one's, as `normalizeMarks` does
+ * (§4.3.1 item 3). The stored forms can differ, in a `crdt` inside a footnote body say, so
+ * comparing those would keep an id canon drops. A mark that cannot be serialized is kept,
+ * since it cannot be proven a duplicate.
  */
-function dedupByJcs(marks: unknown[]): unknown[] {
+function dedupMarks(marks: unknown[], comparison: TransformPass, blocked: boolean): unknown[] {
   const out: unknown[] = [];
   const seen = new Set<string>();
   for (const mark of marks) {
     let key: string;
     try {
-      key = jcsOf(mark);
+      key = jcsOf(canonMark(mark, comparison, blocked));
     } catch {
       out.push(mark);
       continue;
@@ -1077,6 +1101,7 @@ function dedupByJcs(marks: unknown[]): unknown[] {
   }
   return out;
 }
+
 /**
  * Relabel author-chosen identifiers to position-based canonical names so that two
  * documents differing ONLY in their id *labels* canonicalize identically
@@ -1135,12 +1160,12 @@ function alphaRenameIds(content: unknown): unknown {
   // the canonical output as authored, where an authored `b0` is byte-identical to a generated one.
   // Barriered like every other rule: beneath `attributes` a text-shaped object is data, its `id`
   // names nothing, and no generated name can collide with it.
-  const forbidCanonicalTextIds = (value: unknown, key: string | null, blocked: boolean): void => {
+  const forbidCanonicalTextIds = (value: unknown, key: string | null, at: MarkPosition, blocked: boolean): void => {
     if (Array.isArray(value)) {
       // Only a member of a block-content array is a text NODE. A text-shaped object anywhere
       // else is data — a CSL `entries` member, an extension's own payload — and item 5 leaves
       // its id as authored, so no generated name can collide with it.
-      const inContent = !blocked && isBlockContentKey(key);
+      const inContent = isBlockContentPosition(key, at, blocked);
       for (const el of value) {
         if (inContent && isPlainObject(el) && el.type === 'text' && typeof el.id === 'string' && CANONICAL_NAME.test(el.id)) {
           throw new CanonicalizationError(
@@ -1148,16 +1173,16 @@ function alphaRenameIds(content: unknown): unknown {
               `and must not spell "b<number>"`,
           );
         }
-        forbidCanonicalTextIds(el, key, blocked);
+        forbidCanonicalTextIds(el, key, elementMarkPosition(at), blocked);
       }
       return;
     }
     if (!isPlainObject(value)) return;
     for (const k of Object.keys(value)) {
-      forbidCanonicalTextIds(value[k], k, blocked || k === CONTENT_BARRIER_KEY);
+      forbidCanonicalTextIds(value[k], k, memberMarkPosition(value, k, at), blocked || k === CONTENT_BARRIER_KEY);
     }
   };
-  forbidCanonicalTextIds(content, null, false);
+  forbidCanonicalTextIds(content, null, null, false);
 
   // NO early return, on an empty rename map OR an empty namespace. `rewriteIds` is
   // not only the renamer: it also enforces the `#b<digits>` prohibition on
@@ -1285,8 +1310,7 @@ function rewriteIds(value: unknown, map: Map<string, string>, inMarks: boolean, 
 
   // Recurse first; a TEXT node's `marks` array is sorted+deduped after its members are
   // rewritten. §4.3.1 item 5 requires that of EVERY text node, including one inside a
-  // mark's `content` — which item 3 never reached, so this is the only ordering those
-  // marks get. Mark order/multiplicity is non-semantic there, so it is safe.
+  // mark's `content`.
   //
   // ONLY a text node's, matching `canon`, which normalizes marks under `case 'text'` alone.
   // That arm keys on TYPE, not position, so a text-SHAPED object anywhere — a CSL entry, an
@@ -1418,7 +1442,7 @@ export function firstNonRepresentableNumber(value: unknown): string | null {
   return null;
 }
 
-export function validateStoredByteInvariants(value: unknown, key: string | null = null, blocked = false): void {
+export function validateStoredByteInvariants(value: unknown, key: string | null = null, blocked = false, at: MarkPosition = null): void {
   if (typeof value === 'string') {
     checkString(value);
   } else if (typeof value === 'number') {
@@ -1437,11 +1461,9 @@ export function validateStoredByteInvariants(value: unknown, key: string | null 
     // equals the block's full text content; resetting the run on any non-text
     // element is a defensive path (a break or a nested block severs adjacency).
     //
-    // Same key test as `canon`'s merge, but not the same reachable positions: `canon` skips a
-    // text node's `marks`, and `content` occurs only there, so at that position this fires and
-    // the merge cannot. Elsewhere a run reported where canon merged would REJECT a document
-    // canonicalization accepts. Every string is still checked individually; only the run is withheld.
-    const inContent = !blocked && isBlockContentKey(key);
+    // Same key test as `canon`'s merge: a run reported at a position canon does not treat as
+    // block content would REJECT a conformant document. Every string is still checked individually; only the run is withheld.
+    const inContent = isBlockContentPosition(key, at, blocked);
     let run = '';
     let runNodes = 0;
     for (const v of value) {
@@ -1453,13 +1475,13 @@ export function validateStoredByteInvariants(value: unknown, key: string | null 
         run = '';
         runNodes = 0;
       }
-      validateStoredByteInvariants(v, key, blocked);
+      validateStoredByteInvariants(v, key, blocked, elementMarkPosition(at));
     }
     if (runNodes >= 2) checkConcatenatedNfc(run);
   } else if (isPlainObject(value)) {
     for (const key of Object.keys(value)) {
       checkString(key);
-      validateStoredByteInvariants(value[key], key, blocked || key === CONTENT_BARRIER_KEY);
+      validateStoredByteInvariants(value[key], key, blocked || key === CONTENT_BARRIER_KEY, memberMarkPosition(value, key, at));
     }
   }
 }
@@ -1531,8 +1553,8 @@ function checkConcatenatedNfc(run: string): void {
  * — `crdt`, `measurement.display`, `codeBlock.tokens` — is not hashed: two readers cannot
  * derive different canonical bytes from a field both delete, so the split-view harm that
  * justifies the REJECT cannot reach it. `isDerivedField` is term-for-term canon's own
- * deletion set, so this neither over- nor under-approximates. Suppression stops at a TEXT
- * NODE's `marks`, which canon does not recurse into (above).
+ * deletion set, so this neither over- nor under-approximates. A mark's own fields are not
+ * suppressed, since canon carries them; its block-content arrays are, as `canonMark` transforms them.
  *
  * The relationship to canonicalization is therefore two one-sided properties, NOT an
  * equivalence — stating it as "reports iff canon throws" would be false and the repair for
@@ -1550,24 +1572,23 @@ function checkConcatenatedNfc(run: string): void {
  * concatenation, so measuring the run over raw nodes matches the canonical form.
  */
 export function collectStoredTextViolations(value: unknown): { code: string; detail: string } | null {
-  interface Frame { v: unknown; inDerived: boolean; inTextMarks: boolean; key: string | null; blocked: boolean }
-  const stack: Frame[] = [{ v: value, inDerived: false, inTextMarks: false, key: null, blocked: false }];
+  interface Frame { v: unknown; inDerived: boolean; at: MarkPosition; key: string | null; blocked: boolean }
+  const stack: Frame[] = [{ v: value, inDerived: false, at: null, key: null, blocked: false }];
   const runViolation = (run: string): { code: string; detail: string } | null =>
     run.normalize('NFC') === run
       ? null
       : { code: STORED_TEXT_CODE.NOT_NFC, detail: `concatenated block text is not in NFC — a combining sequence is split across text-node boundaries: ${JSON.stringify(run)}` };
 
   while (stack.length > 0) {
-    const { v, inDerived, inTextMarks, key, blocked } = stack.pop()!;
+    const { v, inDerived, at, key, blocked } = stack.pop()!;
     if (typeof v === 'string') {
       if (inDerived) continue;
       const violation = storedTextViolation(v);
       if (violation) return violation;
     } else if (Array.isArray(v)) {
       // Same key test as `canon`, over the RAW part rather than the transformed one, so a scope
-      // differing by one position shows up as a document canon rejects loading clean. Carries no
-      // `marks` skip, so unlike the merge it reaches a footnote mark's `content`.
-      const inContent = !blocked && isBlockContentKey(key);
+      // differing by one position shows up as a document canon rejects loading clean.
+      const inContent = isBlockContentPosition(key, at, blocked);
       let run = '';
       let runNodes = 0;
       for (const el of v) {
@@ -1582,7 +1603,7 @@ export function collectStoredTextViolations(value: unknown): { code: string; det
           run = '';
           runNodes = 0;
         }
-        stack.push({ v: el, inDerived, inTextMarks, key, blocked });
+        stack.push({ v: el, inDerived, at: elementMarkPosition(at), key, blocked });
       }
       if (!inDerived && runNodes >= 2) {
         const violation = runViolation(run);
@@ -1596,12 +1617,11 @@ export function collectStoredTextViolations(value: unknown): { code: string; det
         }
         stack.push({
           v: v[key],
-          // `canon` does not recurse into a TEXT NODE's `marks` (see its `case 'text'`), so a
-          // derived field carried on or under such a mark SURVIVES canonicalization and canon
-          // does throw on it. Without this term a gate keyed on the field NAME alone goes
-          // silent on a document canon rejects.
-          inDerived: inDerived || (!inTextMarks && isDerivedField(v, key)),
-          inTextMarks: inTextMarks || (key === 'marks' && v.type === 'text'),
+          // A derived field carried on a TEXT node's mark SURVIVES canonicalization and canon
+          // does throw on it. Without the position term a gate keyed on the field NAME alone
+          // goes silent on a document canon rejects.
+          inDerived: inDerived || (at === null && isDerivedField(v, key)),
+          at: memberMarkPosition(v, key, at),
           key,
           blocked: blocked || key === CONTENT_BARRIER_KEY,
         });

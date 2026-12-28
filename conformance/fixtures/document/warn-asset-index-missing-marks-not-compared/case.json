@@ -1,0 +1,50 @@
+{
+  "description": "Two footnote marks on one text node carry the same `anchor` id. One shows an image in a category whose index loaded, the other an image in a category whose index is missing. Whether the two images are the same asset cannot be known, so the reader reports the missing index and MUST NOT report an id collision.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document"
+  ],
+  "clause": "Document Hashing section 4.3.1 items 2, 3; Asset Embedding section 3.1; State Machine section 5.4.2",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:8c07a7712e5c1e86ed34c4f2e93e87aa62144bb00f2f994017ac57e8a7f3e226\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"assets\":{\"images\":{\"count\":1,\"totalSize\":62,\"index\":\"assets/images/index.json\",\"hash\":\"sha256:b437c9030604dd9d987bb6d165de2a651d787e251b665e5b13818921af3aba5d\"},\"embeds\":{\"count\":1,\"totalSize\":62,\"index\":\"assets/embeds/index.json\",\"hash\":\"sha256:b437c9030604dd9d987bb6d165de2a651d787e251b665e5b13818921af3aba5d\"}}}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"presentation:footnote\",\"content\":[{\"type\":\"image\",\"src\":\"assets/images/fig1.svg\",\"alt\":\"x\"},{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"n\",\"marks\":[{\"type\":\"anchor\",\"id\":\"n\"}]}]}]},{\"type\":\"presentation:footnote\",\"content\":[{\"type\":\"image\",\"src\":\"assets/embeds/fig1.svg\",\"alt\":\"x\"},{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"n\",\"marks\":[{\"type\":\"anchor\",\"id\":\"n\"}]}]}]}]}]}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Marks Beside Missing Index\",\"creator\":\"A. Author\"}}"
+      },
+      {
+        "name": "assets/images/index.json",
+        "text": "{\"version\":\"0.1\",\"assets\":[{\"id\":\"fig1\",\"path\":\"fig1.svg\",\"type\":\"image/svg+xml\",\"size\":62,\"hash\":\"sha256:a5a035f4bdc412baf68e606049b8953e4295f276ce8e014b6e40e72c8e99bb86\"}]}"
+      },
+      {
+        "name": "assets/images/fig1.svg",
+        "text": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\"/>"
+      },
+      {
+        "name": "assets/embeds/fig1.svg",
+        "text": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\"/>"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "WARNING",
+      "atMost": "WARNING"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-PART-MISSING-BOUND",
+        "atLeast": "WARNING",
+        "atMost": "WARNING"
+      }
+    ]
+  }
+}
