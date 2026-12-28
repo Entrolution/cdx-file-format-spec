@@ -2251,6 +2251,33 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
     expect: warnOnly('CDX-E-FOOTNOTE-REFERENCE-AMBIGUOUS'),
   },
   {
+    name: 'reject-config-path-traversal',
+    description: 'A `{path, hash}` reference in the `semantic` config slot declares `../glossary.json`, which escapes the archive root. The sibling `bibliography` reference is well-formed but its stored bytes do not match its declared hash, and that finding is expected too: a reader that abandons the whole slot set at the unsafe path loses the sibling\'s tamper-evidence.',
+    layer: 'document',
+    requires: ['container', 'document'],
+    clause: 'Security Extension section 9.7; Container Format section 9.1; State Machine sections 5.4.2, 5.4.3',
+    recipe: documentArchive(
+      manifestJson({
+        content: { path: 'content/document.json', hash: CONTENT_PARAGRAPH_HASH },
+        semantic: {
+          bibliography: { path: 'semantic/bibliography.json', hash: BIBLIOGRAPHY_HASH },
+          glossary: { path: '../glossary.json', hash: GLOSSARY_HASH },
+        },
+      }),
+      [
+        ...contentBody(CONTENT_PARAGRAPH, 'Config Path Traversal'),
+        { name: 'semantic/bibliography.json', text: '{"version":"0.1","entries":[{"id":"smith2020","type":"book","title":"Another Book"}]}' },
+      ],
+    ),
+    expect: {
+      documentDisposition: { atLeast: 'REJECT', atMost: 'REJECT' },
+      findings: [
+        { code: 'CDX-E-MANIFEST-PATH-TRAVERSAL', atLeast: 'REJECT', atMost: 'REJECT' },
+        { code: 'CDX-E-CONFIG-FILE-HASH-MISMATCH', atLeast: 'WARNING', atMost: 'WARNING' },
+      ],
+    },
+  },
+  {
     name: 'warn-config-part-missing',
     description: 'The `semantic.bibliography` config reference names a file the archive omits, while the glossary it also declares is present and intact. WHICH §5.4.2 row governs was previously open — the out-of-hash row gave "a PATH-ONLY semantic/academic side file (bibliography, glossary, numbering)" as an example, contradicting its own qualifier, since semantic.schema.json declares the reference as `{path, hash}` with `additionalProperties: false` and the manifest projection binds every such pair (Security Extension §9.7). The erratum removed those examples: the hash-bound row governs, which is WARNING in draft/review and INTEGRITY-ERROR when frozen (B3). The draft/review disposition never depended on the answer, so this case is now pinned exactly. The content carries BOTH a citation and a glossary mark, which is the point: the citation namespace is INDETERMINATE (declared but unloadable) so no citation may be reported dangling, while the glossary namespace loaded and resolves — a reader that treated an unloadable side file as an EMPTY namespace would report a spurious cross-reference finding here.',
     layer: 'document',
@@ -2267,6 +2294,27 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
       [...contentBody(CONTENT_SEMANTIC, 'Bibliography Missing'), { name: 'semantic/glossary.json', text: GLOSSARY }],
     ),
     expect: warnOnly('CDX-E-CONFIG-PART-MISSING'),
+  },
+  {
+    name: 'warn-config-hash-conflict-mismatch',
+    description: 'The `semantic` config slot declares `semantic/bibliography.json` twice, under two different hashes, and the stored bytes match neither. The conflict has no load-time disposition of its own, so the file-hash finding is what carries the WARNING: a reader that skips the byte comparison for an ambiguous path reports nothing with a disposition.',
+    layer: 'document',
+    requires: ['container', 'document'],
+    clause: 'Document Hashing section 6.3; Security Extension section 9.7; State Machine section 5.4.2',
+    recipe: documentArchive(
+      manifestJson({
+        content: { path: 'content/document.json', hash: CONTENT_PARAGRAPH_HASH },
+        semantic: {
+          bibliography: { path: 'semantic/bibliography.json', hash: BIBLIOGRAPHY_HASH },
+          references: { path: 'semantic/bibliography.json', hash: GLOSSARY_HASH },
+        },
+      }),
+      [
+        ...contentBody(CONTENT_PARAGRAPH, 'Config Hash Conflict'),
+        { name: 'semantic/bibliography.json', text: '{"version":"0.1","entries":[{"id":"smith2020","type":"book","title":"Another Book"}]}' },
+      ],
+    ),
+    expect: warnOnly('CDX-E-CONFIG-FILE-HASH-MISMATCH'),
   },
   {
     name: 'warn-config-file-hash-mismatch',
@@ -2609,7 +2657,7 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
   // (CDX-E-ANCHOR-POSITION-INVALID) has `disposition: null` — §5.4.2 assigns it no row —
   // and the fixture comparator cannot express a null-disposition finding at all: it
   // requires every expected finding to carry a disposition interval. No fixture in the
-  // published corpus asserts any of the ten null-disposition codes, for that reason.
+  // published corpus asserts a null-disposition code, for that reason.
   // Those arms are pinned in scripts/test-document-verdict.ts instead.
   {
     name: 'warn-anchor-position-out-of-range',

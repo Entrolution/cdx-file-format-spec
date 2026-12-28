@@ -39,6 +39,7 @@ import { buildZip, type ZipEntryRecipe } from './lib/zip-writer.js';
 import { readArchive } from './lib/zip-reader.js';
 import { documentVerdict, type ReaderSupport } from './lib/document-verdict.js';
 import { deriveContentVocabulary } from './lib/content-classifier.js';
+import { collectConfigFileReferences } from './lib/manifest-projection.js';
 import { canonicalContent, collectDefinedIds, collectStoredTextViolations, MAX_CANONICALIZATION_DEPTH } from './lib/canonicalize.js';
 
 let passed = 0;
@@ -1477,6 +1478,133 @@ test('a reference that dangles and spells a canonical name draws both codes', ()
   assert.deepEqual(sorted(codesFor(anchorDoc([linkPara('#b0')]))), ['CDX-E-ANCHOR-DANGLING', 'CDX-E-DOCUMENT-ID-UNCOMPUTABLE']);
   assert.deepEqual(sorted(codesFor(anchorDoc([linkPara('#gone')]))), ['CDX-E-ANCHOR-DANGLING'], 'control');
 });
+
+// --- extension config slots: attempted hash bindings --------------------------
+
+const CONFIG_UNBOUND = 'CDX-E-CONFIG-REFERENCE-UNBOUND';
+const CONFIG_FILE = '{"version":"0.1","entries":[]}';
+const CONFIG_FILE_HASH = 'sha256:' + createHash('sha256').update(CONFIG_FILE).digest('hex');
+const WRONG_HASH = `sha256:${'0'.repeat(64)}`;
+const CONFIG_PATH = 'semantic/side-file.json';
+
+/** A clean document whose manifest carries `slots`, with CONFIG_FILE stored at CONFIG_PATH. */
+function configDoc(slots: Record<string, unknown>): ZipEntryRecipe[] {
+  const [manifestEntry, ...rest] = anchorDoc([para('p1', 'x')]);
+  const text = JSON.stringify({ ...JSON.parse(manifestEntry.text ?? '{}'), ...slots });
+  return [{ name: 'manifest.json', text }, ...rest, { name: CONFIG_PATH, text: CONFIG_FILE }];
+}
+const configCodes = (slots: Record<string, unknown>): string[] => [...codesFor(configDoc(slots))].sort();
+
+for (const [label, member] of [
+  ['a mistyped hash', { path: CONFIG_PATH, hash: 42 }],
+  ['a hash one digit short', { path: CONFIG_PATH, hash: CONFIG_FILE_HASH.slice(0, -1) }],
+  ['a mistyped path', { path: 42, hash: CONFIG_FILE_HASH }],
+  ['a hash with no path', { hash: CONFIG_FILE_HASH }],
+  ['a member beyond path and hash', { path: CONFIG_PATH, hash: CONFIG_FILE_HASH, note: 'y' }],
+  ['a null hash', { path: CONFIG_PATH, hash: null }],
+] as Array<[string, unknown]>) {
+  test(`config slot: ${label} is reported as an unbound reference, and as nothing else`, () => {
+    assert.deepEqual(configCodes({ semantic: { glossary: member } }), [CONFIG_UNBOUND]);
+    const sibling = { numbering: { path: CONFIG_PATH, hash: WRONG_HASH } };
+    assert.deepEqual(configCodes({ academic: sibling, semantic: { glossary: member } }), ['CDX-E-CONFIG-FILE-HASH-MISMATCH', CONFIG_UNBOUND]);
+  });
+}
+
+test('config slot: an unbound reference records a null disposition and blocks nothing', () => {
+  const bytes = buildZip({ entries: configDoc({ semantic: { glossary: { hash: CONFIG_FILE_HASH } } }) });
+  const verdict = documentVerdict(bytes, readArchive(bytes), SUPPORT, VOCAB);
+  assert.deepEqual(verdict.findings, [{ code: CONFIG_UNBOUND, disposition: null }]);
+  assert.equal(verdict.documentDisposition, 'IGNORE');
+});
+
+for (const [label, member] of [
+  ['a conformant {path, hash} pair', { path: CONFIG_PATH, hash: CONFIG_FILE_HASH }],
+  ['a path-only declaration', { path: CONFIG_PATH }],
+  ['advisory configuration naming a file', { path: CONFIG_PATH, style: 'apa', note: 'house style' }],
+  // Residual limit: a misspelled key cannot be told from advisory configuration.
+  ['a misspelled hash key', { path: CONFIG_PATH, hasg: CONFIG_FILE_HASH }],
+] as Array<[string, unknown]>) {
+  test(`config slot: ${label} reports nothing`, () => {
+    // The mismatched sibling proves the slot was read, so the silence is about `member`.
+    const witness = { path: 'content/document.json', hash: WRONG_HASH };
+    assert.deepEqual(configCodes({ semantic: { glossary: member } }), []);
+    assert.deepEqual(configCodes({ semantic: { glossary: member, witness } }), ['CDX-E-CONFIG-FILE-HASH-MISMATCH']);
+  });
+}
+
+for (const invalid of ['../x.json', 'a/../../x.json', '/x.json', 'C:/x.json', '..\\x.json', './semantic/x.json', 'semantic/my file.json']) {
+  test(`config slot: the invalid path ${invalid} REJECTs without hiding a sibling's mismatch`, () => {
+    assert.deepEqual(
+      configCodes({ academic: { numbering: { path: CONFIG_PATH, hash: WRONG_HASH } }, semantic: { glossary: { path: invalid, hash: CONFIG_FILE_HASH } } }),
+      ['CDX-E-CONFIG-FILE-HASH-MISMATCH', 'CDX-E-MANIFEST-PATH-TRAVERSAL'],
+    );
+    assert.throws(
+      () => collectConfigFileReferences({ semantic: { glossary: { path: invalid, hash: CONFIG_FILE_HASH } } }),
+      { code: 'CDX-E-MANIFEST-PATH-TRAVERSAL' },
+    );
+  });
+}
+
+test('config slot: conflicting hashes are not a mismatch while one of them matches', () => {
+  const pair = [{ path: CONFIG_PATH, hash: WRONG_HASH }, { path: CONFIG_PATH, hash: CONFIG_FILE_HASH }];
+  assert.deepEqual(configCodes({ semantic: { files: pair } }), ['CDX-E-MANIFEST-REFERENCE-HASH-CONFLICT']);
+});
+
+test('config slot: conflicting hashes are also a mismatch when none of them matches', () => {
+  const pair = [{ path: CONFIG_PATH, hash: WRONG_HASH }, { path: CONFIG_PATH, hash: WRONG_HASH.replace(/0$/, '1') }];
+  assert.deepEqual(configCodes({ semantic: { files: pair } }), ['CDX-E-CONFIG-FILE-HASH-MISMATCH', 'CDX-E-MANIFEST-REFERENCE-HASH-CONFLICT']);
+  const uncomputable = [pair[0], { path: CONFIG_PATH, hash: WRONG_HASH.replace('sha256', 'blake3') }];
+  assert.deepEqual(configCodes({ semantic: { files: uncomputable } }), ['CDX-E-MANIFEST-REFERENCE-HASH-CONFLICT']);
+});
+
+test('config slot: a conflict over an absent file still reports the absence', () => {
+  const pair = [{ path: 'semantic/gone.json', hash: WRONG_HASH }, { path: 'semantic/gone.json', hash: CONFIG_FILE_HASH }];
+  assert.deepEqual(configCodes({ semantic: { files: pair } }), ['CDX-E-CONFIG-PART-MISSING', 'CDX-E-MANIFEST-REFERENCE-HASH-CONFLICT']);
+});
+
+test('config slot: a reference nested in an unbound member is still bound and checked', () => {
+  const nested = { path: CONFIG_PATH, hash: WRONG_HASH };
+  const slots = { semantic: { glossary: { hash: 42, nested } } };
+  assert.deepEqual(collectConfigFileReferences(slots), [nested]);
+  assert.deepEqual(configCodes(slots), ['CDX-E-CONFIG-FILE-HASH-MISMATCH', CONFIG_UNBOUND]);
+});
+
+test('config slot: a member named `hash` that holds a reference is not unbound', () => {
+  assert.deepEqual(configCodes({ semantic: { hash: { path: CONFIG_PATH, hash: CONFIG_FILE_HASH } } }), []);
+});
+
+test('config slot: a conflict does not hide a sibling reference to an absent file', () => {
+  const pair = [{ path: CONFIG_PATH, hash: WRONG_HASH }, { path: CONFIG_PATH, hash: CONFIG_FILE_HASH }];
+  assert.deepEqual(
+    configCodes({ semantic: { files: pair, glossary: { path: 'semantic/gone.json', hash: CONFIG_FILE_HASH } } }),
+    ['CDX-E-CONFIG-PART-MISSING', 'CDX-E-MANIFEST-REFERENCE-HASH-CONFLICT'],
+  );
+});
+
+test('config slot: an unbound reference changes nothing the projection binds', () => {
+  const good = { path: CONFIG_PATH, hash: CONFIG_FILE_HASH };
+  assert.deepEqual(collectConfigFileReferences({ semantic: { bibliography: good, glossary: { ...good, note: 'y' } } }), [good]);
+});
+
+test('config slot: the projection reports the first defect in academic, semantic, legal, collaboration order', () => {
+  const invalid = { file: { path: '../x.json', hash: WRONG_HASH } };
+  const conflict = [{ path: CONFIG_PATH, hash: WRONG_HASH }, { path: CONFIG_PATH, hash: CONFIG_FILE_HASH }];
+  const order = ['academic', 'semantic', 'legal', 'collaboration'];
+  for (let i = 1; i < order.length; i++) {
+    assert.throws(
+      () => collectConfigFileReferences({ [order[i]]: invalid, [order[i - 1]]: { files: conflict } }),
+      { code: 'CDX-E-MANIFEST-REFERENCE-HASH-CONFLICT' },
+    );
+  }
+});
+
+// Literal, not CONFIG_SLOTS: a change to what a signature covers must be made here too.
+for (const slot of ['academic', 'semantic', 'legal', 'collaboration']) {
+  test(`config slot: the projection binds references declared in \`${slot}\``, () => {
+    const ref = { path: CONFIG_PATH, hash: CONFIG_FILE_HASH };
+    assert.deepEqual(collectConfigFileReferences({ [slot]: { file: ref } }), [ref]);
+  });
+}
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

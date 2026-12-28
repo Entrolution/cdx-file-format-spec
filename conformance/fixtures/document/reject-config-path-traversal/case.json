@@ -1,0 +1,47 @@
+{
+  "description": "A `{path, hash}` reference in the `semantic` config slot declares `../glossary.json`, which escapes the archive root. The sibling `bibliography` reference is well-formed but its stored bytes do not match its declared hash, and that finding is expected too: a reader that abandons the whole slot set at the unsafe path loses the sibling's tamper-evidence.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document"
+  ],
+  "clause": "Security Extension section 9.7; Container Format section 9.1; State Machine sections 5.4.2, 5.4.3",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:d2da00ccb856ddd6dffab5b12df723d8899316fdde8185bef09f30f901f61acc\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"semantic\":{\"bibliography\":{\"path\":\"semantic/bibliography.json\",\"hash\":\"sha256:2769581d4c19da11daed52e0e62e81e95a791adaba0eb6b6777c23c9211b2136\"},\"glossary\":{\"path\":\"../glossary.json\",\"hash\":\"sha256:5f8f47e6a8e441be2e21e215fb2a10656b0dac93a5c038c189e397b8c418b67d\"}}}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"id\":\"p1\",\"children\":[{\"type\":\"text\",\"value\":\"x\"}]}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Config Path Traversal\",\"creator\":\"A. Author\"}}"
+      },
+      {
+        "name": "semantic/bibliography.json",
+        "text": "{\"version\":\"0.1\",\"entries\":[{\"id\":\"smith2020\",\"type\":\"book\",\"title\":\"Another Book\"}]}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "REJECT",
+      "atMost": "REJECT"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-MANIFEST-PATH-TRAVERSAL",
+        "atLeast": "REJECT",
+        "atMost": "REJECT"
+      },
+      {
+        "code": "CDX-E-CONFIG-FILE-HASH-MISMATCH",
+        "atLeast": "WARNING",
+        "atMost": "WARNING"
+      }
+    ]
+  }
+}

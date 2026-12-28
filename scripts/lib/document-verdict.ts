@@ -69,7 +69,7 @@
  *     no hash binds it, and §5.4.2's preamble refuses to treat it as a benign out-of-hash
  *     layer;
  *   - extension config-slot `{path, hash}` side files: presence and hash, over exactly the
- *     set `collectConfigFileReferences` binds into the projection.
+ *     set the projection binds, plus the declarations that attempt a binding and fail.
  * SCOPE (B1b-3c-1a): content-part validity beyond the block/mark type rows —
  *   - the content ROOT ENVELOPE (03 §2.2): an object carrying a string `version` and an
  *     array `blocks`, REJECT in every state. Checked independently of the type walk,
@@ -95,7 +95,7 @@
  */
 
 import { loadPart, hasEntry, type PartLoad } from './part-loader.js';
-import { validateManifestCore, collectConfigFileReferences } from './manifest-projection.js';
+import { validateManifestCore, scanConfigFileReferences } from './manifest-projection.js';
 import {
   isPlainObject,
   CanonicalizationError,
@@ -158,6 +158,9 @@ export const CODE = {
   PRESENTATION_UNDECLARED: 'CDX-E-PRESENTATION-UNDECLARED',
   CONFIG_PART_MISSING: 'CDX-E-CONFIG-PART-MISSING',
   CONFIG_FILE_HASH_MISMATCH: 'CDX-E-CONFIG-FILE-HASH-MISMATCH',
+  CONFIG_REFERENCE_UNBOUND: 'CDX-E-CONFIG-REFERENCE-UNBOUND',
+  MANIFEST_PATH_TRAVERSAL: 'CDX-E-MANIFEST-PATH-TRAVERSAL',
+  MANIFEST_REFERENCE_HASH_CONFLICT: 'CDX-E-MANIFEST-REFERENCE-HASH-CONFLICT',
 } as const;
 
 /**
@@ -493,26 +496,27 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
   const trustedAssetMap = assetsResolvable ? assetMap : undefined;
 
   // --- Extension config-slot side files: presence + hash (§5.4.2) ------------
-  // `collectConfigFileReferences` is the projection's own definition of which config files
-  // are hash-bound (Security Extension §9.7), reused rather than re-listed so the check can
-  // never bind a different set than the signature does. It throws on a traversal-unsafe path
-  // or a hash conflict — both manifest-level defects the projection reports on its own
-  // terms — and there the set is indeterminate, so nothing is checked here.
+  // The projection's own walk (Security Extension §9.7), so this check and the signature
+  // read the same set.
   //
   // §5.4.2's row for a MISSING or unparseable one is settled by erratum: the out-of-hash
   // row's examples formerly named these files while its "path-only" qualifier excluded a
   // `{path, hash}` declaration, and the examples were removed — the hash-bound row governs.
   // WARNING in draft/review, which is what is emitted; the frozen INTEGRITY-ERROR is B3.
-  let configRefs: Array<{ path: string; hash: string }> = [];
-  try {
-    configRefs = collectConfigFileReferences(manifest);
-  } catch (err) {
-    if (!(err instanceof CanonicalizationError)) throw err;
+  const configScan = scanConfigFileReferences(manifest);
+  for (const defect of configScan.defects) {
+    if (defect.kind === 'conflict') {
+      add(CODE.MANIFEST_REFERENCE_HASH_CONFLICT);
+    } else if (defect.kind === 'invalid-path') {
+      add(CODE.MANIFEST_PATH_TRAVERSAL);
+    } else {
+      add(CODE.CONFIG_REFERENCE_UNBOUND);
+    }
   }
   /** Loaded config side files by path, for the namespaces the semantic marks resolve against. */
   const configValues = new Map<string, unknown>();
-  for (const ref of configRefs) {
-    const part = load(ref.path);
+  for (const [path, hashes] of configScan.byPath) {
+    const part = load(path);
     if (part.status === 'absent') {
       add(CODE.CONFIG_PART_MISSING);
       continue;
@@ -530,12 +534,13 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
       if (part.code === null) add(CODE.CONFIG_PART_MISSING);
       continue;
     }
-    configValues.set(ref.path, part.value);
+    configValues.set(path, part.value);
     // The declared hash pins the exact stored bytes (§5.1), so hash the bytes, never the
     // re-encoded text. An algorithm this runtime cannot compute leaves the file
-    // integrity-INDETERMINATE, which is neither a mismatch nor clean.
+    // integrity-INDETERMINATE, which is neither a mismatch nor clean. Under conflicting
+    // declarations the bytes are wrong only when none of them matches.
     try {
-      if (hashBytes(algorithmOf(ref.hash), part.bytes) !== ref.hash) add(CODE.CONFIG_FILE_HASH_MISMATCH);
+      if (hashes.every((hash) => hashBytes(algorithmOf(hash), part.bytes) !== hash)) add(CODE.CONFIG_FILE_HASH_MISMATCH);
     } catch (err) {
       if (!(err instanceof CanonicalizationError)) throw err;
     }

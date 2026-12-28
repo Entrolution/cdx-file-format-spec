@@ -69,6 +69,7 @@ import {
   isValidContentHash,
   CanonicalizationError,
 } from './canonicalize.js';
+import { CONFIG_SLOTS } from './config-slots.js';
 
 /** Semantic-version pattern for `cdx` and extension/presentation versions. */
 const VERSION_PATTERN = /^\d+\.\d+$/;
@@ -135,21 +136,13 @@ function projectRequiredSigner(entry: unknown): Record<string, unknown> {
 }
 
 /**
- * The manifest's extension config slots (mirrors manifest.schema.json). Each is an
- * open object owned by its extension; the projector reaches into them only to bind
- * the hashes of declared `{path, hash}` file references — never advisory config
- * such as a citation style.
- */
-const EXTENSION_CONFIG_SLOTS = ['academic', 'semantic', 'legal', 'collaboration'] as const;
-
-/**
  * True iff `v` is EXACTLY a `{path, hash}` file reference with a well-formed
  * content hash — no extra members. The strict key set matches the config-schema
  * `fileReference` def (additionalProperties:false), so the projector binds the
  * same shape the schema admits and an advisory object that merely happens to carry
  * a `path`+`hash` pair (plus other fields) is not silently pulled in.
  */
-function isFileReference(v: unknown): v is { path: string; hash: string } {
+export function isFileReference(v: unknown): v is { path: string; hash: string } {
   return (
     isPlainObject(v) &&
     Object.keys(v).length === 2 &&
@@ -158,38 +151,75 @@ function isFileReference(v: unknown): v is { path: string; hash: string } {
   );
 }
 
+/** A config-slot declaration that yields no usable hash binding. */
+export type ConfigReferenceDefect =
+  /** Carries a `hash` but is not a `{path, hash}` reference, so nothing is bound. */
+  | { kind: 'unbound' }
+  /** A `{path, hash}` reference whose path is not a valid archive-relative path. */
+  | { kind: 'invalid-path'; path: string }
+  /** A path already declared with a different hash. */
+  | { kind: 'conflict'; path: string };
+
+export interface ConfigReferenceScan {
+  /** Each validly declared path, with the distinct hashes declared for it. */
+  byPath: ReadonlyMap<string, readonly string[]>;
+  defects: readonly ConfigReferenceDefect[];
+}
+
 /**
- * Collect every `{path, hash}` file reference declared anywhere in the extension
- * config slots, projected as `{path, hash}` and sorted by JCS. A path declared
- * twice with conflicting hashes is rejected — the binding would be ambiguous.
+ * Walk the extension config slots for `{path, hash}` file references, returning defects
+ * rather than throwing, so that one defective declaration does not hide its siblings.
  *
- * Exported so the document mapper checks the presence and hash of exactly the files the
- * PROJECTION binds, rather than maintaining a second list that could drift from it. What is
- * hash-bound is defined here and nowhere else.
+ * `unbound` is keyed on `hash`, never on `path`: an advisory member may name a file.
  */
-export function collectConfigFileReferences(manifest: Record<string, unknown>): Array<{ path: string; hash: string }> {
-  const byPath = new Map<string, string>();
+export function scanConfigFileReferences(manifest: Record<string, unknown>): ConfigReferenceScan {
+  const byPath = new Map<string, string[]>();
+  const defects: ConfigReferenceDefect[] = [];
   const visit = (v: unknown): void => {
     if (isFileReference(v)) {
       if (!RELATIVE_PATH.test(v.path)) {
-        throw new CanonicalizationError(`config file path "${v.path}" is not a valid archive-relative path`, 'CDX-E-MANIFEST-PATH-TRAVERSAL');
+        defects.push({ kind: 'invalid-path', path: v.path });
+        return;
       }
       const existing = byPath.get(v.path);
-      if (existing !== undefined && existing !== v.hash) {
-        throw new CanonicalizationError(`config file "${v.path}" is declared with conflicting hashes`, 'CDX-E-MANIFEST-REFERENCE-HASH-CONFLICT');
+      if (existing === undefined) {
+        byPath.set(v.path, [v.hash]);
+      } else if (!existing.includes(v.hash)) {
+        existing.push(v.hash);
+        defects.push({ kind: 'conflict', path: v.path });
       }
-      byPath.set(v.path, v.hash);
       return; // a file reference's members are scalars; nothing to recurse into
     }
     if (Array.isArray(v)) {
       for (const el of v) visit(el);
     } else if (isPlainObject(v)) {
+      if ('hash' in v && !isFileReference(v.hash)) defects.push({ kind: 'unbound' });
       for (const key of Object.keys(v)) visit(v[key]);
     }
   };
-  for (const slot of EXTENSION_CONFIG_SLOTS) visit(manifest[slot]);
+  for (const slot of Object.keys(CONFIG_SLOTS)) visit(manifest[slot]);
+  return { byPath, defects };
+}
 
-  const items = [...byPath.entries()].map(([path, hash]) => ({ path, hash }));
+/**
+ * Collect every `{path, hash}` file reference declared anywhere in the extension
+ * config slots, projected as `{path, hash}` and sorted by JCS. A path declared
+ * twice with conflicting hashes is rejected — the binding would be ambiguous.
+ *
+ * An `unbound` declaration is skipped, not rejected (Security Extension §9.7).
+ */
+export function collectConfigFileReferences(manifest: Record<string, unknown>): Array<{ path: string; hash: string }> {
+  const { byPath, defects } = scanConfigFileReferences(manifest);
+  for (const defect of defects) {
+    if (defect.kind === 'invalid-path') {
+      throw new CanonicalizationError(`config file path "${defect.path}" is not a valid archive-relative path`, 'CDX-E-MANIFEST-PATH-TRAVERSAL');
+    }
+    if (defect.kind === 'conflict') {
+      throw new CanonicalizationError(`config file "${defect.path}" is declared with conflicting hashes`, 'CDX-E-MANIFEST-REFERENCE-HASH-CONFLICT');
+    }
+  }
+
+  const items = [...byPath.entries()].map(([path, [hash]]) => ({ path, hash }));
   items.sort(byJcs);
   return items;
 }
