@@ -916,10 +916,6 @@ test('relabel: a marks array is re-sorted after rewriting (so output stays JCS-o
 });
 
 test('relabel: mark order is not semantic — two authored orderings share one document ID', () => {
-  // The property the re-sort exists to deliver. INSIDE a mark's `content` deliberately: canon
-  // never reaches there, so item 5's pass is the only thing making these two equal. The same
-  // pair in block content is already equal before item 5 runs and would pass with the re-sort
-  // deleted.
   const doc = (marks: string[]) => makeParts({
     content: {
       version: '0.1',
@@ -932,6 +928,23 @@ test('relabel: mark order is not semantic — two authored orderings share one d
   assert.equal(computeDocumentId(doc(['italic', 'bold']), 'sha256'), computeDocumentId(doc(['bold', 'italic']), 'sha256'));
   // Floor: the equality above is satisfied by an id that ignores the marks entirely.
   assert.notEqual(computeDocumentId(doc(['bold', 'italic']), 'sha256'), computeDocumentId(doc(['bold', 'underline']), 'sha256'));
+});
+
+test('relabel: marks re-sort after relabeling, in block content and inside a mark', () => {
+  // The labels run against document order in one document and with it in the other, so item 3
+  // orders the links differently and only the post-rewrite re-sort can make the two agree.
+  const links = (ids: string[]) => ids.map((id) => ({ type: 'link', href: `#${id}` }));
+  const doc = (ids: string[], inMark: boolean) => {
+    const body = { type: 'paragraph', children: [{ type: 'text', value: 'n', marks: links(ids) }] };
+    return makeParts({ content: { version: '0.1', blocks: [
+      ...ids.map((id) => ({ type: 'paragraph', id, children: [] })),
+      inMark ? { type: 'paragraph', children: [{ type: 'text', value: 'x', marks: [{ type: 'presentation:footnote', content: [body] }] }] } : body,
+    ] } });
+  };
+  for (const inMark of [false, true]) {
+    assert.equal(computeDocumentId(doc(['a', 'z'], inMark), 'sha256'), computeDocumentId(doc(['z', 'a'], inMark), 'sha256'), `inMark=${inMark}`);
+  }
+  assert.notEqual(computeDocumentId(doc(['a', 'z'], false), 'sha256'), computeDocumentId(doc(['a', 'z'], true), 'sha256'));
 });
 
 test('relabel: academic uses/of/target rewrite to block and equation-line ids', () => {
@@ -1360,6 +1373,7 @@ test('collectDefinedIds: rawInput reproduces canon, checked AGAINST canon', () =
     }
   };
   const anchor = (id: string) => ({ type: 'anchor', id });
+  const inNote = (...content: unknown[]) => ({ blocks: [{ type: 'paragraph', children: [{ type: 'text', value: 'v', marks: [{ type: 'presentation:footnote', content }] }] }] });
   const cases: Array<[string, unknown]> = [
     // merged away by §4.3.1 item 4 -> one id
     ['adjacent identical marks', { blocks: [{ type: 'paragraph', children: [
@@ -1404,9 +1418,18 @@ test('collectDefinedIds: rawInput reproduces canon, checked AGAINST canon', () =
     ['non-array marks identical', { blocks: [{ type: 'paragraph', children: [
       { type: 'text', value: 'a', marks: { type: 'anchor', id: 'x' } },
       { type: 'text', value: 'b', marks: { type: 'anchor', id: 'x' } }] }] }],
-    // canon does NOT recurse into a text node's marks -> a crdt there SURVIVES
+    // a mark is neither a block nor a text node -> a crdt carried on one SURVIVES
     ['crdt on a mark', { blocks: [
       { type: 'paragraph', id: 'p', children: [{ type: 'text', value: 'v', marks: [{ ...anchor('a'), crdt: { type: 'paragraph', id: 'p' } }] }] }] }],
+    // ... but a mark's own block-content array is block content
+    ['adjacent identical marks inside a mark', inNote({ type: 'text', value: 'a', marks: [anchor('x')] }, { type: 'text', value: 'b', marks: [anchor('x')] })],
+    ['crdt on a block inside a mark', inNote({ type: 'paragraph', id: 'p', crdt: { type: 'paragraph', id: 'p' }, children: [] })],
+    ['duplicate marks inside a mark', inNote({ type: 'text', value: 'a', marks: [anchor('x'), anchor('x')] })],
+    ['genuine duplicate inside a mark', inNote({ type: 'text', value: 'a', marks: [anchor('x')] }, { type: 'break' }, { type: 'text', value: 'b', marks: [anchor('x')] })],
+    ['array nested deeper in a mark is not content', { blocks: [{ type: 'paragraph', children: [{ type: 'text', value: 'v', marks: [
+      { type: 'vendor:m', data: { children: [{ type: 'text', value: 'a', marks: [anchor('x')] }, { type: 'text', value: 'b', marks: [anchor('x')] }] } }] }] }] }],
+    ['crdt nested in a mark outside its content', { blocks: [{ type: 'paragraph', id: 'p', children: [{ type: 'text', value: 'v', marks: [
+      { type: 'vendor:m', data: { type: 'paragraph', crdt: { type: 'paragraph', id: 'p' } } }] }] }] }],
     // marks dedup within one text node -> one id
     ['duplicate marks in one text node', { blocks: [{ type: 'paragraph', children: [
       { type: 'text', value: 'a', marks: [anchor('x'), anchor('x')] }] }] }],
@@ -1428,7 +1451,7 @@ test('collectDefinedIds: rawInput reproduces canon, checked AGAINST canon', () =
     ['unique id under attributes.semantic', { blocks: [
       { type: 'paragraph', attributes: { semantic: { '@type': 'Q', n: { type: 'heading', id: 'kept', children: [] } } }, children: [] },
       { type: 'paragraph', id: 'real', children: [] }] }],
-    // The barrier must survive the raw walk's dedicated `marks` branch. It only bites when
+    // The barrier must reach the raw walk's mark handling. It only bites when
     // `blocked` is ALREADY set, so the mark has to sit INSIDE `attributes`, not carry it.
     ['unique anchor id in marks INSIDE attributes', { blocks: [
       { type: 'paragraph', attributes: { semantic: { '@type': 'Q', children: [
@@ -1571,6 +1594,14 @@ const twoLinkedTexts = (hrefA: string, hrefB: string, extra: Record<string, unkn
   ],
 });
 
+/** One text node carrying two footnote marks that share the anchor id `x` and show one image each. */
+const twoNotes = (srcA: string, srcB: string, extra: Record<string, unknown> = {}): unknown => {
+  const note = (src: string) => ({ type: 'presentation:footnote', content: [
+    { type: 'image', src, alt: 'x', ...extra },
+    { type: 'paragraph', children: [{ type: 'text', value: 'n', marks: [{ type: 'anchor', id: 'x' }] }] }] });
+  return { version: '0.1', blocks: [{ type: 'paragraph', children: [{ type: 'text', value: 'a', marks: [note(srcA), note(srcB)] }] }] };
+};
+
 test('collectDefinedIds: the asset map reproduces canon merging, checked AGAINST canon', () => {
   // Differential, as the erasure test above: for each input the raw namespace must have a
   // duplicate exactly when computeDocumentId rejects for one. Before the map existed every
@@ -1603,6 +1634,10 @@ test('collectDefinedIds: the asset map reproduces canon merging, checked AGAINST
     // non-asset hrefs are left verbatim by both, so distinct ones keep the nodes apart
     ['scheme-bearing hrefs are not asset refs', twoLinkedTexts('https://example.test/a', 'https://example.test/b')],
     ['identical scheme-bearing hrefs merge', twoLinkedTexts('https://example.test/a', 'https://example.test/a')],
+    // The same decision for a whole mark: two notes on ONE text node, so only dedup is in play.
+    ['notes showing aliased assets dedup', twoNotes('assets/images/a.png', 'assets/images/alias.png')],
+    ['notes showing distinct assets do NOT dedup', twoNotes('assets/images/a.png', 'assets/images/b.png')],
+    ['external sources are compared as authored', twoNotes('assets/images/a.png', 'assets/images/alias.png', { external: true })],
     // a relative path outside `assets/` is not a packaged-asset reference either
     ['non-asset relative paths are not asset refs', twoLinkedTexts('images/a.png', 'images/b.png')],
   ];
@@ -1647,14 +1682,35 @@ test('collectDefinedIds: an unresolvable asset href must not throw out of the wa
     /resolves to no registered asset/,
     'the canonicalizer rejects the document outright',
   );
-  // The walk must still complete. Both hrefs fall back to the same placeholder, so the nodes
-  // merge and no duplicate is reported — the conservative direction: a possibly missed
-  // collision on a document that is unloadable anyway, never a FALSE collision.
+  // Two paths missing from a complete map are two assets, so the nodes stay apart and the
+  // shared anchor id is a real collision.
   let ids: ReturnType<typeof collectDefinedIds> | undefined;
   assert.doesNotThrow(() => {
     ids = collectDefinedIds(content, { rawInput: true, assetMap });
   }, 'the raw walk must not inherit resolveAssetRef throw');
-  assert.deepEqual(ids?.duplicates, []);
+  assert.deepEqual(ids?.duplicates, ['x']);
+  const same = twoLinkedTexts('assets/images/gone.png', './assets/images/gone.png');
+  assert.deepEqual(collectDefinedIds(same, { rawInput: true, assetMap }).duplicates, [], 'one missing path spelled two ways');
+});
+
+test('collectDefinedIds: a raw walk transforms each nested mark once', () => {
+  // Counted through the asset map: one reference per nesting level, looked up when the mark
+  // holding it is transformed.
+  const lookups = (depth: number): number => {
+    let content: unknown = { type: 'image', src: 'assets/images/a.png', alt: 'x' };
+    for (let i = 0; i < depth; i++) {
+      content = { type: 'paragraph', children: [{ type: 'text', value: 'x', marks: [
+        { type: 'presentation:footnote', content: [{ type: 'image', src: 'assets/images/a.png', alt: 'x' }, content] }] }] };
+    }
+    let count = 0;
+    class CountingMap extends Map<string, string> {
+      get(key: string): string | undefined { count++; return super.get(key); }
+    }
+    collectDefinedIds({ version: '0.1', blocks: [content] }, { rawInput: true, assetMap: new CountingMap([['assets/images/a.png', ASSET_HASH_A]]) });
+    return count;
+  };
+  assert.equal(lookups(20), 21, 'one lookup per reference');
+  assert.equal(lookups(40), 41, 'and it stays linear in depth');
 });
 
 test('collectDefinedIds: with no asset map, packaged hrefs keep the conservative placeholder', () => {

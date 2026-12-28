@@ -630,9 +630,9 @@ export function resolveAnnotationAnchors(
  *     the canonicalizer and so cannot dangle. `external` is deliberately NOT honoured here:
  *     `normalizeMarks` passes `false` unconditionally, so the flag exempts a link mark from
  *     nothing.
- * Anything below a text node's `marks` is skipped for the block fields (`ctx.inTextMarks`):
- * `canon` does not recurse there, so an `image` node parked inside a marks array has its
- * `src` left verbatim.
+ * A mark itself, and anything beneath it outside its block-content arrays, is skipped
+ * (`ctx.inTextMarks`): `canon` carries that material as authored, so an `image` node parked
+ * inside a marks array has its `src` left verbatim. One inside such an array is resolved.
  *
  * `unresolvableCategories` are the categories whose index could not be loaded. A reference
  * into one of those is INDETERMINATE, not dangling — reporting it would turn one missing
@@ -662,7 +662,7 @@ export function resolveAssetReferences(
   walkContentNodes(
     content,
     (node, ctx) => {
-      if (ctx.inTextMarks) return; // canon leaves this subtree alone
+      if (ctx.inTextMarks) return; // canon carries this as authored
       switch (node.type) {
         case 'image':
         case 'svg':

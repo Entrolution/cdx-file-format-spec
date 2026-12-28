@@ -994,9 +994,8 @@ test('a split run inside a `crdt` on a BLOCK is silent, and canon accepts it', (
 });
 
 test("a non-NFC STRING inside a `crdt` under a TEXT NODE's `marks` IS reported", () => {
-  // The carve-out, and the case that kills a gate keyed on the field NAME alone: canon does
-  // not recurse into a text node's `marks`, so this `crdt` SURVIVES, is hashed, and canon
-  // throws. Suppressing it by name would go silent on a document canon rejects — the
+  // The carve-out, and the case that kills a gate keyed on the field NAME alone: a mark is
+  // neither a block nor a text node, so this `crdt` SURVIVES, is hashed, and canon throws. Suppressing it by name would go silent on a document canon rejects — the
   // completeness property broken in the direction that matters.
   //
   // Pinned with a single non-NFC STRING rather than a split RUN. A run here would prove

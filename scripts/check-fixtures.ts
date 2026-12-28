@@ -343,6 +343,7 @@ console.log('\nFixture hash coherence:');
     'reject-content-part-missing:content (target absent)',
     'reject-content-path-traversal:content (target absent)',
     'warn-asset-index-missing:assets.images (target absent)',
+    'warn-asset-index-missing-marks-not-compared:assets.embeds (target absent)',
     'warn-config-part-missing:semantic.bibliography (target absent)',
     'warn-presentation-part-missing:presentation[0] (target absent)',
   ];

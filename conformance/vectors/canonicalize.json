@@ -623,7 +623,7 @@
     },
     {
       "name": "relabel-marks-resort-inside-mark-content-no-relabel",
-      "description": "The re-sort reaches a text node inside a `presentation:footnote` mark's `content` — a position item 4 never reaches, so item 3 never normalized it and item 5's pass is the ONLY ordering those marks get: `italic`,`bold`,`italic` sorts to `bold`,`italic` and the duplicate is dropped. No id is relabeled anywhere, which isolates the every-text-node clause from the rewrite clause (§4.3.1 items 3, 5).",
+      "description": "Item 3 reaches a text node inside a `presentation:footnote` mark's `content`: `italic`,`bold`,`italic` sorts to `bold`,`italic` and the duplicate is dropped. No id is relabeled anywhere (§4.3.1 items 3, 4).",
       "parts": {
         "manifest": "{}",
         "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"presentation:footnote\",\"content\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"n\",\"marks\":[\"italic\",\"bold\",\"italic\"]}]}]}]}]}]}",
@@ -634,7 +634,7 @@
     },
     {
       "name": "relabel-marks-resort-inside-mark-content-permuted",
-      "description": "The alpha-equivalence half of the pair: the same marks authored in a different order as its twin `relabel-marks-resort-inside-mark-content-no-relabel`, carrying an IDENTICAL `expectedCanonicalJcs` and `expectedId` from a different `parts.content`. A single vector pins one input's bytes; the two together pin that mark order is not semantic at a position where item 3 never ordered them, so the post-rewrite pass is the only thing that can make them agree (§4.3.1 items 3, 5).",
+      "description": "The alpha-equivalence half of the pair: the same marks authored in a different order as its twin `relabel-marks-resort-inside-mark-content-no-relabel`, carrying an IDENTICAL `expectedCanonicalJcs` and `expectedId` from a different `parts.content`. A single vector pins one input's bytes; the two together pin that mark order is not semantic inside a mark's `content` either (§4.3.1 items 3, 5).",
       "parts": {
         "manifest": "{}",
         "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"presentation:footnote\",\"content\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"n\",\"marks\":[\"italic\",\"italic\",\"bold\"]}]}]}]}]}]}",
@@ -916,7 +916,7 @@
     },
     {
       "name": "attributes-concatenated-nfc-not-block-checked",
-      "description": "§4.3.2's block-level NFC rule is scoped by the same KEY test as the merge. Here “cafe” and a lone combining acute (U+0301) concatenate to an NFD sequence, but they sit inside `attributes.semantic`, so no block-level run spans them and the document canonicalizes; each string is still checked on its own and both are NFC. An implementation that runs the concatenation check over every array rejects this conformant document. KNOWN DIVERGENCE, stated because an implementer will otherwise derive the wrong rule from this case: the two are keyed alike but do not reach the same positions. Canonicalization does not recurse into a text node's `marks`, and `content` — a `presentation:footnote` mark's content blocks — occurs ONLY there, so at that one position the run rule fires while the merge does not. Two adjacent mark-less text nodes in a footnote mark's `content` are therefore preserved unmerged, and a combining sequence split across them IS reported. Everywhere else the two agree, and must: a run reported where the merge DID fire would reject a document canonicalization accepts. The annotation nests the array one level below `semantic`, so the barrier must survive an array-to-item hop as well as an object one; a witness sitting directly on the annotation leaves that propagation untested.",
+      "description": "§4.3.2's block-level NFC rule is scoped by the same KEY test as the merge. Here “cafe” and a lone combining acute (U+0301) concatenate to an NFD sequence, but they sit inside `attributes.semantic`, so no block-level run spans them and the document canonicalizes; each string is still checked on its own and both are NFC. An implementation that runs the concatenation check over every array rejects this conformant document. The annotation nests the array one level below `semantic`, so the barrier must survive an array-to-item hop as well as an object one; a witness sitting directly on the annotation leaves that propagation untested.",
       "parts": {
         "manifest": "{}",
         "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"attributes\":{\"semantic\":{\"@type\":\"Question\",\"children\":[{\"@type\":\"Answer\",\"children\":[{\"type\":\"text\",\"value\":\"cafe\"},{\"type\":\"text\",\"value\":\"\\u0301\"}]}]}},\"children\":[{\"type\":\"text\",\"value\":\"Q\"}]}]}",
@@ -938,7 +938,7 @@
     },
     {
       "name": "text-merge-in-exercise-set-preamble",
-      "description": "The same for an `academic:exercise-set` `preamble`, the sixth and last block-content position. Not redundant with the `hints` vector: the two keys are declared on DIFFERENT blocks, and an implementation deriving its position set per-block can admit one and miss the other. Together with the `blocks`, `caption` and `children` cases these pin five of the six positions; `content` (a `presentation:footnote` mark's content) is the one left, and is described in attributes-concatenated-nfc-not-block-checked.",
+      "description": "The same for an `academic:exercise-set` `preamble`, the sixth and last block-content position. Not redundant with the `hints` vector: the two keys are declared on DIFFERENT blocks, and an implementation deriving its position set per-block can admit one and miss the other. The `content` position is pinned by mark-content-text-nodes-merge.",
       "parts": {
         "manifest": "{}",
         "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"academic:exercise-set\",\"preamble\":[{\"type\":\"text\",\"value\":\"Show \"},{\"type\":\"text\",\"value\":\"your working.\"}],\"exercises\":[{\"type\":\"academic:exercise\",\"children\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"Q\"}]}]}]}]}",
@@ -957,6 +957,164 @@
       },
       "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"note\":{\"children\":[],\"id\":\"keepme\",\"type\":\"heading\"}}},\"children\":[],\"type\":\"paragraph\"},{\"children\":[],\"id\":\"b0\",\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
       "expectedId": "sha256:15e27b0632507a2206be473dff14e151fdb4ec87a9ca8c96377058f06aa2a1e8"
+    },
+    {
+      "name": "mark-content-text-nodes-merge",
+      "description": "A `presentation:footnote` mark's `content` is a block-content array, so its adjacent equal-marked text nodes MERGE (§4.3.1 item 4).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"presentation:footnote\",\"content\":[{\"type\":\"text\",\"value\":\"a \"},{\"type\":\"text\",\"value\":\"note.\"}]}]}]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"children\":[{\"marks\":[{\"content\":[{\"type\":\"text\",\"value\":\"a note.\"}],\"type\":\"presentation:footnote\"}],\"type\":\"text\",\"value\":\"x\"}],\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:fb8f1e171ca7f09a19087c83a66c23ba935bbd12fb61aebe31b4051f6b8cd301"
+    },
+    {
+      "name": "mark-content-derived-fields-stripped",
+      "description": "Derived fields are stripped inside a mark's `content` as in any block content: a `codeBlock` loses `tokens` and a paragraph its `crdt` (§4.3.1 item 1). The `crdt` carried on the MARK is kept, since a mark is neither a block nor a text node.",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"presentation:footnote\",\"crdt\":{\"clock\":\"2\"},\"content\":[{\"type\":\"codeBlock\",\"children\":[{\"type\":\"text\",\"value\":\"k\"}],\"tokens\":[{\"type\":\"keyword\",\"value\":\"k\"}]},{\"type\":\"paragraph\",\"crdt\":{\"clock\":\"1\"},\"children\":[{\"type\":\"text\",\"value\":\"n\"}]}]}]}]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"children\":[{\"marks\":[{\"content\":[{\"children\":[{\"type\":\"text\",\"value\":\"k\"}],\"type\":\"codeBlock\"},{\"children\":[{\"type\":\"text\",\"value\":\"n\"}],\"type\":\"paragraph\"}],\"crdt\":{\"clock\":\"2\"},\"type\":\"presentation:footnote\"}],\"type\":\"text\",\"value\":\"x\"}],\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:ca056ca21dfa243188c0774c8d3beaf012acc6c05a64cdaea172d566096f09ba"
+    },
+    {
+      "name": "mark-content-asset-src-resolves",
+      "description": "An `image` `src` inside a mark's `content` resolves to the asset content hash (§4.3.1 item 2).",
+      "parts": {
+        "manifest": "{\"assets\":{\"images\":{\"count\":1,\"totalSize\":1,\"index\":\"assets/images/index.json\"}}}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"presentation:footnote\",\"content\":[{\"type\":\"image\",\"src\":\"assets/images/figure1.avif\",\"alt\":\"x\"}]}]}]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}",
+        "assetIndexes": {
+          "images": "{\"version\":\"0.1\",\"assets\":[{\"id\":\"fig\",\"path\":\"figure1.avif\",\"type\":\"image/avif\",\"size\":1,\"hash\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]}"
+        }
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"children\":[{\"marks\":[{\"content\":[{\"alt\":\"x\",\"src\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"type\":\"image\"}],\"type\":\"presentation:footnote\"}],\"type\":\"text\",\"value\":\"x\"}],\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:d5b50e43e4d8ccab6428030782f43e4e0154b21735d36177f01735ba0cc4764c"
+    },
+    {
+      "name": "mark-content-empty-marks-omitted",
+      "description": "An empty `marks` array inside a mark's `content` is omitted (§4.3.1 item 3).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"presentation:footnote\",\"content\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"n\",\"marks\":[]}]}]}]}]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"children\":[{\"marks\":[{\"content\":[{\"children\":[{\"type\":\"text\",\"value\":\"n\"}],\"type\":\"paragraph\"}],\"type\":\"presentation:footnote\"}],\"type\":\"text\",\"value\":\"x\"}],\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:f9978eb039a9ec2cd7dd3f28ffbeba52cb35da46bde55c449f719bed786d283d"
+    },
+    {
+      "name": "mark-content-transformed-before-mark-dedup",
+      "description": "Two footnote marks on one text node differ only in a `crdt` inside their `content`. Items 1 through 4 apply there before marks are compared, so the two are ONE mark and the anchor id they both carry is defined once (§4.3.1 items 3, 4, 5). An implementation that de-duplicates the stored marks reports a duplicate id.",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"presentation:footnote\",\"content\":[{\"type\":\"paragraph\",\"crdt\":{\"clock\":\"1\"},\"children\":[{\"type\":\"text\",\"value\":\"n\",\"marks\":[{\"type\":\"anchor\",\"id\":\"n\"}]}]}]},{\"type\":\"presentation:footnote\",\"content\":[{\"type\":\"paragraph\",\"crdt\":{\"clock\":\"2\"},\"children\":[{\"type\":\"text\",\"value\":\"n\",\"marks\":[{\"type\":\"anchor\",\"id\":\"n\"}]}]}]}]}]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"children\":[{\"marks\":[{\"content\":[{\"children\":[{\"marks\":[{\"id\":\"b0\",\"type\":\"anchor\"}],\"type\":\"text\",\"value\":\"n\"}],\"type\":\"paragraph\"}],\"type\":\"presentation:footnote\"}],\"type\":\"text\",\"value\":\"x\"}],\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:92bb4337f088126556c608610f52628c2bbb09451dc4091299cfdf2d0eb3ea8e"
+    },
+    {
+      "name": "mark-content-transformed-before-text-merge",
+      "description": "The same comparison one level up: two adjacent text nodes whose footnote marks differ only in a `crdt` inside `content` have identical canonical mark-sets and MERGE (§4.3.1 items 3, 4).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"presentation:footnote\",\"content\":[{\"type\":\"paragraph\",\"crdt\":{\"clock\":\"1\"},\"children\":[{\"type\":\"text\",\"value\":\"n\",\"marks\":[{\"type\":\"anchor\",\"id\":\"n\"}]}]}]}]},{\"type\":\"text\",\"value\":\"y\",\"marks\":[{\"type\":\"presentation:footnote\",\"content\":[{\"type\":\"paragraph\",\"crdt\":{\"clock\":\"2\"},\"children\":[{\"type\":\"text\",\"value\":\"n\",\"marks\":[{\"type\":\"anchor\",\"id\":\"n\"}]}]}]}]}]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"children\":[{\"marks\":[{\"content\":[{\"children\":[{\"marks\":[{\"id\":\"b0\",\"type\":\"anchor\"}],\"type\":\"text\",\"value\":\"n\"}],\"type\":\"paragraph\"}],\"type\":\"presentation:footnote\"}],\"type\":\"text\",\"value\":\"xy\"}],\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:96a9a796838ac72259ef83ef0adcf97f55aa1e99cc5cd7de4d3e3c1339e974e4"
+    },
+    {
+      "name": "mark-content-under-attributes-is-data",
+      "description": "The `attributes` barrier holds through a mark: a footnote mark inside `attributes.semantic` has its adjacent text nodes left unmerged, and the combining sequence split across them is not a run (§4.3.1 item 4; §4.3.2 item 2).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"presentation:footnote\",\"content\":[{\"type\":\"text\",\"value\":\"cafe\"},{\"type\":\"text\",\"value\":\"\\u0301\"}]}]}]}},\"children\":[]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"children\":[{\"marks\":[{\"content\":[{\"type\":\"text\",\"value\":\"cafe\"},{\"type\":\"text\",\"value\":\"́\"}],\"type\":\"presentation:footnote\"}],\"type\":\"text\",\"value\":\"x\"}]}},\"children\":[],\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:cc1b6f4a154f325c8b5b59c39531e31366a3c8f4c6a50392ceb12907ddf7243d"
+    },
+    {
+      "name": "mark-block-content-keyed-on-field-name",
+      "description": "An extension mark's `children` array is block content because of its field NAME, as on any other owner; its `items` array and the array nested under `data` are not, and stay unmerged (§4.3.1 item 4).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"vendor:aside\",\"children\":[{\"type\":\"text\",\"value\":\"a\"},{\"type\":\"text\",\"value\":\"b\"}],\"items\":[{\"type\":\"text\",\"value\":\"c\"},{\"type\":\"text\",\"value\":\"d\"}],\"data\":{\"children\":[{\"type\":\"text\",\"value\":\"e\"},{\"type\":\"text\",\"value\":\"f\"}]}}]}]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"children\":[{\"marks\":[{\"children\":[{\"type\":\"text\",\"value\":\"ab\"}],\"data\":{\"children\":[{\"type\":\"text\",\"value\":\"e\"},{\"type\":\"text\",\"value\":\"f\"}]},\"items\":[{\"type\":\"text\",\"value\":\"c\"},{\"type\":\"text\",\"value\":\"d\"}],\"type\":\"vendor:aside\"}],\"type\":\"text\",\"value\":\"x\"}],\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:7a8015eff501f29fa223fba66b7b57feb53dc5f5fec81b994d4eb5cf344f846a"
+    },
+    {
+      "name": "mark-nested-array-is-not-a-run",
+      "description": "A combining sequence split across two text nodes in an array nested under a mark's `data`. That array is not block content, so the two are not a run and the document is accepted as authored (§4.3.1 item 4; §4.3.2 item 2).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"vendor:aside\",\"data\":{\"children\":[{\"type\":\"text\",\"value\":\"cafe\"},{\"type\":\"text\",\"value\":\"\\u0301\"}]}}]}]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"children\":[{\"marks\":[{\"data\":{\"children\":[{\"type\":\"text\",\"value\":\"cafe\"},{\"type\":\"text\",\"value\":\"́\"}]},\"type\":\"vendor:aside\"}],\"type\":\"text\",\"value\":\"x\"}],\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:b84b8dfbec0be8893c8581b26573f3e25f5e222d25b2787a49fd5e01f1fb3792"
+    },
+    {
+      "name": "mark-block-content-name-holding-an-object",
+      "description": "A mark's `content` holding an object instead of an array is not a block-content array, so a `crdt` inside it is left as authored (§4.3.1 item 4).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"vendor:aside\",\"content\":{\"type\":\"paragraph\",\"crdt\":{\"c\":\"1\"}}}]}]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"children\":[{\"marks\":[{\"content\":{\"crdt\":{\"c\":\"1\"},\"type\":\"paragraph\"},\"type\":\"vendor:aside\"}],\"type\":\"text\",\"value\":\"x\"}],\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:c43d0601afae0d7c293cddc9208eeecc48cca2f649fa5a2bed99c098958a0f1c"
+    },
+    {
+      "name": "mark-nested-text-id-is-data",
+      "description": "A text-shaped object under a mark's `data` carries the id `b0`. It is not a text node of the content, so the prohibition on canonical names does not reach it, and the paragraph is still relabeled (§4.3.1 items 4, 5).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"id\":\"real\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"vendor:aside\",\"data\":{\"children\":[{\"type\":\"text\",\"value\":\"n\",\"id\":\"b0\"}]}}]}]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"children\":[{\"marks\":[{\"data\":{\"children\":[{\"id\":\"b0\",\"type\":\"text\",\"value\":\"n\"}]},\"type\":\"vendor:aside\"}],\"type\":\"text\",\"value\":\"x\"}],\"id\":\"b0\",\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:2340eedc8658ce425c0fbf9e71a0a877b15ff804a563033518167072a0e88e8c"
+    },
+    {
+      "name": "reject-text-id-spelling-canonical-name-in-mark-content",
+      "description": "A text node inside a `presentation:footnote` mark's `content` carries the id `b0`. It is preserved as authored, so it MUST NOT spell a canonical name (§4.3.1 item 5).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"id\":\"real\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"presentation:footnote\",\"content\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"n\",\"id\":\"b0\"}]}]}]}]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectReject": true
+    },
+    {
+      "name": "relabel-marks-resort-inside-mark-content-after-relabel",
+      "description": "The post-rewrite re-sort reaches a text node inside a mark's `content`: its two links sort as `#a`, `#z` when authored, and relabeling makes those `#b1`, `#b0`, which re-sort (§4.3.1 items 3, 5).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"id\":\"z\",\"children\":[]},{\"type\":\"paragraph\",\"id\":\"a\",\"children\":[]},{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"presentation:footnote\",\"content\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"n\",\"marks\":[{\"type\":\"link\",\"href\":\"#a\"},{\"type\":\"link\",\"href\":\"#z\"}]}]}]}]}]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"children\":[],\"id\":\"b0\",\"type\":\"paragraph\"},{\"children\":[],\"id\":\"b1\",\"type\":\"paragraph\"},{\"children\":[{\"marks\":[{\"content\":[{\"children\":[{\"marks\":[{\"href\":\"#b0\",\"type\":\"link\"},{\"href\":\"#b1\",\"type\":\"link\"}],\"type\":\"text\",\"value\":\"n\"}],\"type\":\"paragraph\"}],\"type\":\"presentation:footnote\"}],\"type\":\"text\",\"value\":\"x\"}],\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:183524ea75200db2c9d20090d9899bc1bd94b8db9746c900dd9e10e410d1a943"
+    },
+    {
+      "name": "reject-unregistered-asset-reference-in-mark-content",
+      "description": "An `assets/` reference inside a mark's `content` that matches no registered asset is a canonicalization error (§4.3.1 item 2).",
+      "parts": {
+        "manifest": "{\"assets\":{\"images\":{\"count\":1,\"totalSize\":1,\"index\":\"assets/images/index.json\"}}}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"presentation:footnote\",\"content\":[{\"type\":\"image\",\"src\":\"assets/images/missing.png\",\"alt\":\"x\"}]}]}]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}",
+        "assetIndexes": {
+          "images": "{\"version\":\"0.1\",\"assets\":[{\"id\":\"fig\",\"path\":\"figure1.avif\",\"type\":\"image/avif\",\"size\":1,\"hash\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]}"
+        }
+      },
+      "expectReject": true
     }
   ]
 }
