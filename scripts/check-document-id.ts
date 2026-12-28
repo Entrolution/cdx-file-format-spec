@@ -18,7 +18,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import canonicalize from 'canonicalize';
-import { canonicalContent, computeDocumentId, algorithmOf, type DocumentParts } from './lib/canonicalize.js';
+import { canonicalContent, computeDocumentId, algorithmOf } from './lib/canonicalize.js';
+import { loadExampleParts } from './lib/example-parts.js';
 import { vectors } from './kat/document-id-vectors.js';
 
 let failures = 0;
@@ -110,20 +111,9 @@ for (const name of fs.readdirSync(examplesDir, { withFileTypes: true }).filter((
     }
   }
 
-  const read = (rel: string): string => fs.readFileSync(path.join(dir, rel), 'utf8');
   let id: string;
   try {
-    const assetIndexes: Record<string, string> = {};
-    for (const [category, cat] of Object.entries<{ index: string }>(manifest.assets ?? {})) {
-      assetIndexes[category] = read(cat.index);
-    }
-    const parts: DocumentParts = {
-      manifest: read('manifest.json'),
-      content: read(manifest.content.path),
-      dublinCore: read(manifest.metadata.dublinCore),
-      assetIndexes: Object.keys(assetIndexes).length ? assetIndexes : undefined,
-    };
-    id = computeDocumentId(parts, algorithmOf(manifest.id));
+    id = computeDocumentId(loadExampleParts(dir), algorithmOf(manifest.id));
   } catch (err) {
     fail(`${name} — ${err instanceof Error ? err.message : String(err)}`);
     continue;
@@ -142,7 +132,7 @@ for (const name of fs.readdirSync(examplesDir, { withFileTypes: true }).filter((
   const sigRel = manifest.security?.signatures;
   if (typeof sigRel === 'string' && fs.existsSync(path.join(dir, sigRel))) {
     try {
-      const sig = JSON.parse(read(sigRel));
+      const sig = JSON.parse(fs.readFileSync(path.join(dir, sigRel), 'utf8'));
       if (typeof sig.documentId === 'string' && sig.documentId !== manifest.id) {
         fail(`${name} — signatures.documentId (${sig.documentId}) does not match manifest.id`);
       }

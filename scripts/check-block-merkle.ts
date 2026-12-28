@@ -22,10 +22,13 @@
  *   verifier agree with each other AND with the oracle.
  *
  * Part 4 — Corpus grounding: every example shipping a content/block-index.json
- *   is recomputed from its content/document.json top-level blocks — ids,
+ *   is recomputed from the top-level blocks of its CANONICAL content — ids,
  *   order, leaf hashes, root, and the declared construction — and any
  *   merkle summary in the manifest or provenance record must agree. This
  *   keeps a committed block index from rotting when content changes.
+ *
+ * Part 5 — Canonical leaf set: a document whose stored and canonical top-level
+ *   blocks differ in number yields the leaves of the canonical form (09 §4.2).
  *
  * The root remains ADVISORY in this version (09 §5.2): it is bound by neither
  * the document ID nor the manifest projection, and a green run here certifies
@@ -34,13 +37,19 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
+import { isDeepStrictEqual } from 'util';
+import type { DocumentParts } from './lib/canonicalize.js';
 import {
   blockLeafHash,
   blockMerkleRoot,
+  documentBlockEntries,
   generateBlockInclusionProof,
   verifyBlockInclusion,
   BLOCK_MERKLE_CONSTRUCTION,
+  type BlockEntry,
 } from './lib/block-merkle.js';
+import { loadExampleParts } from './lib/example-parts.js';
+import { getValidator } from './lib/part-schema.js';
 import { verifyMerkleInclusion } from './lib/provenance-timestamp.js';
 import {
   rootVectors,
@@ -51,6 +60,7 @@ import {
   ROOT_TWO,
   ROOT_THREE,
   UNTAGGED_FOLD_C,
+  CANONICAL_LEAF_SET,
 } from './kat/block-merkle-vectors.js';
 
 let failures = 0;
@@ -171,13 +181,13 @@ for (const name of fs.readdirSync(examplesDir, { withFileTypes: true }).filter((
     continue;
   }
 
-  let index: any, document: any, manifest: any;
+  let index: any, manifest: any, parts: DocumentParts;
   try {
     index = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
-    document = JSON.parse(fs.readFileSync(path.join(dir, 'content', 'document.json'), 'utf8'));
-    manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
+    parts = loadExampleParts(dir);
+    manifest = JSON.parse(parts.manifest);
   } catch (err) {
-    fail(`${name} — parse error: ${err instanceof Error ? err.message : String(err)}`);
+    fail(`${name} — cannot load parts: ${err instanceof Error ? err.message : String(err)}`);
     continue;
   }
 
@@ -187,20 +197,25 @@ for (const name of fs.readdirSync(examplesDir, { withFileTypes: true }).filter((
     continue;
   }
 
-  const blocks: any[] = Array.isArray(document.blocks) ? document.blocks : [];
   const algorithm: string = index.algorithm ?? 'sha256';
+  let blocks: BlockEntry[];
+  try {
+    blocks = documentBlockEntries(parts, algorithm);
+  } catch (err) {
+    fail(`${name} — cannot compute leaves: ${err instanceof Error ? err.message : String(err)}`);
+    continue;
+  }
   let ok = true;
 
   if (!Array.isArray(index.blocks) || index.blocks.length !== blocks.length) {
-    fail(`${name} — block-index has ${index.blocks?.length} entries, document has ${blocks.length} top-level blocks`);
+    fail(`${name} — block-index has ${index.blocks?.length} entries, canonical content has ${blocks.length} top-level blocks`);
     ok = false;
   } else {
     for (let i = 0; i < blocks.length; i++) {
       const entry = index.blocks[i];
-      const expectedLeaf = blockLeafHash(blocks[i], algorithm);
       if (entry.index !== i) { fail(`${name} — blocks[${i}].index is ${entry.index}`); ok = false; }
       if (entry.id !== blocks[i].id) { fail(`${name} — blocks[${i}].id "${entry.id}" != document block id "${blocks[i].id}"`); ok = false; }
-      if (entry.hash !== expectedLeaf) { fail(`${name} — blocks[${i}].hash does not equal the recomputed tagged leaf hash`); ok = false; }
+      if (entry.hash !== blocks[i].hash) { fail(`${name} — blocks[${i}].hash does not equal the recomputed tagged leaf hash`); ok = false; }
     }
   }
 
@@ -241,6 +256,36 @@ for (const name of fs.readdirSync(examplesDir, { withFileTypes: true }).filter((
   }
 }
 if (checked === 0) fail('no corpus block-index found to ground against');
+
+// --- Part 5: canonical leaf set ------------------------------------------------
+console.log('\nCanonical leaf set:');
+try {
+  const { parts, entries, root, sha512Leaves } = CANONICAL_LEAF_SET;
+  const got = documentBlockEntries(parts);
+  const index = {
+    version: '0.1',
+    algorithm: 'sha256',
+    construction: BLOCK_MERKLE_CONSTRUCTION,
+    root: blockMerkleRoot(got.map((e) => e.hash)),
+    blocks: got,
+  };
+  const validate = getValidator('block-index.schema.json');
+  if (JSON.parse(parts.content).blocks.length === entries.length) {
+    fail('the vector no longer separates the stored block count from the canonical one');
+  } else if (!isDeepStrictEqual(got, entries)) {
+    fail(`leaf set of the canonical content — got ${JSON.stringify(got)}, oracle ${JSON.stringify(entries)}`);
+  } else if (!isDeepStrictEqual(documentBlockEntries(parts, 'sha512').map((e) => e.hash), sha512Leaves)) {
+    fail('leaf set of the canonical content under sha512 does not match the oracle');
+  } else if (index.root !== root) {
+    fail(`root over the canonical leaf set — got ${index.root}, oracle ${root}`);
+  } else if (!validate(index)) {
+    fail(`block index with an id-less entry rejected by its schema: ${JSON.stringify(validate.errors)}`);
+  } else {
+    console.log('  ✓ leaves, positions and authored ids follow the canonical content');
+  }
+} catch (err) {
+  fail(`cannot compute the canonical leaf set: ${err instanceof Error ? err.message : String(err)}`);
+}
 
 if (failures > 0) {
   console.log(`\n${failures} failure(s). Block-merkle check failed.`);

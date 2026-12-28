@@ -70,7 +70,7 @@
         "blockCount": {
           "type": "integer",
           "minimum": 0,
-          "description": "Number of content blocks"
+          "description": "Number of top-level blocks in the canonical content (core 09 §4.2)"
         },
         "algorithm": {
           "type": "string",
