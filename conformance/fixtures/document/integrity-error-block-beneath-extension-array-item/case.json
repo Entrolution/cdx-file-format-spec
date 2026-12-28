@@ -1,0 +1,38 @@
+{
+  "description": "A paragraph in the `children` array of an item of an extension's `panels` array repeats another paragraph's id. The array's name takes its own items out of the shared identifier namespace, not the blocks beneath them, so this is a collision. INTEGRITY-ERROR.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document"
+  ],
+  "clause": "Document Hashing section 4.3.1 item 5; Anchors and References sections 4, 7.2",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:5f5a5621c864993a9da4bfac5059bedb2acff9aff9f4bd56e0c55697bf31896a\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"}}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"vendor:gallery\",\"panels\":[{\"type\":\"vendor:panel\",\"id\":\"x\",\"children\":[{\"type\":\"paragraph\",\"id\":\"p\",\"children\":[]}]}]},{\"type\":\"paragraph\",\"id\":\"p\",\"children\":[]}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Block Beneath Extension Array Item\",\"creator\":\"A. Author\"}}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "INTEGRITY-ERROR",
+      "atMost": "REJECT"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-ID-COLLISION",
+        "atLeast": "INTEGRITY-ERROR",
+        "atMost": "REJECT"
+      }
+    ]
+  }
+}

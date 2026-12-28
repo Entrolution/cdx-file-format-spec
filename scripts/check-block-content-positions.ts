@@ -18,7 +18,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { BLOCK_CONTENT_KEYS, CONTENT_BARRIER_KEY } from './lib/canonicalize.js';
+import { BLOCK_CONTENT_KEYS, CONTENT_BARRIER_KEY, ID_ARRAYS, SUB_BLOCK_ID_ARRAYS } from './lib/canonicalize.js';
 import { createAjv, loadSchema } from './lib/ajv-utils.js';
 
 // Resolved from this file rather than from the cwd, so the gate reads the same schemas
@@ -45,6 +45,9 @@ const TEXT_KEYS: ReadonlySet<string> = new Set(['blocks', 'caption', 'children',
  * content there, so §4.3.1 item 4 does not name them; a new one still has to be classified.
  */
 const BLOCK_ONLY_KEYS: ReadonlySet<string> = new Set(['exercises']);
+
+/** The arrays of untyped sub-blocks §4.3.1 item 5 names. Pinned: an `id` alone does not make an item one. */
+const SUB_BLOCK_KEYS: readonly string[] = ['lines', 'subfigures'];
 
 const SINGLE = ['items', 'contains', 'unevaluatedItems', 'additionalProperties', 'unevaluatedProperties', 'if', 'then', 'else'] as const;
 const LISTS = ['allOf', 'anyOf', 'oneOf', 'prefixItems'] as const;
@@ -165,6 +168,13 @@ class SchemaGraph {
     return elements.some((el) => [...this.closure(el)].some((n) => (n.properties as Record<string, Node> | undefined)?.type?.const === 'text')) ? 'text' : null;
   }
 
+  /** Whether some object declares `key` as an array whose items declare an `id`. */
+  declaresItemIds(key: string): boolean {
+    return [...this.uri.keys()].some((owner) =>
+      [...this.elements((owner.properties as Node | undefined)?.[key])].some((el) =>
+        [...this.closure(el)].some((n) => isNode(n.properties) && n.properties.id !== undefined)));
+  }
+
   private isBlock(node: Node): boolean {
     this.blockSchemas ??= this.closure((this.schemas.get('content.schema.json')!.$defs as Node).block);
     return [...this.closure(node)].some((n) => this.blockSchemas!.has(n));
@@ -253,6 +263,8 @@ function barrierDefect(schemas: Schemas, key: string, contentKeys: Iterable<stri
 interface Transcription {
   label: string;
   keys: ReadonlySet<string>;
+  idArrays: ReadonlySet<string>;
+  subBlocks: ReadonlySet<string>;
   barrier: string;
 }
 
@@ -276,10 +288,20 @@ function gateProblems(schemas: Schemas, transcriptions: Transcription[], derived
       'no longer an array of blocks that excludes a text node',
       'an array of blocks that excludes a text node: classify it in BLOCK_ONLY_KEYS, or widen §4.3.1 item 4'),
   ];
+  const graph = new SchemaGraph(schemas);
+  for (const key of SUB_BLOCK_KEYS) {
+    if (!graph.declaresItemIds(key)) problems.push(`SUB_BLOCK_KEYS \`${key}\`: no schema declares an array of this name whose items carry an id`);
+  }
   for (const t of transcriptions) {
     problems.push(...compare(`${t.label} BLOCK_CONTENT_KEYS`, t.keys, text,
       'the schema declares these as block content, so both rules are silently out of scope there',
       'no schema declares these as text-bearing block content, so both rules reach material they do not govern'));
+    problems.push(...compare(`${t.label} ID_ARRAYS`, t.idArrays, new Set([...text, ...blockOnly, ...SUB_BLOCK_KEYS]),
+      'the schemas or §4.3.1 item 5 give these, so an id in one would not be relabeled',
+      'neither the schemas nor §4.3.1 item 5 give these, so an id that is data would be relabeled'));
+    problems.push(...compare(`${t.label} SUB_BLOCK_ID_ARRAYS`, t.subBlocks, new Set(SUB_BLOCK_KEYS),
+      '§4.3.1 item 5 names these, so an untyped item\'s id would not be relabeled',
+      '§4.3.1 item 5 does not name these, so an untyped item\'s id would be relabeled'));
     const defect = barrierDefect(schemas, t.barrier, text);
     if (defect !== null) problems.push(`${t.label} CONTENT_BARRIER_KEY \`${t.barrier}\` ${defect}`);
   }
@@ -294,11 +316,18 @@ function oracleTranscription(): Transcription {
   const src = fs.readFileSync(path.join(repoRoot, ORACLE_LABEL), 'utf8');
   const keys = /^BLOCK_CONTENT_KEYS = \{([^}]*)\}/m.exec(src);
   if (keys === null) throw new Error('document_oracle.py: BLOCK_CONTENT_KEYS not found — did it move or get renamed?');
+  const idArrays = /^ID_ARRAYS = \{([^}]*)\}/m.exec(src);
+  if (idArrays === null) throw new Error('document_oracle.py: ID_ARRAYS not found — did it move or get renamed?');
+  const subBlocks = /^SUB_BLOCK_ID_ARRAYS = \{([^}]*)\}/m.exec(src);
+  if (subBlocks === null) throw new Error('document_oracle.py: SUB_BLOCK_ID_ARRAYS not found — did it move or get renamed?');
   const barrier = /^CONTENT_BARRIER_KEY = "([^"]+)"/m.exec(src);
   if (barrier === null) throw new Error('document_oracle.py: CONTENT_BARRIER_KEY not found — did it move or get renamed?');
+  const names = (list: string): Set<string> => new Set([...list.matchAll(/"([^"]+)"/g)].map((g) => g[1]));
   return {
     label: ORACLE_LABEL,
-    keys: new Set([...keys[1].matchAll(/"([^"]+)"/g)].map((g) => g[1])),
+    keys: names(keys[1]),
+    idArrays: names(idArrays[1]),
+    subBlocks: names(subBlocks[1]),
     barrier: barrier[1],
   };
 }
@@ -310,13 +339,14 @@ function selfTest(published: Schemas, derived: Positions, compared: Transcriptio
   for (const label of [REFERENCE_LABEL, ORACLE_LABEL]) {
     if (!labels.includes(label)) failures.push(`the published run did not compare ${label}`);
   }
+  const idKeys = [...TEXT_KEYS, ...BLOCK_ONLY_KEYS, ...SUB_BLOCK_KEYS];
   const mutate = (edit: (defs: (file: string) => Record<string, any>) => void): Schemas => {
     const copy: Schemas = new Map([...published].map(([f, s]) => [f, structuredClone(s)]));
     edit((file) => copy.get(`${file}.schema.json`)!.$defs as Record<string, any>);
     return copy;
   };
-  const both = (keys: Iterable<string>, barrier = 'attributes'): Transcription[] =>
-    ['reference', 'oracle'].map((label) => ({ label, keys: new Set(keys), barrier }));
+  const both = (keys: Iterable<string>, barrier = 'attributes', idArrays: Iterable<string> = idKeys, subBlocks: Iterable<string> = SUB_BLOCK_KEYS): Transcription[] =>
+    ['reference', 'oracle'].map((label) => ({ label, keys: new Set(keys), idArrays: new Set(idArrays), subBlocks: new Set(subBlocks), barrier }));
   const expectReports = (label: string, problems: string[], ...fragments: string[]): void => {
     for (const fragment of fragments) {
       if (!problems.some((p) => p.includes(fragment))) {
@@ -433,6 +463,32 @@ function selfTest(published: Schemas, derived: Positions, compared: Transcriptio
   expectReports('a new block-only position', gateProblems(published, both(all), positions(all, [...BLOCK_ONLY_KEYS, 'zz'])),
     'derived block-only positions: EXTRA zz');
 
+  for (const key of idKeys) {
+    expectReports(`both id-array sets lacking ${key}`, gateProblems(published, both(all, 'attributes', idKeys.filter((k) => k !== key)), positions(all)),
+      `reference ID_ARRAYS: MISSING ${key}`, `oracle ID_ARRAYS: MISSING ${key}`);
+  }
+  expectReports('both id-array sets with a stray key', gateProblems(published, both(all, 'attributes', [...idKeys, 'entries']), positions(all)),
+    'reference ID_ARRAYS: EXTRA entries', 'oracle ID_ARRAYS: EXTRA entries');
+
+  for (const key of SUB_BLOCK_KEYS) {
+    expectReports(`both sub-block sets lacking ${key}`, gateProblems(published, both(all, 'attributes', idKeys, SUB_BLOCK_KEYS.filter((k) => k !== key)), positions(all)),
+      `reference SUB_BLOCK_ID_ARRAYS: MISSING ${key}`, `oracle SUB_BLOCK_ID_ARRAYS: MISSING ${key}`);
+  }
+  expectReports('both sub-block sets with a stray key', gateProblems(published, both(all, 'attributes', idKeys, [...SUB_BLOCK_KEYS, 'zz']), positions(all)),
+    'reference SUB_BLOCK_ID_ARRAYS: EXTRA zz', 'oracle SUB_BLOCK_ID_ARRAYS: EXTRA zz');
+  for (const [file, key] of [['academic', 'lines'], ['content', 'subfigures']] as const) {
+    const rename = (node: unknown): void => {
+      if (node === null || typeof node !== 'object') return;
+      const properties = (node as Node).properties as Node | undefined;
+      if (isNode(properties) && key in properties) {
+        properties.zz = properties[key];
+        delete properties[key];
+      }
+      Object.values(node).forEach(rename);
+    };
+    expectReports(`${key} renamed in the schemas`, gateProblems(mutate((defs) => rename(defs(file))), both(all), derived), `SUB_BLOCK_KEYS \`${key}\``);
+  }
+
   // --- barrier ---
   for (const barrier of ['id', 'type', 'crdt', 'zz']) {
     expectReports(`both transcriptions barring ${barrier}`, gateProblems(published, both(all, barrier), derived),
@@ -476,7 +532,7 @@ function main(): void {
   );
   const derived = derivePositions(schemas);
   const transcriptions = [
-    { label: REFERENCE_LABEL, keys: BLOCK_CONTENT_KEYS, barrier: CONTENT_BARRIER_KEY },
+    { label: REFERENCE_LABEL, keys: BLOCK_CONTENT_KEYS, idArrays: ID_ARRAYS, subBlocks: SUB_BLOCK_ID_ARRAYS, barrier: CONTENT_BARRIER_KEY },
     oracleTranscription(),
   ];
   const problems = gateProblems(schemas, transcriptions, derived);

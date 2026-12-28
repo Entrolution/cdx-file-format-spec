@@ -797,10 +797,9 @@ export interface SemanticNamespaces {
  * resolving to more than one block to warn and take the first in document order. A plain set
  * would resolve such a mark silently and lose the defect.
  *
- * Block `id`s need no count: they share the document-wide identifier namespace, where a
- * duplicate is already a canonicalization error (CDX-E-ID-COLLISION) reported before this
- * runs — and §4.3.1 item 5 now leaves those ids as authored, which is what makes id-match
- * satisfiable on the canonical form at all.
+ * Block `id`s are not counted: a repeat inside the shared identifier namespace is
+ * CDX-E-ID-COLLISION, and one outside it (§4.3.1 item 5) is a gap OQ-007 records. §4.3.1
+ * item 5 leaves these ids as authored, so an id match holds on the canonical form.
  */
 export interface FootnoteTargets {
   ids: ReadonlySet<string>;

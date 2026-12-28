@@ -81,7 +81,7 @@ Block IDs:
 
 These requirements are stated of blocks other than text nodes. A text node's `id` is optional, is content-significant rather than a label — Document Hashing section 4.3.1 item 4 preserves it unchanged and makes the node a merge boundary — and is outside the relabeled namespace of item 5. Requiring one on every text node would make that merge unreachable.
 
-Block IDs share one document-wide identifier namespace with named anchor IDs and with in-content sub-block IDs — academic equation-line IDs and subfigure IDs (see Anchors and References specification). Every ID in this namespace MUST be unique across all of block IDs, anchor IDs, equation-line IDs, and subfigure IDs.
+Block IDs share one document-wide identifier namespace with named anchor IDs and with in-content sub-block IDs — academic equation-line IDs and subfigure IDs (see Anchors and References specification). Every ID in this namespace MUST be unique across all of block IDs, anchor IDs, equation-line IDs, and subfigure IDs. Document Hashing section 4.3.1 item 5 gives which array items are in it; the uniqueness requirement does not apply to the ID of one that is not.
 
 ## 4. Core Block Types
 

@@ -982,8 +982,8 @@ def document_id_uncomputable(data, cd):
 
     relabeled, hits = set(), []
 
-    def define(node, in_marks, in_array, parent_key):
-        i = _defined_id(node, in_marks, in_array, parent_key)
+    def define(node, in_marks, in_array, parent_key, blocked):
+        i = _defined_id(node, in_marks, in_array, parent_key, blocked)
         if i is None:
             return
         if not in_marks and node.get("type") in ("semantic:term", "semantic:footnote"):
@@ -995,7 +995,7 @@ def document_id_uncomputable(data, cd):
     labels = without_attributes(content)
     _walk_content(labels, define, asset_map=amap)
 
-    def refer(node, in_marks, in_array, parent_key):
+    def refer(node, in_marks, in_array, parent_key, blocked):
         t = node.get("type")
         if not isinstance(t, str):
             return
@@ -1145,17 +1145,19 @@ def part_missing_unbound(data, cd):
     return any(isinstance(r, str) and r not in names for r in refs)
 
 
-# Field keys whose ARRAY items carry a relabelled sub-block id though they have no block
-# `type` (§4.3.1 item 5), and the key whose items address a SEPARATE namespace.
-_SUB_BLOCK_ID_ARRAYS = {"lines", "subfigures"}
+# §4.3.1 item 5: arrays whose items carry a sub-block id though they have no block `type`,
+# arrays whose typed items are blocks, and the array whose items address a SEPARATE namespace.
+SUB_BLOCK_ID_ARRAYS = {"lines", "subfigures"}
+ID_ARRAYS = {"blocks", "caption", "children", "content", "exercises", "hints", "lines", "preamble", "subfigures"}
 _DATA_PAYLOAD_ID_ARRAYS = {"entries"}
 
 
-def _defined_id(node, in_marks, in_array, parent_key):
+def _defined_id(node, in_marks, in_array, parent_key, blocked):
     """§4.3.1 item 5's namespace, keyed on WHERE the node sits, not merely its shape.
-    Inside `marks` only an `anchor` mark contributes. Outside it, a typed object is a
-    block unless it is a data-payload entry; an untyped object contributes only as a
-    `lines`/`subfigures` item. A `text` node's id is preserved verbatim, so it is out."""
+    Inside `marks` only an `anchor` mark contributes. Outside it, a typed array item
+    contributes only from a listed array, or beneath `attributes` from any but `entries`;
+    an untyped object contributes only as a `lines`/`subfigures` item. A `text` node's id
+    is preserved verbatim, so it is out."""
     if in_marks:
         return node.get("id") if node.get("type") == "anchor" and isinstance(node.get("id"), str) else None
     if not isinstance(node.get("id"), str):
@@ -1164,8 +1166,11 @@ def _defined_id(node, in_marks, in_array, parent_key):
         return None
     named_array_item = in_array and parent_key is not None
     if isinstance(node.get("type"), str):
-        return None if named_array_item and parent_key in _DATA_PAYLOAD_ID_ARRAYS else node["id"]
-    return node["id"] if named_array_item and parent_key in _SUB_BLOCK_ID_ARRAYS else None
+        if not named_array_item:
+            return node["id"]
+        member = parent_key not in _DATA_PAYLOAD_ID_ARRAYS if blocked else parent_key in ID_ARRAYS
+        return node["id"] if member else None
+    return node["id"] if named_array_item and parent_key in SUB_BLOCK_ID_ARRAYS else None
 
 
 def _is_derived_field(node, key):
@@ -1334,7 +1339,7 @@ def _walk_content(value, visit, in_marks=False, in_array=False, parent_key=None,
         return
     if not isinstance(value, dict):
         return
-    visit(value, in_marks, in_array, parent_key)
+    visit(value, in_marks, in_array, parent_key, blocked)
     for key in sorted(value.keys()):
         if at is None and _is_derived_field(value, key):
             continue
@@ -1356,8 +1361,8 @@ def _collect_ids(content, asset_map=None):
     """(unique ids in first-occurrence order, ids defined more than once)."""
     seen, ids, duplicates = set(), [], []
 
-    def visit(node, in_marks, in_array, parent_key):
-        i = _defined_id(node, in_marks, in_array, parent_key)
+    def visit(node, in_marks, in_array, parent_key, blocked):
+        i = _defined_id(node, in_marks, in_array, parent_key, blocked)
         if i is None:
             return
         if i in seen:
@@ -1399,7 +1404,7 @@ def _content_reference_findings(data, cd):
         out.add("collision")
     defined = set(ids)
 
-    def visit(node, in_marks, in_array, parent_key):
+    def visit(node, in_marks, in_array, parent_key, blocked):
         t = node.get("type")
         if not isinstance(t, str):
             return
@@ -1506,8 +1511,8 @@ def _anchor_targets(content):
     """
     targets = {}
 
-    def visit(node, in_marks, in_array, parent_key):
-        nid = _defined_id(node, in_marks, in_array, parent_key)
+    def visit(node, in_marks, in_array, parent_key, blocked):
+        nid = _defined_id(node, in_marks, in_array, parent_key, blocked)
         if nid is None or nid in targets:
             return
         if in_marks:
@@ -1575,7 +1580,7 @@ def _anchor_position_findings(data, cd):
         elif v:
             out.add(v)
 
-    def visit(node, in_marks, in_array, parent_key):
+    def visit(node, in_marks, in_array, parent_key, blocked):
         t = node.get("type")
         if not isinstance(t, str):
             return

@@ -2603,6 +2603,72 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
     expect: rejectOnly('CDX-E-PART-STRING-NOT-NFC'),
   },
   {
+    name: 'integrity-error-attributes-array-id-collision',
+    description: 'A block `id` repeated by a typed item of a `citation` array beneath another block\'s `attributes`. In an extension block\'s own array that item would be outside the shared identifier namespace; beneath `attributes` it is a member, so this is a collision. INTEGRITY-ERROR.',
+    layer: 'document',
+    requires: ['container', 'document'],
+    clause: 'Document Hashing section 4.3.1 item 5; Anchors and References sections 4, 7.2',
+    recipe: documentArchive(
+      manifestJson({ content: { path: 'content/document.json', hash: 'sha256:6c65db0984678a4ea13c84fd96e901ee30a470717f24e3acdde8f9b2da1ff694' } }),
+      contentBody('{"version":"0.1","blocks":[{"type":"paragraph","id":"dup","children":[]},{"type":"paragraph","attributes":{"semantic":{"@type":"Q","citation":[{"type":"book","id":"dup"}]}},"children":[]}]}', 'Attributes Array Id Collision'),
+    ),
+    expect: {
+      documentDisposition: { atLeast: 'INTEGRITY-ERROR', atMost: 'REJECT' },
+      findings: [{ code: 'CDX-E-ID-COLLISION', atLeast: 'INTEGRITY-ERROR', atMost: 'REJECT' }],
+    },
+  },
+  {
+    name: 'ignore-extension-array-shared-key',
+    description: 'Two extension bibliographies cite the same work, each in a `citation` array of typed objects, and the key also equals a paragraph id. Items of an array section 4.3.1 item 5 does not name are outside the shared identifier namespace, so nothing collides. The link resolves to the paragraph. Only the unknown extension type is reported: IGNORE.',
+    layer: 'document',
+    requires: ['container', 'document'],
+    clause: 'Document Hashing section 4.3.1 item 5; Anchors and References section 4',
+    recipe: documentArchive(
+      manifestJson({ content: { path: 'content/document.json', hash: 'sha256:eada20a44ffeecef8e5474f88eb8d3d709a8eda0de4a457c503747ff39a96cd1' } }),
+      contentBody('{"version":"0.1","blocks":[{"type":"vendor:refs","citation":[{"id":"k","type":"book"}]},{"type":"vendor:refs","citation":[{"id":"k","type":"book"}]},{"type":"paragraph","id":"k","children":[{"type":"text","value":"x","marks":[{"type":"link","href":"#k"}]}]}]}', 'Extension Array Shared Key'),
+    ),
+    expect: ignoreOnly('CDX-E-BLOCK-TYPE-UNKNOWN-NAMESPACED'),
+  },
+  {
+    name: 'warn-anchor-into-extension-nested-array',
+    description: 'A `link` whose `href` names a typed item of an array nested in an extension block\'s `rows` array. The inner array has the outer one\'s field name, so the item is outside the shared identifier namespace and the anchor resolves to nothing.',
+    layer: 'document',
+    requires: ['container', 'document'],
+    clause: 'Document Hashing section 4.3.1 item 5; Anchors and References sections 4, 7.2; State Machine section 5.4.2',
+    recipe: documentArchive(
+      manifestJson({ content: { path: 'content/document.json', hash: 'sha256:257591a5dd48724f661e01e7246228be26dbe1ec946eb48955ca68d9f6dac98c' } }),
+      contentBody('{"version":"0.1","blocks":[{"type":"vendor:grid","rows":[[{"type":"book","id":"k"}]]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"link","href":"#k"}]}]}]}', 'Anchor Into Extension Nested Array'),
+    ),
+    expect: warnOnly('CDX-E-ANCHOR-DANGLING'),
+  },
+  {
+    name: 'integrity-error-block-beneath-extension-array-item',
+    description: 'A paragraph in the `children` array of an item of an extension\'s `panels` array repeats another paragraph\'s id. The array\'s name takes its own items out of the shared identifier namespace, not the blocks beneath them, so this is a collision. INTEGRITY-ERROR.',
+    layer: 'document',
+    requires: ['container', 'document'],
+    clause: 'Document Hashing section 4.3.1 item 5; Anchors and References sections 4, 7.2',
+    recipe: documentArchive(
+      manifestJson({ content: { path: 'content/document.json', hash: 'sha256:5f5a5621c864993a9da4bfac5059bedb2acff9aff9f4bd56e0c55697bf31896a' } }),
+      contentBody('{"version":"0.1","blocks":[{"type":"vendor:gallery","panels":[{"type":"vendor:panel","id":"x","children":[{"type":"paragraph","id":"p","children":[]}]}]},{"type":"paragraph","id":"p","children":[]}]}', 'Block Beneath Extension Array Item'),
+    ),
+    expect: {
+      documentDisposition: { atLeast: 'INTEGRITY-ERROR', atMost: 'REJECT' },
+      findings: [{ code: 'CDX-E-ID-COLLISION', atLeast: 'INTEGRITY-ERROR', atMost: 'REJECT' }],
+    },
+  },
+  {
+    name: 'warn-anchor-into-extension-array',
+    description: 'A `link` whose `href` names an item of an extension array. The item is outside the shared identifier namespace, so the anchor resolves to nothing, as one naming a bibliography entry does.',
+    layer: 'document',
+    requires: ['container', 'document'],
+    clause: 'Document Hashing section 4.3.1 item 5; Anchors and References sections 4, 7.2; State Machine section 5.4.2',
+    recipe: documentArchive(
+      manifestJson({ content: { path: 'content/document.json', hash: 'sha256:d21fe612fec5de869289a4c28e4bfda0d678cdfa653bf6a115f96ce0d0283c11' } }),
+      contentBody('{"version":"0.1","blocks":[{"type":"vendor:gallery","panels":[{"type":"paragraph","id":"one","children":[]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"link","href":"#one"}]}]}]}', 'Anchor Into Extension Array'),
+    ),
+    expect: warnOnly('CDX-E-ANCHOR-DANGLING'),
+  },
+  {
     name: 'integrity-error-attributes-id-collision',
     description: 'A block `id` duplicated by an `id` carried under another block\'s `attributes.semantic`. INTEGRITY-ERROR, state-invariant (Anchors and References section 7.2 makes an id collision an Error in all states), escalating with the document state as the other collision cases do. An id there is preserved as authored rather than relabeled — it is third-party vocabulary data, where an id is content — but it remains a full member of the shared UNIQUENESS namespace, exactly as a `semantic:term` id does (Document Hashing section 4.3.1 item 5: "a preserved id remains a full member of the namespace in every other respect… Only the renaming skips it"). That is not a technicality: the material is reachable, since a `link` mark\'s `href` resolves into it, so two nodes carrying one id genuinely leave a reference with two candidate referents. This is the case that distinguishes "preserved" from "outside the namespace" — an implementation choosing the latter reports nothing here, and then relabels the id anyway, computing one document id for two documents whose citation keys differ.',
     layer: 'document',
