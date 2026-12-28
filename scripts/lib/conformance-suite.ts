@@ -108,8 +108,9 @@ interface Comparison {
  */
 type Comparator = (v: SuiteVector, r: AdapterResult) => Comparison;
 
+/** Fails when `expected` is undefined: the vector pins nothing, and an adapter that omits the value too would match it. */
 const eq = (actual: unknown, expected: unknown, label: string): Comparison =>
-  actual === expected ? { pass: true } : { pass: false, detail: `${label}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}` };
+  expected !== undefined && actual === expected ? { pass: true } : { pass: false, detail: `${label}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}` };
 
 /**
  * Order-insensitive canonical serialization, for comparing objects whose member
@@ -273,7 +274,7 @@ const COMPARATORS: Record<string, Comparator> = {
     if (!a.ok) return a.comparison;
     const jcs = eq(a.v.canonicalJcs, v.expectedCanonicalJcs, 'canonicalJcs');
     if (!jcs.pass) return jcs;
-    return v.expectedId !== undefined ? eq(a.v.id, v.expectedId, 'id') : { pass: true };
+    return eq(a.v.id, v.expectedId, 'id');
   },
 
   'anchor-offset': (v, r) => {
@@ -287,7 +288,7 @@ const COMPARATORS: Record<string, Comparator> = {
     const a = values(r);
     if (!a.ok) return a.comparison;
     return sel.rule === 'breakpoint'
-      ? eq(a.v.name ?? null, sel.expect.name ?? null, 'active breakpoint')
+      ? eq(a.v.name ?? null, sel.expect.name, 'active breakpoint')
       : eq(a.v.index, sel.expect.index, 'selected index');
   },
 

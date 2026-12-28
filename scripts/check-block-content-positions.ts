@@ -7,190 +7,503 @@
  * (`BLOCK_CONTENT_KEYS`), and BOTH implementations transcribe that set rather than deriving
  * it — the reference because it is a specification's canonicalizer and stays a pure function
  * of its inputs, the Python oracle because deriving from the same schema as the reference
- * would make the two share any error in it. Transcription is the right call twice over and it
- * has one failure mode: a new block type carrying a rich text array updates the schema and
- * leaves both sets quietly narrow, so the rules stop reaching content they govern. Nothing
- * else in the suite would notice — the corpus can only catch a position some fixture exercises.
+ * would make the two share any error in it. The failure mode of transcription is a new block
+ * type whose rich text array reaches the schema and neither set.
  *
- * The gate closes that by re-deriving from the schemas and demanding exact equality with each
- * transcription independently. It compares against the SCHEMA rather than the two sets against
- * each other: two transcriptions that agree with one another and disagree with the schema is
- * the case worth failing, and a pairwise check passes it.
+ * Each transcription is compared against the SCHEMA, not against the other: two that agree
+ * with one another and disagree with the schema is the case worth failing.
  *
  * Run: `npm run check:block-content-positions`.
  */
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { BLOCK_CONTENT_KEYS, CONTENT_BARRIER_KEY, parseStrictJson } from './lib/canonicalize.js';
+import { BLOCK_CONTENT_KEYS, CONTENT_BARRIER_KEY } from './lib/canonicalize.js';
+import { createAjv, loadSchema } from './lib/ajv-utils.js';
 
 // Resolved from this file rather than from the cwd, so the gate reads the same schemas
 // whichever directory `npm run` is invoked from.
 const repoRoot = path.resolve(__dirname, '..');
 const schemasDir = path.join(repoRoot, 'schemas');
-const ORACLE = path.join(repoRoot, 'conformance', 'oracles', 'document_oracle.py');
+const REFERENCE_LABEL = 'scripts/lib/canonicalize.ts';
+const ORACLE_LABEL = 'conformance/oracles/document_oracle.py';
+const CONTENT_ID = 'https://cdx.dev/schemas/content.schema.json';
 
-/** Every `$ref` reachable from an `items` schema, through allOf/anyOf/oneOf. */
-function refsOf(node: unknown, out: string[] = []): string[] {
-  if (Array.isArray(node)) {
-    for (const n of node) refsOf(n, out);
-  } else if (node !== null && typeof node === 'object') {
-    const o = node as Record<string, unknown>;
-    if (typeof o.$ref === 'string') out.push(o.$ref);
-    for (const k of ['allOf', 'anyOf', 'oneOf'] as const) refsOf(o[k], out);
-  }
-  return out;
-}
+type Node = Record<string, unknown>;
 
-const isContentRef = (r: string): boolean => r.endsWith('/block') || r.endsWith('/textNode');
+/** Schema file name to parsed schema. */
+type Schemas = Map<string, Node>;
 
 /**
- * Derive the property names whose declared array items are block or text content.
- *
- * Recursive, and resolves local `$ref`s, because a position can be declared three ways: on the
- * property directly, behind a `$ref` to an array-typed `$def`, or on an inline nested object
- * inside an array's `items`. Under-derivation is the one failure this gate cannot report on
- * itself — a key it never saw is a key both transcriptions agree about.
+ * The keys §4.3.1 item 4 names. Pinned by name because the derivation cannot report a key it
+ * failed to see, and both transcriptions could have lost the same one.
  */
-function deriveKeys(): Map<string, Set<string>> {
-  const found = new Map<string, Set<string>>();
+const TEXT_KEYS: ReadonlySet<string> = new Set(['blocks', 'caption', 'children', 'content', 'hints', 'preamble']);
 
-  for (const file of fs.readdirSync(schemasDir).filter((f) => f.endsWith('.schema.json')).sort()) {
-    const schema = parseStrictJson(fs.readFileSync(path.join(schemasDir, file), 'utf8')) as Record<string, unknown>;
-    const defs = (schema.$defs ?? {}) as Record<string, unknown>;
-    const short = file.replace('.schema.json', '');
+/**
+ * Arrays of blocks that no schema lets hold a text node. Neither rule can act on conformant
+ * content there, so §4.3.1 item 4 does not name them; a new one still has to be classified.
+ */
+const BLOCK_ONLY_KEYS: ReadonlySet<string> = new Set(['exercises']);
 
-    /** Follow a local `#/$defs/x` chain; a cross-file ref is returned as-is for `refsOf`. */
-    const resolve = (node: unknown, seen = new Set<string>()): unknown => {
-      let cur = node;
-      while (cur !== null && typeof cur === 'object' && typeof (cur as Record<string, unknown>).$ref === 'string') {
-        const ref = (cur as Record<string, unknown>).$ref as string;
-        if (!ref.startsWith('#/$defs/') || seen.has(ref)) return cur;
-        seen.add(ref);
-        const target = defs[ref.slice('#/$defs/'.length)];
-        if (target === undefined) return cur;
-        cur = target;
-      }
-      return cur;
-    };
+const SINGLE = ['items', 'contains', 'unevaluatedItems', 'additionalProperties', 'unevaluatedProperties', 'if', 'then', 'else'] as const;
+const LISTS = ['allOf', 'anyOf', 'oneOf', 'prefixItems'] as const;
+const MAPS = ['properties', 'patternProperties', 'dependentSchemas', '$defs'] as const;
 
-    /** Every schema that `node` effectively is, unwrapping composition keywords. */
-    const arms = (node: unknown, seen = new Set<string>()): Record<string, unknown>[] => {
-      const r = resolve(node, seen);
-      if (r === null || typeof r !== 'object' || Array.isArray(r)) return [];
-      const o = r as Record<string, unknown>;
-      const out = [o];
-      for (const k of ['allOf', 'anyOf', 'oneOf'] as const) {
-        for (const b of (o[k] as unknown[]) ?? []) out.push(...arms(b, new Set(seen)));
-      }
-      return out;
-    };
+const isNode = (v: unknown): v is Node => v !== null && typeof v === 'object' && !Array.isArray(v);
+const sorted = (s: Iterable<string>): string[] => [...s].sort();
 
-    const isContentArray = (node: unknown): boolean =>
-      arms(node).some((a) => a.type === 'array' && a.items !== undefined && refsOf(a.items).some(isContentRef));
+interface Positions {
+  /** Key to the definitions declaring it as an array some schema lets hold a text node. */
+  text: Map<string, Set<string>>;
+  /** Likewise, for arrays of blocks that exclude a text node. */
+  blockOnly: Map<string, Set<string>>;
+}
 
-    // Walk every subschema, recording each `properties` entry that is a content array. The
-    // seen-set is on OBJECT IDENTITY, so a recursive schema terminates without collapsing
-    // two structurally identical branches into one.
-    const visited = new Set<unknown>();
-    const walk = (node: unknown, where: string): void => {
-      if (node === null || typeof node !== 'object' || visited.has(node)) return;
-      visited.add(node);
-      if (Array.isArray(node)) {
-        for (const n of node) walk(n, where);
-        return;
-      }
-      const o = node as Record<string, unknown>;
-      for (const a of arms(o)) {
-        const props = (a.properties ?? {}) as Record<string, unknown>;
-        for (const [key, raw] of Object.entries(props)) {
-          if (!isContentArray(raw)) continue;
-          if (!found.has(key)) found.set(key, new Set());
-          found.get(key)!.add(where);
-        }
-      }
-      for (const k of ['properties', 'items', 'allOf', 'anyOf', 'oneOf', 'additionalProperties', 'prefixItems'] as const) {
-        const child = o[k];
-        if (k === 'properties' && child !== null && typeof child === 'object') {
-          for (const v of Object.values(child as Record<string, unknown>)) walk(v, where);
-        } else {
-          walk(child, where);
-        }
-      }
-    };
+/** Reference resolution over a set of schemas. */
+class SchemaGraph {
+  private readonly byId = new Map<string, Node>();
+  /** Absolute URI of every object in every schema, which is also what makes a local ref resolvable. */
+  private readonly uri = new Map<Node, string>();
+  private readonly textAdmission = new Map<Node, boolean>();
+  private ajv: ReturnType<typeof createAjv> | null = null;
+  private blockSchemas: Set<Node> | null = null;
 
-    walk(schema, `${short}:<root>`);
-    for (const [defName, def] of Object.entries(defs)) walk(def, `${short}:${defName}`);
+  constructor(private readonly schemas: Schemas) {
+    for (const [file, schema] of schemas) {
+      if (typeof schema.$id !== 'string') throw new Error(`${file}: no $id, so its refs cannot be resolved`);
+      this.byId.set(schema.$id, schema);
+      this.index(schema, `${schema.$id}#`);
+    }
   }
+
+  private index(value: unknown, uri: string): void {
+    if (value === null || typeof value !== 'object') return;
+    if (isNode(value)) this.uri.set(value, uri);
+    for (const [k, v] of Object.entries(value)) {
+      this.index(v, `${uri}/${encodeURIComponent(k.replace(/~/g, '~0').replace(/\//g, '~1'))}`);
+    }
+  }
+
+  uriOf(node: Node): string {
+    return this.uri.get(node)!;
+  }
+
+  /** Throws on a ref that resolves to nothing: skipping it would hide whatever it declares. */
+  resolve(ref: string, from: Node): Node {
+    const [base, pointer = ''] = ref.split('#');
+    if (pointer !== '' && !pointer.startsWith('/')) throw new Error(`${this.uriOf(from)}: unresolvable $ref ${ref}, which is not a JSON pointer`);
+    let cur: unknown = this.byId.get(base === '' ? this.uriOf(from).split('#')[0] : base);
+    for (const part of pointer.split('/').slice(1)) {
+      const key = decodeURIComponent(part).replace(/~1/g, '/').replace(/~0/g, '~');
+      cur = cur !== null && typeof cur === 'object' ? (cur as Node)[key] : undefined;
+    }
+    if (!isNode(cur)) throw new Error(`${this.uriOf(from)}: unresolvable $ref ${ref}`);
+    return cur;
+  }
+
+  /** The schemas that apply to the SAME instance as `node`. `if` and `not` admit nothing, so neither is followed. */
+  closure(node: unknown, out = new Set<Node>()): Set<Node> {
+    if (!isNode(node) || out.has(node)) return out;
+    out.add(node);
+    if (typeof node.$ref === 'string') this.closure(this.resolve(node.$ref, node), out);
+    for (const k of ['allOf', 'anyOf', 'oneOf'] as const) {
+      for (const arm of (node[k] as unknown[] | undefined) ?? []) this.closure(arm, out);
+    }
+    for (const k of ['then', 'else'] as const) this.closure(node[k], out);
+    return out;
+  }
+
+  /** The element schemas of the array `node` declares, if it declares one, through nested arrays. */
+  elements(node: unknown, out = new Set<Node>()): Set<Node> {
+    for (const arm of this.closure(node)) {
+      const declared = [arm.items, arm.contains, arm.unevaluatedItems, ...((arm.prefixItems as unknown[] | undefined) ?? [])];
+      for (const el of declared) {
+        if (!isNode(el) || out.has(el)) continue;
+        out.add(el);
+        // An array nested directly in another is reached through the same field name.
+        this.elements(el, out);
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Whether `node` admits a text node AS a text node. An open object admits one too, along with
+   * anything else, so a schema only counts if it refuses the same object under a bogus type.
+   */
+  admitsText(node: Node): boolean {
+    const memo = this.textAdmission.get(node);
+    if (memo !== undefined) return memo;
+    const alias = typeof node.$ref === 'string' && Object.keys(node).every((k) => k === '$ref' || k === 'description');
+    try {
+      const admits = alias ? this.admitsText(this.resolve(node.$ref as string, node)) : this.probe(node);
+      this.textAdmission.set(node, admits);
+      return admits;
+    } catch (e) {
+      if (!(e instanceof RangeError)) throw e;
+      throw new Error(`${this.uriOf(node)}: a $ref cycle that never descends into the value, so no validator can evaluate it`);
+    }
+  }
+
+  private probe(node: Node): boolean {
+    if (this.ajv === null) {
+      this.ajv = createAjv();
+      // Meta-validation: scripts/validate-schemas.ts.
+      for (const schema of this.schemas.values()) this.ajv.addSchema(schema, undefined, false, false);
+    }
+    const validate = this.ajv.compile({ $ref: this.uriOf(node) });
+    return validate({ type: 'text', value: 'a' }) === true && validate({ type: 'not-a-block', value: 'a' }) !== true;
+  }
+
+  /** What the array `node` declares holds, or null if it declares no array of block content. */
+  holds(node: unknown): keyof Positions | null {
+    const elements = [...this.elements(node)];
+    if (elements.some((el) => this.admitsText(el))) return 'text';
+    if (elements.some((el) => this.isBlock(el))) return 'blockOnly';
+    // An inline text node that requires more than the probe carries.
+    return elements.some((el) => [...this.closure(el)].some((n) => (n.properties as Record<string, Node> | undefined)?.type?.const === 'text')) ? 'text' : null;
+  }
+
+  private isBlock(node: Node): boolean {
+    this.blockSchemas ??= this.closure((this.schemas.get('content.schema.json')!.$defs as Node).block);
+    return [...this.closure(node)].some((n) => this.blockSchemas!.has(n));
+  }
+
+  /** Whether `node` admits only the properties it names: every alternative must, but one conjunct is enough. */
+  isClosed(node: unknown, seen = new Set<Node>()): boolean {
+    if (!isNode(node) || seen.has(node)) return false;
+    const under = new Set(seen).add(node);
+    const closed = (n: unknown): boolean => this.isClosed(n, under);
+    const opens = (n: Node): boolean => n.patternProperties !== undefined || (n.additionalProperties !== undefined && n.additionalProperties !== false);
+    if (isNode(node.properties) && node.additionalProperties === false && node.patternProperties === undefined) return true;
+    // A name an adjacent subschema evaluates is not left for unevaluatedProperties to refuse.
+    if (isNode(node.properties) && node.unevaluatedProperties === false && ![...this.closure(node)].some(opens)) return true;
+    if (typeof node.$ref === 'string' && closed(this.resolve(node.$ref, node))) return true;
+    if (((node.allOf as unknown[] | undefined) ?? []).some(closed)) return true;
+    return (['anyOf', 'oneOf'] as const).some((k) => Array.isArray(node[k]) && (node[k] as unknown[]).every(closed));
+  }
+
+  /** Whether an array of block content can sit at any depth beneath `node`. */
+  containsBlocks(node: unknown, seen = new Set<Node>()): boolean {
+    for (const arm of this.closure(node)) {
+      if (seen.has(arm)) continue;
+      seen.add(arm);
+      if (this.holds(arm) !== null) return true;
+      const children = [
+        ...SINGLE.map((k) => arm[k]),
+        ...LISTS.flatMap((k) => (arm[k] as unknown[] | undefined) ?? []),
+        ...MAPS.filter((k) => k !== '$defs').flatMap((k) => Object.values((arm[k] ?? {}) as Node)),
+      ];
+      if (children.some((child) => this.containsBlocks(child, seen))) return true;
+    }
+    return false;
+  }
+}
+
+function derivePositions(schemas: Schemas): Positions {
+  const graph = new SchemaGraph(schemas);
+  const found: Positions = { text: new Map(), blockOnly: new Map() };
+
+  const record = (key: string, raw: unknown, where: string): void => {
+    const held = graph.holds(raw);
+    if (held === null) return;
+    const into = found[held];
+    if (!into.has(key)) into.set(key, new Set());
+    into.get(key)!.add(where);
+  };
+
+  // Every schema file is walked whole, so refs need no following here; a ref'd array is seen
+  // through at the property that names it. `not` is skipped: it forbids what it describes.
+  const walk = (node: unknown, where: string): void => {
+    if (!isNode(node)) return;
+    for (const [key, raw] of Object.entries((node.properties ?? {}) as Node)) record(key, raw, where);
+    // No field name to compare, so such a position is reported rather than passed over.
+    for (const k of ['additionalProperties', 'unevaluatedProperties'] as const) record(`<${k}>`, node[k], where);
+    for (const [pattern, raw] of Object.entries((node.patternProperties ?? {}) as Node)) record(`</${pattern}/>`, raw, where);
+
+    for (const k of SINGLE) walk(node[k], where);
+    for (const k of LISTS) for (const n of (node[k] as unknown[] | undefined) ?? []) walk(n, where);
+    for (const k of MAPS) {
+      for (const [name, n] of Object.entries((node[k] ?? {}) as Node)) {
+        walk(n, k === '$defs' ? `${where.split(':')[0]}:${name}` : where);
+      }
+    }
+  };
+  for (const [file, schema] of schemas) walk(schema, `${file.replace('.schema.json', '')}:<root>`);
   return found;
 }
 
-/** The oracle's transcription, read from its source — it is a separate implementation. */
-function oracleKeys(): Set<string> {
-  const src = fs.readFileSync(ORACLE, 'utf8');
-  const m = /^BLOCK_CONTENT_KEYS = \{([^}]*)\}/m.exec(src);
-  if (m === null) throw new Error('document_oracle.py: BLOCK_CONTENT_KEYS not found — did it move or get renamed?');
-  return new Set([...m[1].matchAll(/"([^"]+)"/g)].map((g) => g[1]));
+/**
+ * Why `key` cannot be the barrier, or null. A barrier is only sound over a field the schema
+ * closes to authored values (Content Blocks §3.1): barring any other hides content.
+ */
+function barrierDefect(schemas: Schemas, key: string, contentKeys: Iterable<string>): string | null {
+  const graph = new SchemaGraph(schemas);
+  const base = (schemas.get('content.schema.json')!.$defs as Node).blockBase as Node | undefined;
+  const declared = ((base?.properties ?? {}) as Node)[key];
+  if (declared === undefined) return 'is not a declared property of content.schema.json $defs/blockBase';
+  if (!graph.isClosed(declared)) return 'is not declared as a closed object, so content could sit beneath it';
+  if (graph.containsBlocks(declared)) return 'declares an array of blocks beneath it, which it would hide from both rules';
+  const names = new Set([...graph.closure(declared)].flatMap((a) => Object.keys((a.properties ?? {}) as Node)));
+  const content = sorted(contentKeys).filter((k) => names.has(k));
+  return content.length > 0 ? `declares content key(s) ${content.join(', ')}, which it would hide from both rules` : null;
 }
 
-/** The oracle's barrier constant, read from its source for the same reason as its key set. */
-function oracleBarrier(): string {
-  const m = /^CONTENT_BARRIER_KEY = "([^"]+)"/m.exec(fs.readFileSync(ORACLE, 'utf8'));
-  if (m === null) throw new Error('document_oracle.py: CONTENT_BARRIER_KEY not found — did it move or get renamed?');
-  return m[1];
+interface Transcription {
+  label: string;
+  keys: ReadonlySet<string>;
+  barrier: string;
 }
 
-const sorted = (s: Iterable<string>): string[] => [...s].sort();
-
-function compare(label: string, actual: Set<string>, expected: Set<string>): string[] {
+function compare(label: string, actual: ReadonlySet<string>, expected: ReadonlySet<string>, missingMeans: string, extraMeans: string): string[] {
   const missing = sorted(expected).filter((k) => !actual.has(k));
   const extra = sorted(actual).filter((k) => !expected.has(k));
   const problems: string[] = [];
-  if (missing.length > 0) problems.push(`${label}: MISSING ${missing.join(', ')} — the schema declares these as block content, so both rules are silently out of scope there`);
-  if (extra.length > 0) problems.push(`${label}: EXTRA ${extra.join(', ')} — no schema declares these as block content, so both rules reach material they do not govern`);
+  if (missing.length > 0) problems.push(`${label}: MISSING ${missing.join(', ')} — ${missingMeans}`);
+  if (extra.length > 0) problems.push(`${label}: EXTRA ${extra.join(', ')} — ${extraMeans}`);
   return problems;
 }
 
-const derived = deriveKeys();
-const derivedKeys = new Set(derived.keys());
-
-// FLOOR. A derivation that silently yields nothing would make every comparison trivially
-// pass, which is the shape of gate this repository has been bitten by twice.
-if (derivedKeys.size < 4 || !derivedKeys.has('children') || !derivedKeys.has('blocks')) {
-  console.error(`✗ derivation floor: expected at least 4 keys including \`children\` and \`blocks\`, got [${sorted(derivedKeys).join(', ')}]`);
-  console.error('  The schemas did not yield a usable set — this is a broken derivation, not a passing check.');
-  process.exit(1);
+function gateProblems(schemas: Schemas, transcriptions: Transcription[], derived: Positions): string[] {
+  const text = new Set(derived.text.keys());
+  const blockOnly = new Set([...derived.blockOnly.keys()].filter((k) => !text.has(k)));
+  const problems = [
+    ...compare('derived text positions', text, TEXT_KEYS,
+      'no schema yields these any more: either the derivation broke or §4.3.1 item 4 names a position that is gone',
+      'a schema admits a text node here and §4.3.1 item 4 does not name it'),
+    ...compare('derived block-only positions', blockOnly, BLOCK_ONLY_KEYS,
+      'no longer an array of blocks that excludes a text node',
+      'an array of blocks that excludes a text node: classify it in BLOCK_ONLY_KEYS, or widen §4.3.1 item 4'),
+  ];
+  for (const t of transcriptions) {
+    problems.push(...compare(`${t.label} BLOCK_CONTENT_KEYS`, t.keys, text,
+      'the schema declares these as block content, so both rules are silently out of scope there',
+      'no schema declares these as text-bearing block content, so both rules reach material they do not govern'));
+    const defect = barrierDefect(schemas, t.barrier, text);
+    if (defect !== null) problems.push(`${t.label} CONTENT_BARRIER_KEY \`${t.barrier}\` ${defect}`);
+  }
+  if (new Set(transcriptions.map((t) => t.barrier)).size > 1) {
+    problems.push(`CONTENT_BARRIER_KEY differs: ${transcriptions.map((t) => `${t.label} \`${t.barrier}\``).join(', ')}`);
+  }
+  return problems;
 }
 
-const problems = [
-  ...compare('scripts/lib/canonicalize.ts BLOCK_CONTENT_KEYS', BLOCK_CONTENT_KEYS as Set<string>, derivedKeys),
-  ...compare('conformance/oracles/document_oracle.py BLOCK_CONTENT_KEYS', oracleKeys(), derivedKeys),
-];
-
-// The barrier is the other half of the position model and was compared against nothing: the
-// two implementations could name different keys, or name one the schemas do not declare, and
-// every check above would still pass. It is pinned against `blockBase` rather than a literal,
-// so the assertion tracks the schema that makes it true — Content Blocks §3.1 closes
-// `attributes` to authored values, which is the whole reason it is a barrier.
-const barrierInSchema = (() => {
-  const content = parseStrictJson(fs.readFileSync(path.join(schemasDir, 'content.schema.json'), 'utf8')) as Record<string, unknown>;
-  const base = ((content.$defs as Record<string, unknown>).blockBase ?? {}) as Record<string, unknown>;
-  return Object.keys((base.properties ?? {}) as Record<string, unknown>).includes(CONTENT_BARRIER_KEY);
-})();
-if (!barrierInSchema) {
-  problems.push(`CONTENT_BARRIER_KEY \`${CONTENT_BARRIER_KEY}\` is not a declared property of content.schema.json $defs/blockBase — the barrier names a field no block carries`);
-}
-if (oracleBarrier() !== CONTENT_BARRIER_KEY) {
-  problems.push(`CONTENT_BARRIER_KEY differs: reference \`${CONTENT_BARRIER_KEY}\`, oracle \`${oracleBarrier()}\` — the two implementations barrier different fields`);
+/** The oracle's transcription, read from its source — it is a separate implementation. */
+function oracleTranscription(): Transcription {
+  const src = fs.readFileSync(path.join(repoRoot, ORACLE_LABEL), 'utf8');
+  const keys = /^BLOCK_CONTENT_KEYS = \{([^}]*)\}/m.exec(src);
+  if (keys === null) throw new Error('document_oracle.py: BLOCK_CONTENT_KEYS not found — did it move or get renamed?');
+  const barrier = /^CONTENT_BARRIER_KEY = "([^"]+)"/m.exec(src);
+  if (barrier === null) throw new Error('document_oracle.py: CONTENT_BARRIER_KEY not found — did it move or get renamed?');
+  return {
+    label: ORACLE_LABEL,
+    keys: new Set([...keys[1].matchAll(/"([^"]+)"/g)].map((g) => g[1])),
+    barrier: barrier[1],
+  };
 }
 
-if (problems.length > 0) {
-  console.error('✗ block-content position sets disagree with the published schemas:\n');
-  for (const p of problems) console.error(`  ${p}`);
-  console.error('\nDerived from the schemas:');
-  for (const key of sorted(derivedKeys)) console.error(`  ${key.padEnd(10)} <- ${sorted(derived.get(key)!).join(', ')}`);
-  process.exit(1);
+// --- self-test: prove the gate has teeth -----------------------------------
+function selfTest(published: Schemas, derived: Positions, compared: Transcription[]): string[] {
+  const failures: string[] = [];
+  const labels = compared.map((t) => t.label);
+  for (const label of [REFERENCE_LABEL, ORACLE_LABEL]) {
+    if (!labels.includes(label)) failures.push(`the published run did not compare ${label}`);
+  }
+  const mutate = (edit: (defs: (file: string) => Record<string, any>) => void): Schemas => {
+    const copy: Schemas = new Map([...published].map(([f, s]) => [f, structuredClone(s)]));
+    edit((file) => copy.get(`${file}.schema.json`)!.$defs as Record<string, any>);
+    return copy;
+  };
+  const both = (keys: Iterable<string>, barrier = 'attributes'): Transcription[] =>
+    ['reference', 'oracle'].map((label) => ({ label, keys: new Set(keys), barrier }));
+  const expectReports = (label: string, problems: string[], ...fragments: string[]): void => {
+    for (const fragment of fragments) {
+      if (!problems.some((p) => p.includes(fragment))) {
+        failures.push(`${label}: expected a problem containing "${fragment}", got ${JSON.stringify(problems)}`);
+      }
+    }
+  };
+
+  // --- derivation ---
+  const array = (items: unknown): Node => ({ type: 'array', items });
+  const block = { $ref: '#/$defs/block' };
+  const object = (properties: Node, rest: Node = {}): Node => ({ type: 'object', properties, ...rest });
+  const string = { type: 'string' };
+
+  const textShapes: Record<string, unknown> = {
+    zzAlias: array({ $ref: '#/$defs/zzAliasDef' }),
+    zzRecursive: { $ref: '#/$defs/zzTree' },
+    zzInline: array(object({ type: { const: 'text' }, value: string })),
+    zzNested: array(array(block)),
+    zzTuple: { type: 'array', prefixItems: [string, block] },
+    zzContains: { type: 'array', contains: block },
+    zzUnevaluated: { type: 'array', unevaluatedItems: block },
+    zzEscaped: array({ $ref: '#/$defs/zz~1slash' }),
+    zzInlineRequiring: array(object({ type: { const: 'text' }, value: string, marks: array(string) }, { required: ['type', 'value', 'marks'] })),
+  };
+  const blockOnlyShapes: Record<string, unknown> = {
+    zzParagraphs: array({ $ref: '#/$defs/paragraph' }),
+    zzNotText: array({ allOf: [block, { not: { properties: { type: { const: 'text' } } } }] }),
+  };
+  const controls: Record<string, unknown> = {
+    zzStrings: array(string),
+    zzClosed: array(object({ value: string }, { additionalProperties: false })),
+    zzFreeType: array(object({ type: string, value: string })),
+    zzOpen: array({ type: 'object' }),
+    zzSingle: block,
+  };
+  // A position declared one level down, under each keyword the walk descends through.
+  const beneath = (k: string): Node => object({ [`zzBeneath_${k}`]: array(block) });
+  const holders: Record<string, unknown> = Object.fromEntries([
+    ...SINGLE.map((k) => [`zzHolder_${k}`, { [k]: beneath(k) }]),
+    ...LISTS.map((k) => [`zzHolder_${k}`, { [k]: [beneath(k)] }]),
+    ...MAPS.map((k) => [`zzHolder_${k}`, { [k]: { zz: beneath(k) } }]),
+  ]);
+  const keywords = ['items', 'contains', 'unevaluatedItems', 'additionalProperties', 'unevaluatedProperties', 'if', 'then', 'else',
+    'allOf', 'anyOf', 'oneOf', 'prefixItems', 'properties', 'patternProperties', 'dependentSchemas', '$defs'];
+  const witness = mutate((defs) => {
+    const content = defs('content');
+    Object.assign(content, {
+      zzAliasDef: block,
+      zzTree: array({ anyOf: [block, { $ref: '#/$defs/zzTree' }] }),
+      zzShared: array(block),
+      'zz/slash': block,
+      // Not under a block: AJV's strict mode refuses these fragments once a block reaches them.
+      zzHolders: object(holders),
+      zzUnnamed: { patternProperties: { '^zz': array(block) }, unevaluatedProperties: array(block) },
+    });
+    Object.assign(content.paragraph.allOf[1].properties, textShapes, blockOnlyShapes, controls);
+    content.paragraph.allOf.push({
+      if: { properties: { zzIf: array(block) } },
+      then: { properties: { zzThen: array(block) } },
+      else: { properties: { zzElse: array(block) } },
+    });
+    defs('academic').solution.properties.zzCrossFile = { $ref: `${CONTENT_ID}#/$defs/zzShared` };
+    defs('academic').solution.additionalProperties = array({ $ref: `${CONTENT_ID}#/$defs/block` });
+  });
+  const seen = derivePositions(witness);
+  for (const key of [...Object.keys(textShapes), ...keywords.map((k) => `zzBeneath_${k}`), 'zzIf', 'zzThen', 'zzElse', 'zzCrossFile',
+    '<additionalProperties>', '<unevaluatedProperties>', '</^zz/>']) {
+    if (!seen.text.has(key)) failures.push(`derivation: ${key} admits a text node and was not derived as a text position`);
+  }
+  for (const key of Object.keys(blockOnlyShapes)) {
+    if (seen.text.has(key) || !seen.blockOnly.has(key)) failures.push(`derivation: ${key} admits only non-text blocks and was not derived as block-only`);
+  }
+  for (const key of Object.keys(controls)) {
+    if (seen.text.has(key) || seen.blockOnly.has(key)) failures.push(`derivation: ${key} is not an array of blocks and was derived as one`);
+  }
+
+  const unusable: [string, unknown, string][] = [
+    ['a dangling $ref', { $ref: '#/$defs/zzAbsent' }, 'zzAbsent'],
+    ['a $ref by anchor', { $ref: '#zzAnchor' }, 'not a JSON pointer'],
+    ['a $ref to itself', { $ref: '#/$defs/zzSelf' }, 'a $ref cycle'],
+  ];
+  for (const [label, items, expected] of unusable) {
+    const schemas = mutate((defs) => {
+      defs('content').zzSelf = { anyOf: [{ $ref: '#/$defs/zzSelf' }, block] };
+      defs('content').zzUnusable = object({ zz: array(items) });
+    });
+    let message = 'nothing thrown';
+    try {
+      derivePositions(schemas);
+    } catch (e) {
+      message = (e as Error).message;
+    }
+    if (!message.includes(expected)) failures.push(`derivation: ${label} must fail with "${expected}", got: ${message}`);
+  }
+
+  // --- comparison: the transcriptions agree with each other throughout ---
+  const positions = (text: string[], blockOnly: string[] = [...BLOCK_ONLY_KEYS]): Positions => {
+    const at = (keys: string[]): Map<string, Set<string>> => new Map(keys.map((k) => [k, new Set(['self-test'])]));
+    return { text: at(text), blockOnly: at(blockOnly) };
+  };
+  const all = [...TEXT_KEYS];
+  for (const key of all) {
+    const rest = all.filter((k) => k !== key);
+    expectReports(`both transcriptions lacking ${key}`, gateProblems(published, both(rest), positions(all)),
+      `reference BLOCK_CONTENT_KEYS: MISSING ${key}`, `oracle BLOCK_CONTENT_KEYS: MISSING ${key}`);
+    expectReports(`the derivation and both transcriptions lacking ${key}`, gateProblems(published, both(rest), positions(rest)),
+      `derived text positions: MISSING ${key}`);
+  }
+  expectReports('both transcriptions with a stray key', gateProblems(published, both([...all, 'zz']), positions(all)),
+    'reference BLOCK_CONTENT_KEYS: EXTRA zz', 'oracle BLOCK_CONTENT_KEYS: EXTRA zz');
+  expectReports('a new text position in the schemas and both transcriptions', gateProblems(published, both([...all, 'zz']), positions([...all, 'zz'])),
+    'derived text positions: EXTRA zz');
+  expectReports('a new block-only position', gateProblems(published, both(all), positions(all, [...BLOCK_ONLY_KEYS, 'zz'])),
+    'derived block-only positions: EXTRA zz');
+
+  // --- barrier ---
+  for (const barrier of ['id', 'type', 'crdt', 'zz']) {
+    expectReports(`both transcriptions barring ${barrier}`, gateProblems(published, both(all, barrier), derived),
+      `reference CONTENT_BARRIER_KEY \`${barrier}\``, `oracle CONTENT_BARRIER_KEY \`${barrier}\``);
+  }
+  expectReports('barriers that differ', gateProblems(published, [both(all)[0], both(all, 'id')[1]], derived), 'CONTENT_BARRIER_KEY differs');
+  const opened = mutate((defs) => { delete defs('content').blockAttributes.additionalProperties; });
+  expectReports('attributes left open', gateProblems(opened, both(all), derived), 'is not declared as a closed object');
+  const attributes = (edit: (content: Record<string, any>) => void): string[] =>
+    gateProblems(mutate((defs) => edit(defs('content'))), both(all), derived);
+  const closedAttributes = { $ref: '#/$defs/blockAttributes' };
+  for (const [label, declared] of [
+    ['one closed alternative beside an open one', { anyOf: [closedAttributes, { type: 'object' }] }],
+    ['unevaluated properties refused beside a conjunct that opens them', object({}, { allOf: [{ additionalProperties: true }], unevaluatedProperties: false })],
+    ['pattern-named properties', object({}, { patternProperties: { '^c': {} }, additionalProperties: false })],
+  ] as const) {
+    expectReports(`attributes with ${label}`, attributes((c) => { c.blockBase.properties.attributes = declared; }), 'is not declared as a closed object');
+  }
+  for (const [label, declared] of [
+    ['closed by a conjunct', { allOf: [{ type: 'object' }, closedAttributes] }],
+    ['closed in every alternative', { oneOf: [closedAttributes, object({}, { additionalProperties: false })] }],
+    ['closed to unevaluated properties', object({ zz: string }, { unevaluatedProperties: false })],
+  ] as const) {
+    const problems = attributes((c) => { c.blockBase.properties.attributes = declared; });
+    if (problems.length > 0) failures.push(`attributes ${label}: expected no problem, got ${JSON.stringify(problems)}`);
+  }
+  for (const [label, items] of [['blocks', block], ['textless blocks', { $ref: '#/$defs/horizontalRule' }]] as const) {
+    expectReports(`attributes with an array of ${label} nested in a property`,
+      attributes((c) => { c.blockAttributes.properties.zz = object({ children: array(items) }); }), 'declares an array of blocks beneath it');
+  }
+  const holding = mutate((defs) => { defs('content').blockAttributes.properties.children = string; });
+  expectReports('attributes declaring a content key', gateProblems(holding, both(all), derived), 'declares content key(s) children');
+
+  return failures;
 }
 
-console.log(`✓ block-content positions: ${derivedKeys.size} keys, both implementations agree with the schemas`);
-for (const key of sorted(derivedKeys)) console.log(`    ${key.padEnd(10)} <- ${sorted(derived.get(key)!).join(', ')}`);
+// --- main ------------------------------------------------------------------
+function main(): void {
+  const schemas: Schemas = new Map(
+    fs.readdirSync(schemasDir).filter((f) => f.endsWith('.schema.json')).sort().map((f) => [f, loadSchema(f) as Node]),
+  );
+  const derived = derivePositions(schemas);
+  const transcriptions = [
+    { label: REFERENCE_LABEL, keys: BLOCK_CONTENT_KEYS, barrier: CONTENT_BARRIER_KEY },
+    oracleTranscription(),
+  ];
+  const problems = gateProblems(schemas, transcriptions, derived);
+
+  const show = (print: (line: string) => void): void => {
+    for (const [title, positions] of [['admit a text node', derived.text], ['blocks only', derived.blockOnly]] as const) {
+      print(`  ${title}:`);
+      for (const key of sorted(positions.keys())) print(`    ${key.padEnd(10)} <- ${sorted(positions.get(key)!).join(', ')}`);
+    }
+  };
+
+  if (problems.length > 0) {
+    console.error('✗ block-content position sets disagree with the published schemas:\n');
+    for (const p of problems) console.error(`  ${p}`);
+    console.error('\nDerived from the schemas:');
+    show(console.error);
+  }
+  // After the report above: the self-test edits named schema paths, and throws if one has moved.
+  const selfTestFailures = selfTest(schemas, derived, transcriptions);
+  if (selfTestFailures.length > 0) {
+    console.error('\n✗ self-test failed (the gate is not enforcing):');
+    for (const s of selfTestFailures) console.error(`  ${s}`);
+  }
+  if (problems.length > 0 || selfTestFailures.length > 0) process.exit(1);
+
+  console.log(`✓ block-content positions: ${derived.text.size} keys, both implementations agree with the schemas; self-test passed`);
+  show(console.log);
+}
+
+main();
