@@ -1,0 +1,32 @@
+{
+  "description": "Ids under `attributes` spell canonical names, on objects shaped like a text node and a `semantic:term` block among others, and nothing references them. Such an id is vocabulary data and may spell one. CLEAN.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document"
+  ],
+  "clause": "Document Hashing section 4.3.1 item 5; State Machine section 5.4.2",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:bf1986b824edf3fdfbc7f4e39e8d6fcc7ecc81b62b30b8fb414c9e85e5809d5a\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"}}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"items\":[{\"id\":\"b0\",\"type\":\"book\"}],\"children\":[{\"type\":\"text\",\"id\":\"b1\",\"value\":\"x\"}],\"term\":{\"type\":\"semantic:term\",\"id\":\"b2\"}}},\"children\":[]},{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\"}]}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Attributes Id Spells Canonical Name\",\"creator\":\"A. Author\"}}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "IGNORE",
+      "atMost": "IGNORE"
+    },
+    "findings": []
+  }
+}

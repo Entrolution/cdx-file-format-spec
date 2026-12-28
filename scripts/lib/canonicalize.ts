@@ -293,10 +293,21 @@ export function assertBoundedDepth(root: unknown, maxDepth: number): void {
     const { node, depth } = stack.pop()!;
     if (node === null || typeof node !== 'object') continue;
     if (depth > maxDepth) {
-      throw new CanonicalizationError(`content nesting exceeds the maximum depth of ${maxDepth}`);
+      throw new CanonicalizationError(`content nesting exceeds the maximum depth of ${maxDepth}`, 'CDX-E-PART-NESTING-EXCEEDED');
     }
     const children = Array.isArray(node) ? node : Object.values(node as Record<string, unknown>);
     for (const child of children) stack.push({ node: child, depth: depth + 1 });
+  }
+}
+
+/** True iff `value` nests past the bound canonicalization accepts. */
+export function nestingExceeded(value: unknown): boolean {
+  try {
+    assertBoundedDepth(value, MAX_CANONICALIZATION_DEPTH);
+    return false;
+  } catch (err) {
+    if (err instanceof CanonicalizationError) return true;
+    throw err;
   }
 }
 
@@ -430,7 +441,7 @@ export function buildAssetMap(manifest: unknown, assetIndexes?: Record<string, s
     if (!isValidPathSegment(category)) {
       throw new CanonicalizationError(`manifest.assets category "${category}" is not a valid path segment`);
     }
-    const raw = assetIndexes?.[category];
+    const raw = assetIndexes !== undefined && Object.hasOwn(assetIndexes, category) ? assetIndexes[category] : undefined;
     if (raw === undefined) {
       throw new CanonicalizationError(`no asset index supplied for category "${category}" declared in manifest.assets`);
     }
@@ -479,7 +490,7 @@ function resolveAssetRef(ref: string, assetMap: Map<string, string>, external: b
 
   if (ref.startsWith('assets/') || normalized.startsWith('assets/')) {
     const detail = assetMap.size === 0 ? ' (no assets are registered in the manifest)' : '';
-    throw new CanonicalizationError(`asset reference "${ref}" resolves to no registered asset${detail}`);
+    throw new CanonicalizationError(`asset reference "${ref}" resolves to no registered asset${detail}`, 'CDX-E-ASSET-REFERENCE-DANGLING');
   }
   return ref; // not a packaged-asset path
 }
@@ -872,7 +883,7 @@ export function collectDefinedIds(content: unknown, options: CollectOptions = {}
         ids.push(id);
         // Recorded on the FIRST occurrence only, alongside `ids` — a repeat is a
         // duplicate and throws before any of this is consumed.
-        const byType = !ctx.inMarks && typeof node.type === 'string' && PRESERVED_ID_BLOCK_TYPES.has(node.type);
+        const byType = !ctx.blocked && !ctx.inMarks && typeof node.type === 'string' && PRESERVED_ID_BLOCK_TYPES.has(node.type);
         if (ctx.blocked || byType) preserved.add(id);
         if (byType) preservedByType.add(id);
         // Classified on the SAME first-occurrence branch as `ids`, so the two cannot
@@ -1139,7 +1150,7 @@ function alphaRenameIds(content: unknown): unknown {
   // original in-place traversal.
   const { ids, duplicates, preserved, preservedByType } = collectDefinedIds(content);
   if (duplicates.length > 0) {
-    throw new CanonicalizationError(`duplicate id "${duplicates[0]}" in the shared identifier namespace`);
+    throw new CanonicalizationError(`duplicate id "${duplicates[0]}" in the shared identifier namespace`, 'CDX-E-ID-COLLISION');
   }
 
   // A preserved id is left as authored, so it MUST NOT spell a generated canonical
@@ -1152,6 +1163,7 @@ function alphaRenameIds(content: unknown): unknown {
       throw new CanonicalizationError(
         `id "${id}" uses the reserved canonical-name form: the id of a block whose type is left as authored ` +
           `(${[...PRESERVED_ID_BLOCK_TYPES].sort().join(', ')}) must not spell "b<number>"`,
+        'CDX-E-DOCUMENT-ID-UNCOMPUTABLE',
       );
     }
   }
@@ -1171,6 +1183,7 @@ function alphaRenameIds(content: unknown): unknown {
           throw new CanonicalizationError(
             `id "${el.id}" uses the reserved canonical-name form: a text node's id is preserved as authored ` +
               `and must not spell "b<number>"`,
+            'CDX-E-DOCUMENT-ID-UNCOMPUTABLE',
           );
         }
         forbidCanonicalTextIds(el, key, elementMarkPosition(at), blocked);
@@ -1186,7 +1199,7 @@ function alphaRenameIds(content: unknown): unknown {
 
   // NO early return, on an empty rename map OR an empty namespace. `rewriteIds` is
   // not only the renamer: it also enforces the `#b<digits>` prohibition on
-  // references that resolve to nothing. Skipping it whenever there is nothing to
+  // references that name no relabeled id. Skipping it whenever there is nothing to
   // rename let a dangling `#b0` through in a document with no ids at all — accepted,
   // while the identical reference beside one real id was rejected. Both documents
   // this PR makes common (only preserved ids, or none) take that path.
@@ -1379,7 +1392,7 @@ const CANONICAL_NAME = /^b\d+$/;
  * MAP is returned verbatim — which is not the same as "not in the namespace": a
  * cross-document anchor is in neither, while a preserved id (`PRESERVED_ID_BLOCK_TYPES`)
  * is in the namespace but not the map, and returning it verbatim is exactly how a
- * `#term-x` reference keeps resolving. EXCEPT that an unresolved reference must not itself spell a
+ * `#term-x` reference keeps resolving. EXCEPT that a reference left verbatim must not spell a
  * generated canonical name (`#b0`, `#b1`, …): left verbatim it would be
  * byte-identical to a reference that genuinely resolved to that block, collapsing
  * two distinct documents onto one id. Such a reference is rejected instead.
@@ -1394,6 +1407,7 @@ function rewriteContentAnchor(value: string, map: Map<string, string>): string {
   if (CANONICAL_NAME.test(id)) {
     throw new CanonicalizationError(
       `reference "${value}" uses the reserved canonical-name form: a "#b<number>" reference must resolve to a block or anchor id`,
+      'CDX-E-DOCUMENT-ID-UNCOMPUTABLE',
     );
   }
   return value;
@@ -1423,8 +1437,7 @@ export function nonRepresentableNumberReason(value: number): string | null {
  * The detail of the first non-representable number anywhere in `value`, or null.
  * An ITERATIVE walk (explicit stack) so a deeply nested part cannot overflow the
  * native stack. Used to enforce the state-invariant non-representable-number rule
- * (§5.4.3) on a HASHED part at load time, independent of document-ID computation —
- * a pending-id draft is never canonicalized, but the rule still applies in every state.
+ * (§5.4.3) on a HASHED part at load time, independent of document-ID computation.
  */
 export function firstNonRepresentableNumber(value: unknown): string | null {
   const stack: unknown[] = [value];
@@ -1545,8 +1558,7 @@ function checkConcatenatedNfc(run: string): void {
  * ITERATIVE walk (explicit stack) so a deeply nested part cannot overflow the native stack,
  * mirroring `firstNonRepresentableNumber` — and used for the same reason: to enforce a
  * state-invariant stored-byte rule (§5.4.3) on a hashed part at LOAD time, independent of
- * document-ID computation. A pending-id draft is never canonicalized, so a check hung off
- * the recompute would reach almost nothing.
+ * document-ID computation.
  *
  * SCOPE IS WHAT CANONICALIZATION HASHES, not the whole stored part. §5.4.2's rows and both
  * codes' summaries say "a HASHED object key or string value", and a field `canon` deletes
@@ -1680,7 +1692,16 @@ export function normalizePath(p: string): string {
 
 /** JCS-serialize a value, throwing rather than returning `undefined`. */
 export function jcsOf(value: unknown): string {
-  const s = canonicalize(value);
+  let s: unknown;
+  try {
+    s = canonicalize(value);
+  } catch (err) {
+    // Marks are serialized before the stored-byte invariants run, so a non-finite number
+    // can reach the serializer, which refuses it with an untyped error.
+    const detail = firstNonRepresentableNumber(value);
+    if (detail === null) throw err;
+    throw new CanonicalizationError(detail, 'CDX-E-PART-NUMBER-NON-REPRESENTABLE');
+  }
   if (typeof s !== 'string') {
     throw new CanonicalizationError(`value could not be JCS-serialized: ${JSON.stringify(value)}`);
   }

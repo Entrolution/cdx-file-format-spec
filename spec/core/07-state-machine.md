@@ -268,7 +268,7 @@ When loading a frozen/published document:
 
 ### 5.4 Failure Dispositions
 
-Validation can fail in many ways. This section defines, normatively and in one place, what a conformant reader does for each failure class, keyed by document state. It is the canonical reconciliation of the per-class rules stated throughout the specification (Container Format sections 3.1, 3.5, 4.2, 6.1, 9.1 and 9.3, Content Blocks sections 2.2, 5, 5.1, 7.1 and 8.1, Document Hashing sections 4.3.2 and 6.3, Anchors and References sections 3 and 7.2, Asset Embedding section 8, Provenance and Lineage sections 3.3 and 6.7, and the Security Extension sections 3.7 and 3.12); where a referenced section describes the *mechanism* of a check it remains authoritative for that mechanism, while the *disposition* — what the reader does when the check fails — is defined here.
+Validation can fail in many ways. This section defines, normatively and in one place, what a conformant reader does for each failure class, keyed by document state. It is the canonical reconciliation of the per-class rules stated throughout the specification (Container Format sections 3.1, 3.5, 4.2, 5.3, 6.1, 9.1 and 9.3, Content Blocks sections 2.2, 5, 5.1, 7.1 and 8.1, Document Hashing sections 4.3.1, 4.3.2 and 6.3, Anchors and References sections 3 and 7.2, Asset Embedding section 8, Provenance and Lineage sections 3.3 and 6.7, and the Security Extension sections 3.7 and 3.12); where a referenced section describes the *mechanism* of a check it remains authoritative for that mechanism, while the *disposition* — what the reader does when the check fails — is defined here.
 
 #### 5.4.1 Disposition Vocabulary
 
@@ -326,6 +326,8 @@ A second axis is **integrity-binding**. A defect in material bound to the docume
 | Dangling anchor originating in an **out-of-hash annotation layer** — a collaboration comment/change anchor or a phantom cluster anchor pointing into content | WARNING | WARNING |
 | Missing or unparseable **out-of-hash extension data** part — a collaboration, phantom, or form data file, or a path-only side file the manifest references without a hash, such as `metadata.jsonld`. A semantic bibliography or glossary and an academic numbering configuration are *not* in this class: each is declared as a `{path, hash}` pair that the manifest projection binds, so the hash-bound row above governs them | WARNING | WARNING |
 | File `hash` or document-ID mismatch (Document Hashing section 6.3) | WARNING | INTEGRITY-ERROR |
+| Content that has no document ID, because an identifier or a reference in it spells a canonical name where Document Hashing section 4.3.1 item 5 forbids it | WARNING | INTEGRITY-ERROR |
+| The `content` part or the Dublin Core part is nested more deeply than the reader's bound (Container Format section 5.3) | REJECT | REJECT |
 | Asset hash mismatch (Asset Embedding section 8) | WARNING | INTEGRITY-ERROR |
 | Declared MIME type of a content-referenced asset does not match its actual content bytes (Asset Embedding section 11.1) | WARNING (see note 4) | WARNING (see note 4) |
 | Invalid or missing required signature on a frozen or published document (Security Extension section 3.7) | see note 1 | INTEGRITY-ERROR |

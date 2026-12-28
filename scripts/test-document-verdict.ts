@@ -1237,37 +1237,16 @@ test('the stored-text scan agrees with the canonicalizer it shares a predicate w
 
 
 // ---------------------------------------------------------------------------
-// The canonicalization depth bound silences the reference-resolution pass (OQ-007)
+// Content nested past the canonicalization depth bound is rejected
 // ---------------------------------------------------------------------------
 //
-// `assertBoundedDepth` runs at the TOP of `resolveContentReferences`, and this file's
-// subject wraps that call, `resolveAssetReferences` and `resolveSemanticReferences` in ONE
-// `try` whose `catch` swallows `CanonicalizationError`. Content nested past the bound
-// therefore silences every code those three passes emit, plus the two passes gated on
-// `contentIds` and the id recompute — seventeen codes, headed by CDX-E-ID-COLLISION and
-// CDX-E-DOCUMENT-ID-MISMATCH. OQ-007 records what a reader should do about it.
-//
-// THE SILENCE IS NOT BLANKET, and saying so is most of the work here. The
-// pre-canonicalization scans run BEFORE the guarded block and survive any depth, so
-// "a deep document loads clean" holds only of one carrying nothing they catch.
-//
-// EVERY TEST BELOW CARRIES A LIVE WITNESS: a second defect that still fires above the
-// bound. Without one, "reports nothing" is equally satisfied by a reader that never
-// managed to read the part at all — the assertion cannot tell a silence from a failure to
-// load, which is the difference the tests exist to establish. The witness is a non-NFC
-// string, scanned by `collectStoredTextViolations`: an iterative walk with no depth guard
-// at any nesting. An unknown block type does NOT work as a witness — `classifyContent`
-// carries its own bound (counting block LEVELS, not containers), so it goes silent around
-// 256 blockquotes and a test resting on it would pin a claim false one bound further out.
+// Reference resolution and the document ID both stop at the bound, so nothing they would
+// report is known. The document is rejected for the depth itself (Container Format §5.3);
+// the pre-canonicalization scans still run.
 //
 // PINNED AGAINST THE BOUND, NOT A BLOCK COUNT. `MAX_CANONICALIZATION_DEPTH` counts
-// CONTAINERS — every object and every array — and a blockquote contributes two, itself and
-// its `children`. So the block count at which a document goes silent is a function of the
-// constant AND of everything else in the tree. The boundary is therefore SEARCHED for
-// rather than written down: a hard-coded 126 would be a fact about today's constant and
-// today's document shape, true of neither if either moved. Assertions use set EQUALITY, not
-// membership, so one comparison catches all three directions at once — the gated code gone,
-// the witness still present, and nothing swapped in.
+// CONTAINERS, and a blockquote contributes two, itself and its `children`, so the boundary
+// is searched for rather than written down.
 
 /** Container depth of a parsed value, counting objects and arrays as assertBoundedDepth does. */
 function containerDepth(v: unknown): number {
@@ -1299,16 +1278,16 @@ function depthBoundary(build: (n: number) => unknown): { under: number; over: nu
 }
 
 /**
- * The live witness: non-NFC text, reported by a pre-canonicalization scan at any depth.
- * Written as an ESCAPE, never a raw combining character — a literal here is one editor
- * normalization away from being NFC, at which point the witness stops firing and every
- * test below fails for a reason that has nothing to do with what it pins.
+ * A second defect that fires at any depth, so a reader that never read the part cannot
+ * satisfy a test that uses it. An unknown block type would not serve: `classifyContent`
+ * has a bound of its own. Written as an escape, so an editor cannot normalize it.
  */
 const NFD_WITNESS = 'cafe\u0301';
 const WITNESS_CODE = 'CDX-E-PART-STRING-NOT-NFC';
+const NESTING_CODE = 'CDX-E-PART-NESTING-EXCEEDED';
 const sorted = (s: Set<string>): string[] => [...s].sort();
 
-test('a hashed anchor position goes silent past the depth bound, and only it does', () => {
+test('past the depth bound the document is rejected and hashed anchor positions are not checked', () => {
   const build = (n: number): unknown => ({
     version: '0.1',
     blocks: [...nestBlockquotes(n, [para('p1', NFD_WITNESS)]), linkPara('#p1/20-25')],
@@ -1316,20 +1295,16 @@ test('a hashed anchor position goes silent past the depth bound, and only it doe
   const { under, over } = depthBoundary(build);
   const blocks = (n: number) => (build(n) as { blocks: unknown[] }).blocks;
 
-  // THE FLOOR. Without it, "silent above the bound" is satisfied by a check that never
-  // fires at all — which is exactly how the arms this file guards came to be unmutatable.
   assert.deepEqual(
     sorted(codesFor(anchorDoc(blocks(under)))),
     ['CDX-E-ANCHOR-POSITION-OUT-OF-RANGE', WITNESS_CODE].sort(),
     'below the bound both the anchor defect and the witness are reported',
   );
 
-  // The claim. The witness surviving is what makes this a silence rather than a reader
-  // that gave up on the part: the position code is gone, the witness is not.
   assert.deepEqual(
     sorted(codesFor(anchorDoc(blocks(over)))),
-    [WITNESS_CODE],
-    'one container deeper the anchor defect is gone and nothing replaces it',
+    [NESTING_CODE, WITNESS_CODE],
+    'one container deeper the depth is reported in place of the anchor defect',
   );
 
   // ON THE BOUND EXACTLY. A blockquote contributes two containers, so the chain above
@@ -1359,10 +1334,7 @@ test('a hashed anchor position goes silent past the depth bound, and only it doe
   );
 });
 
-test('an OUT-OF-HASH annotation position goes silent on deep content too', () => {
-  // The stronger instance. The annotation layer is not deep and its author does not
-  // control the content part, so what silences the check is the depth of a document
-  // somebody else wrote.
+test('past the depth bound OUT-OF-HASH annotation positions are not checked either', () => {
   const build = (n: number): unknown => ({
     version: '0.1',
     blocks: nestBlockquotes(n, [para('p1', NFD_WITNESS)]),
@@ -1388,19 +1360,12 @@ test('an OUT-OF-HASH annotation position goes silent on deep content too', () =>
   );
   assert.deepEqual(
     sorted(codesFor(deepAnnotationDoc(over))),
-    [WITNESS_CODE],
-    'past the bound the annotation defect is gone and the witness remains',
+    [NESTING_CODE, WITNESS_CODE],
+    'past the bound the depth is reported in place of the annotation defect',
   );
 });
 
-test('an id COLLISION goes silent past the bound, taking a REJECT with it', () => {
-  // The sharpest instance in the vocabulary, and the reason this is worth its own case
-  // rather than another code folded into the one above. CDX-E-ID-COLLISION is an Error in
-  // every state, and `documentVerdict` deliberately orders the reference pass BEFORE the
-  // id recompute so a duplicate id surfaces as its own finding rather than being swallowed
-  // by the recompute's catch. Past the bound that ordering buys nothing: the collision is
-  // never reported, so the document loses the REJECT and its id verification together, and
-  // reads as carrying only a stray Unicode defect.
+test('past the depth bound an id COLLISION is covered by the rejection', () => {
   const build = (n: number): unknown => ({
     version: '0.1',
     blocks: nestBlockquotes(n, [para('dup', NFD_WITNESS), para('dup', 'b')]),
@@ -1415,9 +1380,102 @@ test('an id COLLISION goes silent past the bound, taking a REJECT with it', () =
   );
   assert.deepEqual(
     sorted(codesFor(anchorDoc(blocks(over)))),
-    [WITNESS_CODE],
-    'past the bound the collision is gone while the witness proves the part was still read',
+    [NESTING_CODE, WITNESS_CODE],
+    'past the bound the depth is reported in place of the collision',
   );
+});
+
+/** The document with its manifest changed by `edit`. */
+function withManifest(entries: ZipEntryRecipe[], edit: (manifest: Record<string, unknown>) => void): ZipEntryRecipe[] {
+  const manifest = JSON.parse(entries[0].text!) as Record<string, unknown>;
+  edit(manifest);
+  return [{ ...entries[0], text: JSON.stringify(manifest) }, ...entries.slice(1)];
+}
+const FABRICATED_ID = `sha256:${'0'.repeat(64)}`;
+/** Declares an asset category whose index the archive does not carry, and a fabricated id. */
+const withoutIndex = (entries: ZipEntryRecipe[]): ZipEntryRecipe[] =>
+  withManifest(entries, (m) => {
+    m.id = FABRICATED_ID;
+    m.assets = { images: { count: 1, totalSize: 1, index: 'assets/images/index.json' } };
+  });
+
+test('an unloadable input to the document ID is reported once, as itself', () => {
+  const doc = anchorDoc([para('p1', 'x')]);
+  assert.deepEqual(sorted(codesFor(withManifest(doc, (m) => { m.id = FABRICATED_ID; }))), ['CDX-E-DOCUMENT-ID-MISMATCH'], 'control');
+  assert.deepEqual(sorted(codesFor(withoutIndex(doc))), ['CDX-E-PART-MISSING-BOUND']);
+  const noMetadata = withManifest(doc, (m) => { m.id = FABRICATED_ID; }).filter((e) => e.name !== 'metadata/dublin-core.json');
+  assert.deepEqual(sorted(codesFor(noMetadata)), ['CDX-E-METADATA-PART-MISSING']);
+});
+
+test('a part past the depth bound is rejected, also when the assets cannot be loaded', () => {
+  // An unloadable index suspends canonicalization, so only the scan of the stored part reports the depth.
+  const deep = anchorDoc(nestBlockquotes(200, [para('p1', 'x')]));
+  assert.deepEqual(sorted(codesFor(withoutIndex(deep))), ['CDX-E-PART-MISSING-BOUND', NESTING_CODE].sort());
+
+  const withRights = (depth: number): ZipEntryRecipe[] => {
+    let rights: unknown = 'x';
+    for (let i = 0; i < depth; i++) rights = [rights];
+    const dc = JSON.stringify({ version: '1.1', terms: { title: 'T', creator: 'C', rights } });
+    return anchorDoc([para('p1', 'x')]).map((e) => (e.name === 'metadata/dublin-core.json' ? { ...e, text: dc } : e));
+  };
+  // The part and its `terms` are two containers.
+  assert.deepEqual(sorted(codesFor(withRights(MAX_CANONICALIZATION_DEPTH - 2))), []);
+  assert.deepEqual(sorted(codesFor(withRights(MAX_CANONICALIZATION_DEPTH - 1))), [NESTING_CODE]);
+  const deep300 = (): unknown => {
+    let v: unknown = 'x';
+    for (let i = 0; i < 300; i++) v = [v];
+    return v;
+  };
+  const withDublinCore = (dc: unknown): ZipEntryRecipe[] =>
+    anchorDoc([para('p1', 'x')]).map((e) => (e.name === 'metadata/dublin-core.json' ? { ...e, text: JSON.stringify(dc) } : e));
+  for (const [name, dc] of [
+    ['a projected term', { version: '1.1', terms: { title: 'T', creator: deep300() } }],
+    ['the root', deep300()],
+    ['beside a malformed term', { version: '1.1', terms: { title: 'T', creator: 'C', subject: 42, rights: deep300() } }],
+  ] as const) {
+    assert.deepEqual(sorted(codesFor(withDublinCore(dc))), ['CDX-E-METADATA-PART-UNPARSEABLE', NESTING_CODE].sort(), name);
+  }
+  assert.deepEqual(sorted(codesFor(withoutIndex(withRights(MAX_CANONICALIZATION_DEPTH - 1)))), ['CDX-E-PART-MISSING-BOUND', NESTING_CODE].sort());
+});
+
+test('a canonicalization failure with a row of its own is reported under that code alone', () => {
+  assert.deepEqual(sorted(codesFor(anchorDoc([para('dup', 'a'), para('dup', 'b')]))), ['CDX-E-ID-COLLISION']);
+  const image = { type: 'image', src: 'assets/images/gone.png', alt: 'x' };
+  assert.deepEqual(sorted(codesFor(anchorDoc([image]))), ['CDX-E-ASSET-REFERENCE-DANGLING']);
+  // Through a string: `JSON.stringify` writes a non-finite number as null.
+  const text = JSON.stringify({ version: '0.1', blocks: [{ type: 'paragraph', children: [{ type: 'text', value: 'x', marks: [{ type: 'link', href: 'https://a', weight: 'BIG' }] }] }] }).replace('"BIG"', '1e400');
+  const hash = 'sha256:' + createHash('sha256').update(Buffer.from(text, 'utf8')).digest('hex');
+  const doc = withManifest(anchorDoc([]), (m) => { (m.content as { hash: string }).hash = hash; });
+  const nonFinite = doc.map((e) => (e.name === 'content/document.json' ? { ...e, text } : e));
+  assert.deepEqual(sorted(codesFor(nonFinite)), ['CDX-E-PART-NUMBER-NON-REPRESENTABLE']);
+});
+
+test('an asset category named `__proto__` is an ordinary category', () => {
+  const sha = (text: string): string => 'sha256:' + createHash('sha256').update(Buffer.from(text, 'utf8')).digest('hex');
+  const index = JSON.stringify({ version: '0.1', assets: [{ id: 'a', type: 'image/png', path: 'a.png', size: 1, hash: sha('x') }] });
+  const hash = sha(index);
+  const path = 'assets/__proto__/index.json';
+  for (const [id, expected] of [['pending', []], [FABRICATED_ID, ['CDX-E-DOCUMENT-ID-MISMATCH']]] as const) {
+    const entries = withManifest(anchorDoc([{ type: 'image', src: 'assets/__proto__/a.png', alt: 'x' }]), (m) => {
+      m.id = id;
+      // A computed key: a literal `__proto__:` would set the prototype.
+      m.assets = { ['__proto__']: { count: 1, totalSize: 1, index: path, hash } };
+    });
+    assert.deepEqual(sorted(codesFor([...entries, { name: path, text: index }, { name: 'assets/__proto__/a.png', text: 'x' }])), expected, id);
+  }
+});
+
+test('a document id under an algorithm the runtime lacks is not a defect, and hides none', () => {
+  const blake3 = (blocks: unknown[]): ZipEntryRecipe[] =>
+    withManifest(anchorDoc(blocks), (m) => { m.id = `blake3:${'0'.repeat(64)}`; });
+  assert.deepEqual(sorted(codesFor(blake3([para('p1', 'x')]))), []);
+  const reserved = { type: 'paragraph', children: [{ type: 'text', id: 'b0', value: 'x' }] };
+  assert.deepEqual(sorted(codesFor(blake3([reserved]))), ['CDX-E-DOCUMENT-ID-UNCOMPUTABLE']);
+});
+
+test('a reference that dangles and spells a canonical name draws both codes', () => {
+  assert.deepEqual(sorted(codesFor(anchorDoc([linkPara('#b0')]))), ['CDX-E-ANCHOR-DANGLING', 'CDX-E-DOCUMENT-ID-UNCOMPUTABLE']);
+  assert.deepEqual(sorted(codesFor(anchorDoc([linkPara('#gone')]))), ['CDX-E-ANCHOR-DANGLING'], 'control');
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

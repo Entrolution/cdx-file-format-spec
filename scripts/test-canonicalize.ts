@@ -2017,5 +2017,10 @@ test('numbers: an integer beyond the 2^53-1 safe range is rejected as a canonica
   assert.throws(() => computeDocumentId(parts, 'sha256'), CanonicalizationError);
 });
 
+test('an unsupplied asset index is a typed error whatever the category is named', () => {
+  const parts = { manifest: '{"assets":{"constructor":{}}}', content: '{"version":"0.1","blocks":[]}', dublinCore: '{}', assetIndexes: {} };
+  assert.throws(() => canonicalContent(parts), CanonicalizationError);
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

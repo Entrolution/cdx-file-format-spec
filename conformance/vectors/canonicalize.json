@@ -948,6 +948,27 @@
       "expectedId": "sha256:21b661a2486cef3c6fc7363e7fde5029b48facc1b4202ae6c5c15e9ac4d1eb26"
     },
     {
+      "name": "reject-reference-to-attributes-id-spelling-canonical-name",
+      "description": "An id under `attributes` may spell a canonical name, but a `link` mark MUST NOT reference it: left unchanged, `#b0` would read as a reference to the block relabeled `b0` (§4.3.1 item 5).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"id\":\"p\",\"children\":[]},{\"type\":\"paragraph\",\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"items\":[{\"id\":\"b0\",\"type\":\"book\"}]}},\"children\":[]},{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"link\",\"href\":\"#b0\"}]}]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectReject": true
+    },
+    {
+      "name": "attributes-id-of-type-preserved-shape-may-spell-canonical-name",
+      "description": "Objects of type `semantic:term` and `semantic:footnote` under `attributes` carry ids spelling canonical names. They are preserved by position, so the prohibition on a type-preserved id does not apply (§4.3.1 item 5).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"term\":{\"type\":\"semantic:term\",\"id\":\"b0\"},\"note\":{\"type\":\"semantic:footnote\",\"id\":\"b1\"}}},\"children\":[]},{\"type\":\"paragraph\",\"id\":\"p\",\"children\":[]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"note\":{\"id\":\"b1\",\"type\":\"semantic:footnote\"},\"term\":{\"id\":\"b0\",\"type\":\"semantic:term\"}}},\"children\":[],\"type\":\"paragraph\"},{\"children\":[],\"id\":\"b0\",\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:93079368560de715b698c179b441615ae948a58ca1d741bfbe0da3999f2af242"
+    },
+    {
       "name": "attributes-id-preserved-not-relabeled",
       "description": "An `id` carried under `attributes` is preserved as authored, not relabeled, and consumes no index — the sibling block takes `b0` (§4.3.1 item 5). Item 5's alpha-equivalence exists so two documents differing only in author-chosen LABELS share an id; `attributes` is a closed set of authored values (Content Blocks §3.1), so an id there is a vocabulary key a JSON-LD or CSL consumer resolves against, and relabeling it makes two documents whose keys differ entirely hash identically. The id sits on a SINGULAR sub-object deliberately. Item 5 separately leaves as authored an id in an extension block's own DATA ARRAY, so a case putting this id in an array would be reproduced by an implementation that never applied the `attributes` rule at all — it would pin the outcome and not the rule. Nothing but the `attributes` rule reaches this position. Note what is NOT withheld: the id stays in the shared uniqueness namespace, because the material is reachable — a `link` mark's `href` resolves against it — so a duplicate there is a real collision.",
       "parts": {

@@ -144,7 +144,8 @@ export function verifyAssetIndexes(
   load: (path: string) => PartLoad,
 ): AssetIndexResult {
   const findings: AssetFinding[] = [];
-  const indexTexts: Record<string, string> = {};
+  // No prototype, here and below: a category named `__proto__` must be an ordinary key.
+  const indexTexts: Record<string, string> = Object.create(null);
   const unresolvable = new Set<string>();
 
   const assets = manifest.assets;
@@ -294,7 +295,7 @@ export function verifyAssetIndexes(
   // letting it throw again here would report that one defect twice, the second time under a
   // code that misdescribes it ("present but unusable" for a file that is absent). Narrowing
   // `assets` keeps buildAssetMap authoritative while scoping it to what exists.
-  const loadedAssets: Record<string, unknown> = {};
+  const loadedAssets: Record<string, unknown> = Object.create(null);
   for (const category of Object.keys(assets)) {
     if (!unresolvable.has(category)) loadedAssets[category] = assets[category];
   }
