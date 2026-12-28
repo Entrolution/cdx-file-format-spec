@@ -959,6 +959,77 @@ def document_id_mismatch(data, cd):
     return recomputed != declared
 
 
+_CANONICAL_NAME = re.compile(r"b[0-9]+")
+
+
+def document_id_uncomputable(data, cd):
+    """An identifier or reference in the content spells a canonical name where section 4.3.1
+    item 5 forbids it: a text node's id, a type-preserved id, or a Content Anchor URI naming
+    no relabeled id."""
+    content = _content_value(data, cd)
+    if content is None:
+        return False
+    amap = _complete_asset_map(data, cd)
+
+    def reserved(i):
+        return isinstance(i, str) and _CANONICAL_NAME.fullmatch(i) is not None
+
+    def without_attributes(v):
+        if isinstance(v, list):
+            return [without_attributes(x) for x in v]
+        if isinstance(v, dict):
+            return {k: without_attributes(x) for k, x in v.items() if k != CONTENT_BARRIER_KEY}
+        return v
+
+    relabeled, hits = set(), []
+
+    def define(node, in_marks, in_array, parent_key):
+        i = _defined_id(node, in_marks, in_array, parent_key)
+        if i is None:
+            return
+        if not in_marks and node.get("type") in ("semantic:term", "semantic:footnote"):
+            if reserved(i):
+                hits.append(i)
+        else:
+            relabeled.add(i)
+
+    labels = without_attributes(content)
+    _walk_content(labels, define, asset_map=amap)
+
+    def refer(node, in_marks, in_array, parent_key):
+        t = node.get("type")
+        if not isinstance(t, str):
+            return
+        if in_marks:
+            fields = [node.get(_MARK_REFS[t][0])] if t in _MARK_REFS else []
+        elif t in _BLOCK_REFS:
+            value = node.get(_BLOCK_REFS[t][0])
+            if _BLOCK_REFS[t][1]:
+                fields = value if isinstance(value, list) else []
+            else:
+                fields = [value]
+        else:
+            fields = []
+        hits.extend(f for f in fields if reserved(_anchor_target(f)) and _anchor_target(f) not in relabeled)
+
+    _walk_content(content, refer, asset_map=amap)
+
+    def text_ids(value, key, at):
+        if isinstance(value, list):
+            for x in value:
+                if (at is None and key in BLOCK_CONTENT_KEYS and isinstance(x, dict)
+                        and x.get("type") == "text" and reserved(x.get("id"))):
+                    hits.append(x["id"])
+                text_ids(x, key, _element_at(at))
+        elif isinstance(value, dict):
+            for k, x in value.items():
+                if not (at is None and _is_derived_field(value, k)):
+                    text_ids(x, k, _member_at(value, k, at))
+
+    text_ids(labels, None, None)
+    return bool(hits)
+
+
 # --- B1b-3b-1: required metadata, path-only parts, reference resolution --------
 # Independent (shared-nothing) confirmers. The identifier namespace and the reference
 # fields are RE-ENCODED from the specification here, never imported from the TypeScript:
@@ -2331,6 +2402,7 @@ CONFIRMERS = {
     "CDX-E-EXTENSION-OPTIONAL-UNSUPPORTED": optional_extension_unsupported,
     "CDX-E-FILE-HASH-MISMATCH": file_hash_mismatch,
     "CDX-E-DOCUMENT-ID-MISMATCH": document_id_mismatch,
+    "CDX-E-DOCUMENT-ID-UNCOMPUTABLE": document_id_uncomputable,
 }
 
 
@@ -2426,6 +2498,8 @@ def confirm_clean(name, data, tolerated=frozenset()):
     refs = _content_reference_findings(data, cd)
     if refs:
         return f"clean case content has reference finding(s): {sorted(refs)}"
+    if document_id_uncomputable(data, cd):
+        return "clean case content has no document id: a reserved canonical name"
     # B1b-3b-2: a genuinely clean document's hash-bound material must all be present and
     # verified — every asset index, asset and variant; every declared presentation layer;
     # every config-slot side file — and every asset, presentation and cross-reference must
@@ -2650,6 +2724,8 @@ CLEAN_GUARD_CASES = (
      "a dangling semantic cross-reference"),
     ("integrity-error-id-collision", "reference finding(s): ['collision']",
      "two content nodes sharing an id"),
+    ("warn-document-id-uncomputable-text-id", "content has no document id",
+     "a text node id spelling a canonical name"),
 
     # --- B1b-3b-2: hash-bound assets, presentation layers and config slots ---
     ("warn-asset-index-missing", "missing a hash-bound part",

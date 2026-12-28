@@ -1,5 +1,5 @@
 {
-  "description": "The content part carries an integer of magnitude > 2^53 - 1: the double the canonicalizer would hash differs from the authored value — REJECT in every state, independent of document-ID computation (this is a draft, never canonicalized).",
+  "description": "The content part carries an integer of magnitude > 2^53 - 1: the double the canonicalizer would hash differs from the authored value — REJECT in every state, independent of document-ID computation.",
   "layer": "document",
   "requires": [
     "container",

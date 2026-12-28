@@ -77,7 +77,7 @@
  *   - §4.3.2's stored-byte TEXT invariants — NFC and well-formed Unicode — as a
  *     pre-canonicalization scan over the raw content part and the five PROJECTED Dublin
  *     Core terms, REJECT in every state. A scan, not a check inside canonicalization:
- *     `validateStoredByteInvariants` runs after `canon`, which throws uncoded on a
+ *     `validateStoredByteInvariants` runs after `canon`, which throws on a
  *     dangling asset reference, so reporting from there would let a WARNING suppress a
  *     state-invariant REJECT. Scope is the STORED bytes, matching the number arm, so a
  *     violation in a field canon deletes is still reported;
@@ -102,7 +102,9 @@ import {
   firstNonRepresentableNumber,
   collectStoredTextViolations,
   hashBytes,
-  computeDocumentId,
+  canonicalContent,
+  jcsOf,
+  nestingExceeded,
   algorithmOf,
   isValidContentHash,
 } from './canonicalize.js';
@@ -137,6 +139,8 @@ export const CODE = {
   EXTENSION_OPTIONAL_UNSUPPORTED: 'CDX-E-EXTENSION-OPTIONAL-UNSUPPORTED',
   FILE_HASH_MISMATCH: 'CDX-E-FILE-HASH-MISMATCH',
   DOCUMENT_ID_MISMATCH: 'CDX-E-DOCUMENT-ID-MISMATCH',
+  DOCUMENT_ID_UNCOMPUTABLE: 'CDX-E-DOCUMENT-ID-UNCOMPUTABLE',
+  PART_NESTING_EXCEEDED: 'CDX-E-PART-NESTING-EXCEEDED',
   // Reused for a mistyped `metadata` / `metadata.dublinCore`: those ARE malformed manifest
   // references, and §5.4.2 rejects a mistyped required manifest field.
   MANIFEST_REFERENCE_MALFORMED: 'CDX-E-MANIFEST-REFERENCE-MALFORMED',
@@ -193,11 +197,7 @@ const PROJECTED_ARRAY_TERMS = ['creator', 'subject', 'language'] as const;
  *
  * `malformed` covers everything `projectMetadata` REJECTS — a non-object `terms`, a
  * string term of the wrong type, or an array term that is neither a string nor an array
- * of strings. That distinction matters beyond tidiness: the projection throws on these,
- * so without reporting them the throw lands in the document-ID recompute's catch and
- * silently switches the id check OFF. One malformed *advisory* term (`subject: 42`, or a
- * `creator` array holding a non-string) would otherwise be an attacker-controllable way
- * to disable an integrity check while the document still loads clean.
+ * of strings. The metadata then cannot enter the document ID.
  *
  * `missing-term` is the narrower §3.3.1/§3.3.2 requirement: `title` a non-empty string,
  * `creator` at least one value. The part still projects, so the id stays verifiable.
@@ -390,6 +390,8 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
     add(CODE.MANIFEST_FIELD_MISSING);
   } else {
     const dc = load(dcRef);
+    // Before the shape checks: a projected term holding a deep value is also malformed.
+    if (dc.status === 'ok' && nestingExceeded(dc.value)) add(CODE.PART_NESTING_EXCEEDED);
     if (dc.status === 'absent') {
       add(CODE.METADATA_PART_MISSING);
       dcResolvable = false; // the id was computed over the real terms; `{}` would be a different document
@@ -406,16 +408,14 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
       dcResolvable = false;
     } else if (!isPlainObject(dc.value)) {
       // Parseable but not a Dublin Core object: projectMetadata rejects it, so the id
-      // basis is indeterminate too (the flag would otherwise still read `true` here and
-      // the recompute would fail silently inside its catch).
+      // basis is indeterminate too.
       add(CODE.METADATA_PART_UNPARSEABLE);
       dcResolvable = false;
     } else {
       const defect = dublinCoreDefect(dc.value);
       if (defect === 'malformed') {
         // Unprojectable: the metadata cannot enter the document ID, so the id basis is
-        // indeterminate. Reported here so the recompute's catch is never the only thing
-        // that notices — a silent skip there is an integrity check switched off.
+        // indeterminate.
         add(CODE.METADATA_PART_UNPARSEABLE);
         dcResolvable = false;
       } else {
@@ -593,19 +593,18 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
       add(c.code ?? CODE.CONTENT_PART_UNPARSEABLE);
     } else if (c.status === 'ok') {
       // The content part IS hashed, so the state-invariant non-representable-number
-      // rule (§5.4.3) applies to it even for a pending-id draft that is never
-      // canonicalized.
+      // rule (§5.4.3) applies to it whatever the document's id.
       if (firstNonRepresentableNumber(c.value) !== null) add(CODE.PART_NUMBER_NON_REPRESENTABLE);
       // B1b-3c-1a: the OTHER stored-byte invariant of §4.3.2 — NFC and well-formed Unicode
       // — on the same terms and for the same reason as the number scan above. A
-      // pre-canonicalization scan, NOT a check hung off the document-ID recompute: that
-      // recompute is gated on a real `manifest.id`, and a draft's id is `pending`, so it
-      // reaches almost nothing. Reporting from inside canonicalization would be worse than
-      // silent — `validateStoredByteInvariants` runs after `canon`, which throws (uncoded)
-      // on a dangling asset reference, so appending one would let a WARNING suppress this
+      // pre-canonicalization scan, NOT a check hung off the document-ID recompute:
+      // `validateStoredByteInvariants` runs after `canon`, which throws
+      // on a dangling asset reference, so relying on it would let a WARNING suppress this
       // state-invariant REJECT.
       const textViolation = collectStoredTextViolations(c.value);
       if (textViolation !== null) add(textViolation.code);
+      // Scanned here too, since an unloadable asset index suspends the canonicalization below.
+      if (nestingExceeded(c.value)) add(CODE.PART_NESTING_EXCEEDED);
       // B1b-3c-1a: the content ROOT ENVELOPE (03 §2.2), REJECT in every state. Runs BEFORE
       // the type walk and independently of it: a non-array `blocks` is precisely what
       // silences that walk, so an envelope check gated on the walk having run would report
@@ -618,8 +617,8 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
 
       // --- B1b-3b-1: reference resolution over the content tree ------------------
       // Runs BEFORE the id recompute below so a duplicate id surfaces as its own
-      // finding: the recompute's catch would otherwise swallow the very same defect
-      // (alphaRenameIds throws on it) and the document would load clean.
+      // finding: canonicalization stops at the first defect it meets, so an earlier one
+      // would hide it.
       // resolveContentReferences walks RAW stored content, applying the canonicalizer's
       // own erasures so it cannot report a collision computeDocumentId would accept.
       try {
@@ -659,8 +658,7 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
         for (const f of resolveSemanticReferences(c.value, namespaces, trustedAssetMap)) add(f.code);
       } catch (err) {
         // Content nested deeper than the canonicalizer accepts: references and the id
-        // namespace are both indeterminate, exactly as the recompute below treats it.
-        // Not a dangling reference, so nothing is emitted.
+        // namespace are both indeterminate. The nesting scan above has reported it.
         if (!(err instanceof CanonicalizationError)) throw err;
       }
 
@@ -685,81 +683,30 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
         if (!(err instanceof CanonicalizationError)) throw err;
       }
 
-      // Document-ID mismatch (§5.4.2 same row; §4.4/§6.3): recompute the canonical id
-      // and compare to manifest.id. Only for a document carrying a real id — a draft's
-      // id is `pending` (§7.1), skipped by isValidContentHash (which also skips a
-      // malformed id). The recompute is deliberately NOT state-gated: a draft carrying
-      // a real, stale id that mismatches is still a WARNING (§6.3 draft = Warning);
-      // `pending` is the only draft id in practice. A review/frozen/published document
-      // carrying `id: "pending"` MUST NOT exist (§7.2) but is not a *mismatch* — it is
-      // left for a future state-model slice, not silently blessed here.
-      // The Dublin Core part's metadata projects into the id (§4.3.1), so the recompute
-      // needs its bytes — loaded once above, where the missing-metadata row also reads
-      // it. Two DC states let the recompute proceed: UNREFERENCED (the id was computed
-      // over empty metadata, so `{}` is the correct basis) and REFERENCED-AND-CLEAN (its
-      // text). A REFERENCED-BUT-UNLOADABLE DC is NOT `{}` — the id was computed over the
-      // real terms, so recomputing over `{}` would compare a different document's basis
-      // and manufacture a spurious mismatch; `dcResolvable` is false there and the
-      // recompute is skipped as indeterminate, the defect itself being reported above.
-      // Asset indexes enter the basis the same way (§4.3.1 item 2 replaces every content
-      // asset reference with the referenced asset's hash), so an unloadable category makes
-      // the id INDETERMINATE just as an unloadable Dublin Core part does.
-      //
-      // `assetsResolvable` is defence in depth, and is honest about being so: unlike
-      // `dcResolvable` — without which the recompute really would run over `{}` and
-      // manufacture a mismatch — an unresolvable category makes `buildAssetMap` throw
-      // anyway, so removing this conjunct changes no output today and no test catches it
-      // (verified by mutation). It is kept because the alternative is to let a THROW inside
-      // a catch be the only thing suppressing an integrity check, which is precisely how a
-      // check goes silently missing: if `buildAssetMap` ever became lenient about a category
-      // it was handed no index for, the recompute would start comparing a partial-map basis
-      // against the declared id and report every asset-bearing document as tampered.
-      //
-      // The `assetIndexes` argument below is the opposite — load-bearing, and pinned by
-      // warn-asset-document-id-mismatch. Before B1b-3b-2 it was omitted entirely, so
-      // `buildAssetMap` threw for any `manifest.assets` and the catch silently switched the
-      // id check off for EVERY asset-bearing document.
-      if (isValidContentHash(manifest.id) && dcResolvable && assetsResolvable) {
+      // Document-ID mismatch (§5.4.2 same row; §4.4/§6.3), not state-gated: a draft carrying
+      // a real, stale id is still a WARNING. Metadata and asset hashes enter the id
+      // (§4.3.1), so while either cannot be loaded the id is indeterminate, and comparing
+      // against a substitute basis would manufacture a mismatch.
+      if (dcResolvable && assetsResolvable) {
+        // Canonicalized whether or not there is a declared id to compare: content that cannot
+        // be canonicalized has no document ID in any state. Only the first failure surfaces
+        // here; a defect that has its own scan above does not depend on this.
+        let canonical: string | null = null;
         try {
-          const recomputed = computeDocumentId(
-            { manifest: m.text, content: c.text, dublinCore, assetIndexes: assetResult.indexTexts },
-            algorithmOf(manifest.id),
-          );
-          if (recomputed !== manifest.id) add(CODE.DOCUMENT_ID_MISMATCH);
+          canonical = jcsOf(canonicalContent({ manifest: m.text, content: c.text, dublinCore, assetIndexes: assetResult.indexTexts }));
         } catch (err) {
-          // Cannot recompute, so the id is INDETERMINATE — not a mismatch, and emitting
-          // nothing here is never a substitute for the row that owns the underlying
-          // defect. canonicalContent throws for:
-          //   - an id algorithm this runtime cannot compute (blake3) — a capability limit;
-          //   - a malformed Dublin Core term — reported above, CDX-E-METADATA-PART-UNPARSEABLE;
-          //   - a duplicate id — reported above, CDX-E-ID-COLLISION;
-          //   - a `#b<n>` reference using the reserved canonical-name form — reported above
-          //     as dangling (it resolves to no id), though at a disposition that understates
-          //     it: the document's identity cannot be computed at all;
-          //   - a stored-byte Unicode violation — reported above,
-          //     CDX-E-PART-STRING-NOT-NFC / -ILL-FORMED, by the scan beside the number one;
-          //   - content OR Dublin Core past MAX_CANONICALIZATION_DEPTH — still with no
-          //     reporting row: §5.4.2 has no document-layer depth row (Container Format
-          //     §5.3 bounds the archive, not the part). NO stored-byte arm is silent any
-          //     more: an unsafe integer fires from `firstNonRepresentableNumber(c.value)`
-          //     above, and a Unicode violation from `collectStoredTextViolations(c.value)`
-          //     beside it. Both are pre-canonicalization scans over the RAW part, so each
-          //     reaches everything the corresponding throw could and more;
-          //   - a dangling asset reference — reported above, CDX-E-ASSET-REFERENCE-DANGLING;
-          //   - conflicting or malformed asset hashes in an index — reported above,
-          //     CDX-E-ASSET-INDEX-UNUSABLE, which also makes `assetsResolvable` false so
-          //     this recompute never runs on such a document;
-          //   - a `semantic:term`/`semantic:footnote` id spelling a canonical name
-          //     (Document Hashing §4.3.1 item 5) — NOT reported anywhere. §5.4.2 assigns
-          //     no row and there is no code, so a document carrying such an id loads with
-          //     its declared `manifest.id` UNVERIFIED and nothing said. Both remaining
-          //     silent arms suppress the id signal identically — what differs is reachability:
-          //     excess depth needs structurally anomalous content,
-          //     whereas `id: "b0"` is innocuous on its face and valid under the schema's
-          //     id pattern, so an injected block carrying it suppresses the mismatch for
-          //     the whole document without looking like an attack. Tracked as OQ-007.
-          // The depth and preserved-id bullets are silent; the rest fire before this catch.
           if (!(err instanceof CanonicalizationError)) throw err;
+          add(err.code ?? CODE.DOCUMENT_ID_UNCOMPUTABLE);
+        }
+        if (canonical !== null && isValidContentHash(manifest.id)) {
+          try {
+            const recomputed = hashBytes(algorithmOf(manifest.id), Buffer.from(canonical, 'utf8'));
+            if (recomputed !== manifest.id) add(CODE.DOCUMENT_ID_MISMATCH);
+          } catch (err) {
+            // An id algorithm this runtime cannot compute is a limit of the reader, not a
+            // defect of the document.
+            if (!(err instanceof CanonicalizationError)) throw err;
+          }
         }
       }
     }
@@ -845,11 +792,8 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
   //   - anchors that point INTO content => the dangling out-of-hash anchor row. Needs the
   //     content's identifier namespace, so it runs only where that could be established.
   //     Usually that means the content part is absent or unparseable and the document
-  //     already REJECTs. It can ALSO mean content nested past the canonicalizer's depth
-  //     bound, which parses cleanly and carries no row of its own — there the anchor pass,
-  //     the reference resolver and the id recompute all go quiet together. That gap is
-  //     recorded, not hidden: a document-layer disposition for over-deep content needs a
-  //     §5.4.2 row that does not yet exist (Container Format §5.3 bounds the ARCHIVE).
+  //     already REJECTs. It can also mean content nested past the depth bound,
+  //     which is rejected above.
   // A part MISSING at a manifest-declared path is the unbound-reference row above, not
   // here — `load` reports it absent and this sweep skips it.
   const outOfHashPaths = new Set<string>();
