@@ -6,14 +6,9 @@
  * manifest schema carries no dependency on extension schemas. That decoupling
  * means a malformed config would otherwise pass the manifest schema unchecked,
  * and the `{path, hash}` file references inside a slot would go hash-unverified.
- * Two gates close those gaps and both must agree on the slot set:
- *   - check-manifest-extension-config.ts validates each slot against the schema
- *     that describes its shape;
- *   - validate-examples.ts walks each slot for `{path, hash}` references and
- *     verifies the declared hash against the referenced file.
- * check-enumeration-coverage.ts asserts these slot keys equal the manifest's own
- * bare `{type: object}` top-level properties, so a newly added config slot cannot
- * drift out of either gate.
+ * The gates that close those gaps share this list, and so does the signed manifest
+ * projection: adding or removing a slot changes what a signature covers (Security
+ * Extension §9.7). `check-enumeration-coverage.ts` pins it to the manifest schema.
  *
  * legal/academic/semantic use their SCHEMA ROOT as the manifest-config shape
  * (e.g. legal's root is `{citationStyle, jurisdiction}`, additionalProperties:false);
@@ -27,8 +22,8 @@ export interface ConfigSlot {
 }
 
 export const CONFIG_SLOTS: Record<string, ConfigSlot> = {
-  legal: { schema: 'legal.schema.json' },
   academic: { schema: 'academic.schema.json' },
   semantic: { schema: 'semantic.schema.json' },
+  legal: { schema: 'legal.schema.json' },
   collaboration: { schema: 'collaboration.schema.json', ref: '#/$defs/manifestConfig' },
 };

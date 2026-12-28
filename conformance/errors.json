@@ -1,7 +1,7 @@
 {
   "normative": false,
   "$comment": "NON-NORMATIVE. This vocabulary is a conformance-suite diagnostic aid, not part of the CDX specification. The specification mandates DISPOSITIONS (State Machine section 5.4) and lineage OUTCOMES (Provenance and Lineage section 3.3) \u2014 never error identifiers. A conforming implementation is free to use its own internal errors and map them to these codes in its conformance adapter; it is never required to adopt this vocabulary. A code sharpens a failure report and is never by itself the pass criterion for a MUST \u2014 the normative assertion is the `disposition` each entry records.",
-  "version": "0.15",
+  "version": "0.16",
   "specVersion": "0.1",
   "compatibilityPolicy": {
     "summary": "Codes are append-only and permanently stable once published.",
@@ -42,7 +42,8 @@
       "summary": "A declared path is not a safe archive-relative path (escapes the archive root).",
       "clause": "Security Extension section 9.7; Container Format section 9.1",
       "disposition": "REJECT",
-      "dispositionClause": "State Machine section 5.4.3 (an unsafe archive path or symlink always REJECTs, in every state)"
+      "dispositionClause": "State Machine section 5.4.3 (an unsafe archive path or symlink always REJECTs, in every state)",
+      "note": "The path grammar is anchor.schema.json `relativePath`, which also excludes a `.` segment and a space."
     },
     "CDX-E-MANIFEST-VERSION-MALFORMED": {
       "summary": "`manifest.cdx` is not a \"<major>.<minor>\" version string.",
@@ -589,6 +590,13 @@
       "disposition": "WARNING",
       "dispositionClause": "State Machine section 5.4.2 (File `hash` or document-ID mismatch — WARNING in draft/review).",
       "note": "STATE-VARYING; the frozen/published escalation is B3. Separate from CDX-E-FILE-HASH-MISMATCH for the same append-only reason as CDX-E-PRESENTATION-HASH-MISMATCH: that code's published summary names `manifest.content.hash` specifically. Unlike CDX-E-CONFIG-PART-MISSING, this code's ROW is not contested — the file declares a hash, so comparing it against the stored bytes is the file-hash row on either reading of where the missing-file case belongs."
+    },
+    "CDX-E-CONFIG-REFERENCE-UNBOUND": {
+      "summary": "A member of an extension config slot declares a `hash` but forms no `{path, hash}` reference, so the hash binds nothing: a missing or non-string path, a hash that is not a well-formed `algorithm:hexdigest`, or a member beyond `path` and `hash`.",
+      "clause": "Security Extension section 9.7",
+      "disposition": null,
+      "dispositionClause": "State Machine section 5.4.2 assigns NO row to this defect class. Security Extension section 9.7 binds a config-slot reference by its `{path, hash}` shape and states only that configuration of any other shape is not bound, where it states that a malformed asset-category or `accessControl` reference is rejected; no disposition is inferred here. Tracked as a specification gap.",
+      "note": "Keyed on the presence of `hash`, not of `path`: section 9.7 names a path-only declaration as legitimate advisory configuration, so a path without a hash is not a defect. A consequence is that a misspelled `hash` key is indistinguishable from advisory configuration and is not reported. Distinct from CDX-E-MANIFEST-HASH-MALFORMED and CDX-E-MANIFEST-REFERENCE-MALFORMED, which carry REJECT, and from CDX-E-MANIFEST-PATH-TRAVERSAL, which covers a well-formed reference whose path is not a valid archive-relative path."
     },
     "CDX-E-CITATION-REFERENCE-DANGLING": {
       "summary": "A `citation` mark's `refs` entry names no entry in the document's AUTHORITATIVE bibliography source — the external `semantic/bibliography.json` when the manifest declares `semantic.bibliography`, otherwise the inline `entries` of a `semantic:bibliography` block.",

@@ -32,6 +32,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { execFileSync } from 'child_process';
 import { isValidContentHash, algorithmOf, hashBytes, CanonicalizationError } from './lib/canonicalize.js';
+import { isFileReference } from './lib/manifest-projection.js';
 import { createAjv } from './lib/ajv-utils.js';
 import { FIXTURE_CORPUS, caseJson } from './lib/fixture-corpus.js';
 import { buildZip } from './lib/zip-writer.js';
@@ -166,7 +167,7 @@ console.log('\nFixture hash coherence:');
           : key === 'security' ? null
             : DOC_CODE.CONFIG_FILE_HASH_MISMATCH;
 
-  interface Ref { where: string; path: string; hash: unknown; code: string | null }
+  interface Ref { where: string; path: string; hash: unknown; code: string | null; bindable: boolean }
   const refsOf = (manifest: unknown): Ref[] => {
     const out: Ref[] = [];
     if (!isObj(manifest)) return out;
@@ -177,11 +178,11 @@ console.log('\nFixture hash coherence:');
       // reference with no `hash` key is a path-only binding (metadata.dublinCore, provenance)
       // and binds no bytes, so it is not this check's business.
       const pathKey = typeof node.path === 'string' ? 'path' : typeof node.index === 'string' ? 'index' : null;
-      if (pathKey !== null && 'hash' in node) out.push({ where, path: node[pathKey] as string, hash: node.hash, code });
+      if (pathKey !== null && 'hash' in node) out.push({ where, path: node[pathKey] as string, hash: node.hash, code, bindable: isFileReference(node) });
       // A node carrying a `hash` but whose path is MISTYPED would otherwise vanish here, which
       // is the same silent hiding place the mistyped-`hash` branch below refuses to allow.
       // Recorded with an empty path so it reaches that branch rather than dropping out.
-      else if (pathKey === null && 'hash' in node && ('path' in node || 'index' in node)) out.push({ where, path: '', hash: node.hash, code });
+      else if (pathKey === null && 'hash' in node && ('path' in node || 'index' in node)) out.push({ where, path: '', hash: node.hash, code, bindable: false });
       for (const k of Object.keys(node)) visit(node[k], `${where}.${k}`, code);
     };
     for (const k of Object.keys(manifest)) visit(manifest[k], k, codeForTopKey(k));
@@ -211,13 +212,9 @@ console.log('\nFixture hash coherence:');
         // string. Treated exactly as a mistyped `hash` is, rather than dropping out: the pair
         // binds bytes and a mistyped path unbinds it just as effectively.
         //
-        // EXCEPT for a config slot, where the reader reports NOTHING for this shape — see #120,
-        // which is open on whether it should and under which code. Demanding one here would make
-        // such a fixture unauthorable: this gate would require the code and check:conformance
-        // would then fail because the reader never emits it. The gap is recorded there, not
-        // asserted here, until the specification decision is taken.
+        // EXCEPT for a config slot, declined below for the reason given there.
         if (ref.code === DOC_CODE.CONFIG_FILE_HASH_MISMATCH || ref.code === null) {
-          declined.push(`${c.name}:${ref.where} (mistyped path on a config-slot reference; #120)`);
+          declined.push(`${c.name}:${ref.where} (mistyped path on a config-slot reference)`);
           continue;
         }
         if (!expected.has(ASSET_CODE.MANIFEST_REFERENCE_MALFORMED) && !expected.has(ASSET_CODE.MANIFEST_HASH_MALFORMED)) {
@@ -238,6 +235,12 @@ console.log('\nFixture hash coherence:');
       // adding one cannot silently start comparing a digest against bytes the recipe altered.
       if (entry.truncateStoredBytes !== undefined || entry.methodCodeOverride !== undefined) {
         declined.push(`${c.name}:${ref.where} (stored bytes manipulated)`);
+        continue;
+      }
+      if (ref.code === DOC_CODE.CONFIG_FILE_HASH_MISMATCH && !ref.bindable) {
+        // Its code has a null disposition, which a case cannot expect; demanding another
+        // here would make the fixture unauthorable.
+        declined.push(`${c.name}:${ref.where} (unbound config-slot reference)`);
         continue;
       }
       if (typeof ref.hash !== 'string') {
@@ -342,6 +345,7 @@ console.log('\nFixture hash coherence:');
     'reject-asset-index-path-divergent:assets.images (target absent)',
     'reject-content-part-missing:content (target absent)',
     'reject-content-path-traversal:content (target absent)',
+    'reject-config-path-traversal:semantic.glossary (target absent)', // declares ../glossary.json; no entry matches
     'warn-asset-index-missing:assets.images (target absent)',
     'warn-asset-index-missing-marks-not-compared:assets.embeds (target absent)',
     'warn-config-part-missing:semantic.bibliography (target absent)',

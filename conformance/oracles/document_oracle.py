@@ -1911,18 +1911,36 @@ def _presentation_entries(data, cd):
     return [e for e in entries if isinstance(e, dict)] if isinstance(entries, list) else []
 
 
-def _config_file_refs(data, cd):
-    """Every `{path, hash}` pair declared in an extension config slot — the set the
-    manifest projection binds (Security Extension section 9.7). Re-derived by walking the
-    four slots for two-key {path, hash} objects, as the projector does."""
+_PATH_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-")
+
+
+def _is_archive_relative_path(path):
+    """The anchor.schema.json `relativePath` grammar, by segment rather than by its regex."""
+    return all(seg not in ("", ".", "..") and _PATH_CHARS.issuperset(seg) for seg in path.split("/"))
+
+
+def _config_slot_scan(data, cd):
+    """(declared, findings) over the extension config slots: `declared` maps each validly
+    declared path to the SET of hashes declared for it, `findings` holds 'unbound',
+    'traversal' and 'conflict' (Security Extension section 9.7)."""
     m = manifest_obj(data, cd) or {}
-    found = []
+    declared = {}
+    findings = set()
+
+    def is_reference(v):
+        return (isinstance(v, dict) and set(v) == {"path", "hash"}
+                and isinstance(v["path"], str) and is_valid_content_hash(v["hash"]))
 
     def visit(v):
         if isinstance(v, dict):
-            if set(v.keys()) == {"path", "hash"} and isinstance(v.get("path"), str) and is_valid_content_hash(v.get("hash")):
-                found.append((v["path"], v["hash"]))
+            if is_reference(v):
+                if not _is_archive_relative_path(v["path"]):
+                    findings.add("traversal")
+                else:
+                    declared.setdefault(v["path"], set()).add(v["hash"])
                 return
+            if "hash" in v and not is_reference(v["hash"]):
+                findings.add("unbound")
             for x in v.values():
                 visit(x)
         elif isinstance(v, list):
@@ -1931,7 +1949,9 @@ def _config_file_refs(data, cd):
 
     for slot in ("academic", "semantic", "legal", "collaboration"):
         visit(m.get(slot))
-    return found
+    if any(len(hashes) > 1 for hashes in declared.values()):
+        findings.add("conflict")
+    return declared, findings
 
 
 def part_missing_bound(data, cd):
@@ -2014,7 +2034,7 @@ def presentation_undeclared(data, cd):
 
 def config_part_missing(data, cd):
     cdm = cd_map(cd)
-    for path, _hash in _config_file_refs(data, cd):
+    for path in _config_slot_scan(data, cd)[0]:
         if path not in cdm:
             return True
         text = part_text(data, cdm, path)
@@ -2030,15 +2050,15 @@ def config_part_missing(data, cd):
 
 def config_file_hash_mismatch(data, cd):
     cdm = cd_map(cd)
-    for path, declared in _config_file_refs(data, cd):
+    for path, hashes in _config_slot_scan(data, cd)[0].items():
         e = cdm.get(path)
         if e is None:
             continue
         raw = store_bytes(data, e)
         if raw is None:
             continue
-        real = _hash_of(declared.split(":", 1)[0], raw)
-        if real is not None and real != declared:
+        # An uncomputable algorithm (None) leaves the file indeterminate, not mismatched.
+        if all(_hash_of(h.split(":", 1)[0], raw) not in (None, h) for h in hashes):
             return True
     return False
 
@@ -2394,7 +2414,7 @@ CONFIRMERS = {
     "CDX-E-MANIFEST-VERSION-MALFORMED": version_malformed,
     "CDX-E-MANIFEST-REFERENCE-MALFORMED": lambda data, cd: reference_malformed(data, cd) or _metadata_reference_malformed(data, cd),
     "CDX-E-MANIFEST-HASH-MALFORMED": hash_malformed,
-    "CDX-E-MANIFEST-PATH-TRAVERSAL": content_path_traversal,
+    "CDX-E-MANIFEST-PATH-TRAVERSAL": lambda data, cd: content_path_traversal(data, cd) or "traversal" in _config_slot_scan(data, cd)[1],
     "CDX-E-VERSION-MAJOR-UNSUPPORTED": major_unsupported,
     "CDX-E-VERSION-MINOR-UNSUPPORTED": minor_unsupported,
     "CDX-E-EXTENSION-REQUIRED-UNSUPPORTED": required_extension_unsupported,
@@ -2524,6 +2544,9 @@ def confirm_clean(name, data, tolerated=frozenset()):
         return "clean case ships a presentation file no manifest.presentation[] entry declares"
     if _presentation_reference_findings(data, cd):
         return "clean case presentation targets a block id the content does not define"
+    config_findings = _config_slot_scan(data, cd)[1]
+    if config_findings:
+        return f"clean case config slot has binding defect(s): {sorted(config_findings)}"
     if config_part_missing(data, cd):
         return "clean case declares a config-slot side file that is absent or unparseable"
     if config_file_hash_mismatch(data, cd):
@@ -2747,6 +2770,8 @@ CLEAN_GUARD_CASES = (
      "a presentation file no manifest entry declares"),
     ("warn-presentation-reference-dangling", "presentation targets a block id the content does not define",
      "a presentation targeting an undefined block id"),
+    ("reject-config-path-traversal", "config slot has binding defect(s): ['traversal']",
+     "a config-slot reference whose path escapes the archive root"),
     ("warn-config-part-missing", "config-slot side file that is absent or unparseable",
      "a config-slot side file that is absent"),
     ("warn-config-file-hash-mismatch", "config-slot side file does not match its declared hash",
@@ -2777,6 +2802,59 @@ UNREADABLE_ARCHIVE_PROBE = (
     "zipfile could not read it",
     "bytes that are not a readable archive",
 )
+
+
+_PROBE_HASH = "sha256:" + "a" * 64
+_REF = {"path": "semantic/bibliography.json"}
+
+# Config-slot shapes, most of which no published case can express: a null-disposition finding
+# cannot be expected, and silence cannot be asserted. Each is (slot, member, expected findings), set as
+# `probe` in that slot of an otherwise clean fixture; an empty list must be confirmed clean.
+CONFIG_SLOT_PROBES = (
+    ("semantic", {**_REF, "hash": 42}, ["unbound"]),
+    ("academic", {**_REF, "hash": _PROBE_HASH[:-1]}, ["unbound"]),
+    ("legal", {"path": 42, "hash": _PROBE_HASH}, ["unbound"]),
+    ("collaboration", {"hash": _PROBE_HASH}, ["unbound"]),
+    ("semantic", {**_REF, "hash": _PROBE_HASH, "note": "y"}, ["unbound"]),
+    ("semantic", [{"nested": {"hash": None}}], ["unbound"]),
+    ("semantic", {"path": "semantic/my file.json", "hash": _PROBE_HASH}, ["traversal"]),
+    ("semantic", {"path": "./semantic/x.json", "hash": _PROBE_HASH}, ["traversal"]),
+    ("semantic", {"path": "/x.json", "hash": _PROBE_HASH}, ["traversal"]),
+    ("semantic", {"path": "a\\..\\x.json", "hash": _PROBE_HASH}, ["traversal"]),
+    ("semantic", {"path": "C:/x.json", "hash": _PROBE_HASH}, ["traversal"]),
+    ("semantic", [{"path": "x.json", "hash": _PROBE_HASH},
+                  {"path": "x.json", "hash": "sha256:" + "b" * 64}], ["conflict"]),
+    ("semantic", {"hash": {"path": "../x.json", "hash": _PROBE_HASH}}, ["traversal"]),
+    ("semantic", dict(_REF), []),
+    ("semantic", {**_REF, "style": "apa", "note": "house style"}, []),
+    # Residual limit: a misspelled key cannot be told from advisory configuration.
+    ("semantic", {**_REF, "hasg": _PROBE_HASH}, []),
+)
+CONFIG_PROBE_FIXTURE = "positive-semantic-references-resolved"
+
+# (algorithms whose correct digest is declared, wrong hashes declared, is it a mismatch), all
+# for one stored file.
+CONFIG_HASH_PROBES = (
+    ((), (_PROBE_HASH, "sha256:" + "b" * 64), True),
+    (("sha256",), (_PROBE_HASH,), False),
+    (("sha256", "sha512"), (), False),
+    ((), (_PROBE_HASH, "blake3:" + "a" * 64), False),
+)
+
+
+def _with_config_probe(slot, member):
+    """CONFIG_PROBE_FIXTURE's bytes with `member` added to one manifest config slot."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(os.path.join(FIXTURES, CONFIG_PROBE_FIXTURE, "case.cdx")) as src, \
+            zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as dst:
+        for info in src.infolist():
+            raw = src.read(info)
+            if info.filename == "manifest.json":
+                manifest = json.loads(raw)
+                manifest.setdefault(slot, {})["probe"] = member
+                raw = json.dumps(manifest).encode("utf-8")
+            dst.writestr(info.filename, raw)
+    return out.getvalue()
 
 
 def _confirm_clean_arms():
@@ -2876,6 +2954,23 @@ def selftest():
                 continue
             drive(fixture, open(path, "rb").read(), fragment, why)
         drive("<synthetic>", *UNREADABLE_ARCHIVE_PROBE)
+        for slot, member, expected in CONFIG_SLOT_PROBES:
+            label = f"<{slot} config probe {json.dumps(member)}>"
+            data = _with_config_probe(slot, member)
+            if expected:
+                drive(label, data, f"config slot has binding defect(s): {expected}", f"config-slot defect(s) {expected}")
+                continue
+            verdict = confirm_clean(label, data)
+            if verdict is not None:
+                failures.append(f"{label} is conformant, but the clean-case guards refused it: {verdict!r}")
+        target = "content/document.json"
+        with zipfile.ZipFile(os.path.join(FIXTURES, CONFIG_PROBE_FIXTURE, "case.cdx")) as z:
+            raw = z.read(target)
+        for right, wrong, expected in CONFIG_HASH_PROBES:
+            hashes = [_hash_of(a, raw) for a in right] + list(wrong)
+            data = _with_config_probe("legal", [{"path": target, "hash": h} for h in hashes])
+            if config_file_hash_mismatch(data, parse_cd(data)) != expected:
+                failures.append(f"config file declared under {hashes}: hash mismatch should be {expected}")
     finally:
         sys.settrace(previous)
 
@@ -2901,7 +2996,7 @@ def selftest():
     if failures:
         print(f"{len(failures)} selftest failure(s).")
         return 1
-    print(f"selftest: {len(CLEAN_GUARD_CASES) + 1} drivers reach all {len(arms)} refusal arms "
+    print(f"selftest: {len(CLEAN_GUARD_CASES) + 1 + len(CONFIG_SLOT_PROBES)} drivers reach all {len(arms)} refusal arms "
           f"in confirm_clean")
     return 0
 
