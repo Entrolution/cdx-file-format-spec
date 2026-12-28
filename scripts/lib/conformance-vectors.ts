@@ -36,7 +36,7 @@ type Validator = ((doc: unknown) => boolean) & { errors?: unknown };
 
 let validator: Validator | undefined;
 
-function vectorValidator(): Validator {
+export function vectorValidator(): Validator {
   if (validator === undefined) {
     const schemaPath = path.join(VECTORS_DIR, 'vectors.schema.json');
     let schema: unknown;

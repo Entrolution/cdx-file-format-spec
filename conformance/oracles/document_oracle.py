@@ -108,9 +108,8 @@ KNOWN_MARKS = {
 # The core marks valid as a bare string.
 STRING_MARKS = {"bold", "italic", "underline", "strikethrough", "code", "superscript", "subscript"}
 
-# Property names whose declared array items are block or text content, transcribed from the
-# published schemas (see scripts/lib/canonicalize.ts BLOCK_CONTENT_KEYS, and
-# scripts/check-block-content-positions.ts, which re-derives the set and fails on drift).
+# The block-content arrays' field names, Document Hashing section 4.3.1 item 4. Checked
+# against the published schemas by scripts/check-block-content-positions.ts.
 #
 # Document Hashing section 4.3.1 item 4 merges "adjacent sibling text nodes" and section
 # 4.3.2 item 2 binds "each maximal run of adjacent text nodes within a BLOCK-CONTENT ARRAY";

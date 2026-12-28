@@ -31,12 +31,16 @@
  *   consistency check on the published data, NOT an oracle: the values were
  *   derived out-of-band (see each file's `oracle`), and this only proves the
  *   two halves of a vector still agree after any edit.
+ *
+ * Part 5 — Schema negative controls: the published files are all valid, so they
+ *   cannot show that the schema refuses anything. Synthetic vectors do, for the
+ *   rule pairing expectedCanonicalJcs with expectedId.
  */
 
 import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
-import { allVectorKinds, loadVectorFile } from './lib/conformance-vectors.js';
+import { allVectorKinds, loadVectorFile, vectorValidator } from './lib/conformance-vectors.js';
 
 const VECTORS_DIR = path.join(__dirname, '..', 'conformance', 'vectors');
 
@@ -116,6 +120,31 @@ console.log('\nDigest self-consistency:');
   }
   if (checked === 0) fail('no vector carried both expected bytes and an expected digest');
   if (failures === before) console.log(`  ✓ ${checked} byte/digest pair(s) self-consistent`);
+}
+
+// --- Part 5: schema negative controls ---------------------------------------
+console.log('\nSchema negative controls:');
+{
+  const jcs = { expectedCanonicalJcs: '{}' };
+  const id = { expectedId: `sha256:${'0'.repeat(64)}` };
+  const reject = { expectReject: true };
+  const controls: Array<[string, object, boolean]> = [
+    ['canonical bytes with an id', { ...jcs, ...id }, true],
+    ['reject vector with no id', reject, true],
+    ['canonical bytes without an id', jcs, false],
+    ['id without canonical bytes', id, false],
+    ['reject vector with an id', { ...reject, ...id }, false],
+  ];
+  const validate = vectorValidator();
+  const envelope = loadVectorFile<object>('canonicalize');
+  for (const [label, fields, valid] of controls) {
+    const vector = { name: 'control', description: 'synthetic control vector', ...fields };
+    if (validate({ ...envelope, vectors: [vector] }) !== valid) {
+      fail(`${label} — the schema ${valid ? 'refused' : 'accepted'} it`);
+    } else {
+      console.log(`  ✓ ${label} ${valid ? 'accepted' : 'refused'}`);
+    }
+  }
 }
 
 if (failures > 0) {

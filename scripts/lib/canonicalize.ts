@@ -511,10 +511,8 @@ function resolveAssetRef(ref: string, assetMap: Map<string, string>, external: b
  * documents: two authored `attributes.semantic` values, each individually in NFC, are merged
  * and the merged string fails the per-string check.
  *
- * DERIVED, NOT INVENTED. This set is every property name in the published schemas whose array
- * `items` resolve to `$defs/block` or `$defs/textNode`, through `allOf`/`anyOf`/`oneOf`.
- * `scripts/check-block-content-positions.ts` re-derives it and fails on any disagreement, so a
- * new block type carrying a rich text array cannot silently fall out of scope. Transcribed
+ * DERIVED, NOT INVENTED. `scripts/check-block-content-positions.ts` derives the set from the
+ * published schemas and fails on any disagreement. Transcribed
  * rather than read at runtime because this module is a specification's reference canonicalizer
  * and stays a pure function of its inputs — no filesystem, no schema loader (which imports
  * FROM here, so reading one would also be a cycle).

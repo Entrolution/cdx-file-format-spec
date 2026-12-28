@@ -102,6 +102,17 @@
               ]
             }
           }
+        },
+        {
+          "$comment": "expectedCanonicalJcs and expectedId appear together or not at all, so bytes never ship without the id they hash to. With the rule above, a reject vector carries neither.",
+          "dependentRequired": {
+            "expectedCanonicalJcs": [
+              "expectedId"
+            ],
+            "expectedId": [
+              "expectedCanonicalJcs"
+            ]
+          }
         }
       ],
       "properties": {
