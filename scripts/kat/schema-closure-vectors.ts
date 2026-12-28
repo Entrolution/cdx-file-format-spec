@@ -137,6 +137,20 @@ export const closureVectors: ClosureVector[] = [
     validInstance: { id: 'block-1', hash: HASH, index: 0 },
     invalidInstance: { id: 'block-1', hash: HASH, index: 0, bogus: 1 },
   },
+  {
+    schema: 'block-index.schema.json',
+    ref: '#/$defs/blockEntry',
+    description: 'blockEntry: id is optional, hash is required',
+    validInstance: { hash: HASH, index: 0 },
+    invalidInstance: { index: 0 },
+  },
+  {
+    schema: 'block-index.schema.json',
+    ref: '#/$defs/blockEntry',
+    description: 'blockEntry: id is optional, index is required',
+    validInstance: { hash: HASH, index: 0 },
+    invalidInstance: { hash: HASH },
+  },
 
   // --- precise-layout ------------------------------------------------------
   {

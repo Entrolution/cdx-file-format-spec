@@ -13,7 +13,7 @@
     "depth": 1
   },
   "merkle": {
-    "root": "sha256:13f84a9cc6d35b9a94cec11fdd67259b772ed59be155ef55be45d279bec67339",
+    "root": "sha256:22779d96618e428084a4bd744146e6d5e53f776a83f02da2f69912c484181bce",
     "blockCount": 71,
     "algorithm": "sha256",
     "construction": "cdx-bmt-1"

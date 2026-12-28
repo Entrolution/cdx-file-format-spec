@@ -7,7 +7,7 @@
   "content": {
     "path": "content/document.json",
     "hash": "sha256:9a49582379817622a715a33d40a27afdc47a47ee9de2be839d801d04f602af5c",
-    "merkleRoot": "sha256:13f84a9cc6d35b9a94cec11fdd67259b772ed59be155ef55be45d279bec67339",
+    "merkleRoot": "sha256:22779d96618e428084a4bd744146e6d5e53f776a83f02da2f69912c484181bce",
     "blockCount": 71,
     "construction": "cdx-bmt-1"
   },

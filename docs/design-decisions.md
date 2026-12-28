@@ -472,7 +472,7 @@ This document records key design decisions made during the CDX format specificat
 
 ## DD-020: Tagged Block Merkle Construction (cdx-bmt-1)
 
-**Decision**: The block-level Merkle tree (core 09 §4) uses RFC 6962-style tagged hashing — leaf = `H(0x00 ‖ JCS(block))`, internal = `H(0x01 ‖ left ‖ right)` — and promotes an unpaired odd node unchanged to the next level. The construction carries a wire identifier (`cdx-bmt-1`) in the block index, the manifest `content` reference, and the provenance `merkle` summary. The §5.2 block-proof fold is thereby **decoupled** from the §6.5 aggregated-timestamp fold, which remains untagged raw concatenation.
+**Decision**: The block-level Merkle tree (core 09 §4) uses RFC 6962-style tagged hashing — leaf = `H(0x00 ‖ JCS(block))` over each top-level block of the canonical content, internal = `H(0x01 ‖ left ‖ right)` — and promotes an unpaired odd node unchanged to the next level. The construction carries a wire identifier (`cdx-bmt-1`) in the block index, the manifest `content` reference, and the provenance `merkle` summary. The §5.2 block-proof fold is thereby **decoupled** from the §6.5 aggregated-timestamp fold, which remains untagged raw concatenation.
 
 **Alternatives Considered**:
 1. Keep the disclosed-but-open construction (untagged, duplicate-odd) — the prior status quo
@@ -486,6 +486,7 @@ This document records key design decisions made during the CDX format specificat
 - **Promotion over the 6962 split** — promotion keeps the §4.3 pairing algorithm a three-line loop and yields the same security properties under tagging; the 6962 split changes tree shape for no additional guarantee here
 - **Why §6.5 stays untagged** — the aggregated-anchor proof shape is fixed by external aggregators (OpenTimestamps); CDX tags cannot be imposed on it. The two folds were previously pinned identical in prose; they are now defined as deliberately distinct, and `check:block-merkle` regression-pins the divergence in both directions
 - **Wire-detectable evolution** — the `construction` identifier means any future change produces a detectably different declaration instead of silently altering what a stored root means
+- **Canonical leaves under the same identifier** — core 09 §4.2 originally did not say whether a leaf is a block as stored or as canonicalized, and the shipped example used stored blocks. Fixing the canonical form settles that ambiguity and leaves the tags, pairing and promotion rule as they were, so the identifier stays `cdx-bmt-1`. The cost is that an index built from stored blocks fails verification wherever the two forms differ, with nothing in its declaration to say why
 
 **Consequences**:
 - The block-level root remains **advisory** in this version: it is bound by neither the document ID nor the manifest projection (`construction`, like `merkleRoot`/`blockCount`, is dropped from the projection — pinned by a manifest-projection KAT vector). Binding the root, and with it trusted redaction/inclusion proofs, is deferred future work

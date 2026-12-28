@@ -27,7 +27,7 @@
  */
 
 import * as crypto from 'crypto';
-import { jcsOf } from './canonicalize.js';
+import { canonicalContent, isPlainObject, jcsOf, type DocumentParts } from './canonicalize.js';
 
 export class BlockMerkleError extends Error {
   /** Stable defect identifier from the conformance vocabulary
@@ -100,14 +100,50 @@ function internalNode(algorithm: string, left: Buffer, right: Buffer): Buffer {
 
 /**
  * Tagged leaf hash of a content block: H(0x00 || JCS(block)) (09 §4.2).
- * `block` is the block's parsed JSON value; JCS serialization is delegated to
- * the shared canonicalizer so leaf bytes match the document-ID toolchain.
+ * `block` is the canonical block (`documentBlockEntries` supplies these); JCS
+ * serialization is delegated to the shared canonicalizer so leaf bytes match the
+ * document-ID toolchain.
  */
 export function blockLeafHash(block: unknown, algorithm: string = 'sha256'): string {
   const name = nodeHashName(algorithm);
   const jcs = Buffer.from(jcsOf(block), 'utf8');
   const digest = crypto.createHash(name).update(Buffer.concat([LEAF_TAG, jcs])).digest();
   return `${algorithm}:${digest.toString('hex')}`;
+}
+
+export interface BlockEntry {
+  id?: string;
+  hash: string;
+  index: number;
+}
+
+function topLevelBlocks(content: unknown): unknown[] {
+  if (!isPlainObject(content) || !Array.isArray(content.blocks)) {
+    throw new BlockMerkleError('content root must carry a `blocks` array');
+  }
+  return content.blocks;
+}
+
+/**
+ * The block-index entries of a document (09 §4.2, §4.5): one per top-level block
+ * of the CANONICAL content, each carrying the block's authored `id` if it has one.
+ */
+export function documentBlockEntries(parts: DocumentParts, algorithm: string = 'sha256'): BlockEntry[] {
+  const { content } = canonicalContent(parts) as { content: unknown };
+  // Positions can differ between the two forms. A block with an `id` is not eligible
+  // for merging (06 §4.3.1 item 4), so the id-bearing blocks correspond in order.
+  const hasId = (b: unknown): b is { id: string } => isPlainObject(b) && b.id !== undefined;
+  const authored = topLevelBlocks(JSON.parse(parts.content)).filter(hasId);
+  let next = 0;
+  const entries = topLevelBlocks(content).map((block, index) => ({
+    ...(hasId(block) ? { id: authored[next++]?.id } : {}),
+    hash: blockLeafHash(block, algorithm),
+    index,
+  }));
+  if (next !== authored.length) {
+    throw new BlockMerkleError('stored and canonical content disagree on the id-bearing top-level blocks');
+  }
+  return entries;
 }
 
 /**

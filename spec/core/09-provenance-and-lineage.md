@@ -221,7 +221,7 @@ Content blocks form a Merkle tree, enabling efficient proofs:
 
 ### 4.2 Leaf Hash Computation
 
-The tree's leaves are the document's **top-level content blocks** — the direct children of the content root, in document order (the example manifest's `blockCount` counts exactly these). Each leaf hash is computed over the block's canonical JSON representation, prefixed by a one-byte **leaf tag**:
+The tree's leaves are the document's **top-level content blocks** — the direct children of the **canonical** content root, in document order: the members of its `blocks` array after the content transforms of Document Hashing section 4.3.1. `blockCount` counts exactly these, and a block's `index` is its zero-based position among them. Each leaf hash is computed over the canonical JSON representation of the block as it stands in that canonical content, prefixed by a one-byte **leaf tag**:
 
 ```
 LeafHash = Hash(0x00 ‖ CanonicalJSON(block))
@@ -298,7 +298,7 @@ Location: `content/block-index.json`
 
 The example's `root` is real: it is `H(0x01 ‖ leaf₀ ‖ leaf₁)` over the two fixed-pattern leaf hashes shown, so an implementation can check its fold against this file (the same vectors the conformance gate pins).
 
-Each `blocks[].hash` is the block's tagged **leaf hash** (Section 4.2), not an untagged hash of the block bytes; `index` is the block's zero-based position in document order, and `root` MUST equal the root the `blocks[]` leaves reduce to under the declared `construction`.
+Each `blocks[].hash` is the block's tagged **leaf hash** (Section 4.2), not an untagged hash of the block bytes; `index` is the block's zero-based position among the leaves (Section 4.2), and `root` MUST equal the root the `blocks[]` leaves reduce to under the declared `construction`. `blocks[].id` is OPTIONAL; when present it is the block's `id` as authored in `content/document.json`.
 
 ## 5. Merkle Proofs
 
@@ -339,7 +339,7 @@ Because an odd node is promoted rather than duplicated (Section 4.3), a promoted
 4. merkleRoot must match document's manifest
 ```
 
-`‖` concatenates the one-byte internal tag and the **raw digest bytes** of the two children: each hash's `algorithm:hexdigest` is decoded to its raw digest bytes before hashing, and every hash in one proof MUST share an algorithm. To verify that a *given block* is the proof's subject, recompute its leaf hash as `Hash(0x00 ‖ CanonicalJSON(block))` (Section 4.2) and require it to equal `block.hash` before folding.
+`‖` concatenates the one-byte internal tag and the **raw digest bytes** of the two children: each hash's `algorithm:hexdigest` is decoded to its raw digest bytes before hashing, and every hash in one proof MUST share an algorithm. To verify that a *given block* is the proof's subject, recompute the leaf hash of that block as it stands in the canonical content (Section 4.2) and require it to equal `block.hash` before folding. An `id` given beside a leaf hash, in a block-index entry or a proof's `block`, is informative; a verifier MUST NOT treat it as authenticated by that hash.
 
 This tagged fold is the `cdx-bmt-1` construction and is **deliberately distinct** from the aggregated-anchor recomputation (Section 6.5), which folds by *untagged* raw concatenation because its proof shape is fixed by external aggregators. A verifier MUST NOT apply the Section 6.5 fold to a block proof, or this fold to an aggregated proof.
 
