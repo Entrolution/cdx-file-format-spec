@@ -1,0 +1,38 @@
+{
+  "description": "A link targets a position past the end of a paragraph in the content of a `vendor:aside` mark, and a footnote there repeats the marker of one outside. The reader reports neither.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document"
+  ],
+  "clause": "State Machine section 5.4.3; Semantic Extension section 4.5.2",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:38642e134408f3678a4fc4b4b1711a0205d1b0c4c96fdc9847a9bf343d0c7e90\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"}}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"link\",\"href\":\"#in/90\"}]}]},{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"footnote\",\"number\":1}]}]},{\"type\":\"semantic:footnote\",\"number\":1,\"content\":\"n\"},{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"vendor:aside\",\"content\":[{\"type\":\"paragraph\",\"id\":\"in\",\"children\":[{\"type\":\"text\",\"value\":\"abc\"}]},{\"type\":\"semantic:footnote\",\"number\":1,\"content\":\"n\"}]}]}]}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"References Into Unrecognized Mark\",\"creator\":\"A. Author\"}}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "IGNORE",
+      "atMost": "IGNORE"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-MARK-TYPE-UNKNOWN-NAMESPACED",
+        "atLeast": "IGNORE",
+        "atMost": "IGNORE"
+      }
+    ]
+  }
+}

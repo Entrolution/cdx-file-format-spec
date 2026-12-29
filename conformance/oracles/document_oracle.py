@@ -1160,6 +1160,7 @@ def part_missing_unbound(data, cd):
 SUB_BLOCK_ID_ARRAYS = {"lines", "subfigures"}
 ID_ARRAYS = {"blocks", "caption", "children", "content", "exercises", "hints", "lines", "preamble", "subfigures"}
 _DATA_PAYLOAD_ID_ARRAYS = {"entries"}
+BLOCK_ARRAYS = ID_ARRAYS - SUB_BLOCK_ID_ARRAYS
 
 
 def _defined_id(node, in_marks, in_array, parent_key, blocked):
@@ -1376,6 +1377,42 @@ def _walk_content(value, visit, in_marks=False, in_array=False, parent_key=None,
         _walk_content(child, visit, is_marks, False, key, child_at, asset_map, blocked or key == CONTENT_BARRIER_KEY)
 
 
+def _unjudged(content):
+    """Identities of the objects that are, or sit within, a block or mark of an unrecognized
+    namespaced type (State Machine 5.4.3). A `type` makes an object a block only where a
+    block can sit, which the content root and an extension's own data are not."""
+    out = set()
+
+    def unknown(node, vocabulary):
+        t = node.get("type")
+        return isinstance(t, str) and bool(NS_RE.fullmatch(t)) and t not in vocabulary
+
+    def walk(node, role, at, within):
+        """`role`: what an object here is, one of "block", "mark" or None."""
+        if isinstance(node, list):
+            for x in node:
+                walk(x, role, _element_at(at), within)
+        elif isinstance(node, dict):
+            within = (within or (role == "block" and unknown(node, BLOCK_TYPES))
+                      or (role == "mark" and unknown(node, KNOWN_MARKS)))
+            if within:
+                out.add(id(node))
+            for k, v in node.items():
+                if k == CONTENT_BARRIER_KEY and not within:
+                    continue
+                child_at = _member_at(node, k, at)
+                if isinstance(v, list):
+                    holds = "mark" if k == "marks" else "block" if k in BLOCK_ARRAYS else None
+                else:
+                    holds = "block" if k == "fallback" else None
+                if holds == "block" and child_at is not None:
+                    holds = None
+                walk(v, holds, child_at, within)
+
+    walk(content, None, None, False)
+    return out
+
+
 def _collect_ids(content, asset_map=None):
     """(unique ids in first-occurrence order, ids defined more than once)."""
     seen, ids, duplicates = set(), [], []
@@ -1422,10 +1459,11 @@ def _content_reference_findings(data, cd):
     if duplicates:
         out.add("collision")
     defined = set(ids)
+    unjudged = _unjudged(content)
 
     def visit(node, in_marks, in_array, parent_key, blocked):
         t = node.get("type")
-        if blocked or not isinstance(t, str):
+        if blocked or id(node) in unjudged or not isinstance(t, str):
             return
         if in_marks:
             spec = _MARK_REFS.get(t)
@@ -1523,16 +1561,21 @@ TEXT_BEARING_TYPES = {"codeBlock", "definitionTerm", "figcaption", "heading", "p
 
 
 def _anchor_targets(content):
-    """id -> ('anchor-mark', 0) | ('text-bearing', code_point_length) | ('other', 0).
+    """id -> ('anchor-mark', 0) | ('text-bearing', code_point_length) | ('other', 0)
+    | ('unjudged', 0).
 
     Mirrors 03a section 3: a block's text content is the concatenation of its text-node
     children, and only a block whose children ARE text nodes has text content of its own.
     """
     targets = {}
+    unjudged = _unjudged(content)
 
     def visit(node, in_marks, in_array, parent_key, blocked):
         nid = _defined_id(node, in_marks, in_array, parent_key, blocked)
         if nid is None or nid in targets:
+            return
+        if id(node) in unjudged:
+            targets[nid] = ("unjudged", 0)
             return
         if in_marks:
             targets[nid] = ("anchor-mark", 0)
@@ -1564,6 +1607,8 @@ def _position_verdict(pos, target):
     if target is None:
         return None  # unresolved: the dangling row owns it
     kind, length = target
+    if kind == "unjudged":
+        return None
     if kind in ("anchor-mark", "other"):
         return "invalid"
     largest = pos[1] if pos[0] == "point" else pos[2]
@@ -1589,6 +1634,7 @@ def _anchor_position_findings(data, cd):
     if content is None:
         return out
     targets = _anchor_targets(content)
+    unjudged = _unjudged(content)
 
     def check(value, row):
         if not isinstance(value, str) or not value.startswith("#"):
@@ -1601,7 +1647,7 @@ def _anchor_position_findings(data, cd):
 
     def visit(node, in_marks, in_array, parent_key, blocked):
         t = node.get("type")
-        if blocked or not isinstance(t, str):
+        if blocked or id(node) in unjudged or not isinstance(t, str):
             return
         if in_marks:
             spec = _MARK_REFS.get(t)
@@ -2262,13 +2308,14 @@ def _semantic_reference_findings(data, cd):
             walk_blocks(content, visit_term)
 
     out = set()
+    unjudged = _unjudged(content)
 
     def walk(node, in_marks):
         if isinstance(node, list):
             for x in node:
                 walk(x, in_marks)
             return
-        if not isinstance(node, dict):
+        if not isinstance(node, dict) or id(node) in unjudged:
             return
         t = node.get("type")
         if in_marks and t == "citation" and isinstance(node.get("refs"), list) and bib_ids is not None:
@@ -2313,7 +2360,9 @@ def _footnote_findings(data, cd):
     ids = set()
     numbers = {}
     symbols = {}
+    uncounted = set()  # markers inside an unrecognized block or mark: they resolve, uncounted
     marks = []
+    unjudged = _unjudged(content)
 
     def marker(value):
         """The marker key a JSON number contributes, or None.
@@ -2345,12 +2394,18 @@ def _footnote_findings(data, cd):
             if isinstance(node.get("id"), str):
                 ids.add(node["id"])
             n = marker(node.get("number"))
-            if n is not None:
-                numbers[n] = numbers.get(n, 0) + 1
             s = node.get("symbol")
-            if isinstance(s, str):
-                symbols[s] = symbols.get(s, 0) + 1
-        if in_marks and t == "footnote":
+            if id(node) in unjudged:
+                if n is not None:
+                    uncounted.add(n)
+                if isinstance(s, str):
+                    uncounted.add(s)
+            else:
+                if n is not None:
+                    numbers[n] = numbers.get(n, 0) + 1
+                if isinstance(s, str):
+                    symbols[s] = symbols.get(s, 0) + 1
+        if in_marks and t == "footnote" and id(node) not in unjudged:
             marks.append(node)
         for key, child in node.items():
             # 4.3.1 item 1 DELETES these before the canonical form exists, so a footnote block
@@ -2379,9 +2434,9 @@ def _footnote_findings(data, cd):
             continue
         count = None
         if n is not None:
-            count = numbers.get(n, 0)
+            count = numbers.get(n, 0) or int(n in uncounted)
         if (count is None or count == 0) and isinstance(mark.get("symbol"), str):
-            count = symbols.get(mark["symbol"], 0)
+            count = symbols.get(mark["symbol"], 0) or int(mark["symbol"] in uncounted)
         if count is None or count == 0:
             out.add("dangling")
         elif count > 1:
@@ -2620,6 +2675,13 @@ def confirm_clean(name, data, tolerated=frozenset()):
     return None
 
 
+# Finding code -> the classifier class it reports, for the types a reader ignores.
+IGNORED_TYPE_CLASSES = {
+    "CDX-E-MARK-TYPE-UNKNOWN-NAMESPACED": "mark_ns",
+    "CDX-E-BLOCK-TYPE-UNKNOWN-NAMESPACED": "block_ns",
+}
+
+
 def check_case(name, codes, data):
     """(number of expected defects confirmed, failure messages) for one fixture."""
     if not codes:
@@ -2648,9 +2710,9 @@ def check_case(name, codes, data):
     if "CDX-E-ASSET-HASH-MISMATCH" not in codes and asset_hash_mismatch(data, cd):
         failures.append("an asset does not match the hash its index declares, and the case does not expect "
                         "CDX-E-ASSET-HASH-MISMATCH")
-    # An unknown namespaced mark leaves the document loadable, so all else must be clean.
-    if set(codes) == {"CDX-E-MARK-TYPE-UNKNOWN-NAMESPACED"}:
-        err = confirm_clean(name, data, frozenset({"mark_ns"}))
+    # An unknown namespaced type leaves the document loadable, so all else must be clean.
+    if set(codes) <= set(IGNORED_TYPE_CLASSES):
+        err = confirm_clean(name, data, frozenset(IGNORED_TYPE_CLASSES[c] for c in codes))
         if err is not None:
             failures.append(err)
     return confirmed, failures
@@ -3009,6 +3071,21 @@ SILENT_SEE_PROBES = (
     ("gone", {"semantic/glossary.json": lambda _: b"{"}),
 )
 
+# (a block holding a dangling link inside an object of an unknown namespaced type, whether the
+# object is a block there)
+_UNKNOWN_NODE = {"type": "vendor:x", "children": _marked({"type": "link", "href": "#gone"})}
+UNRECOGNIZED_POSITION_PROBES = (
+    (_UNKNOWN_NODE, True),
+    ({"type": "blockquote", "children": [_UNKNOWN_NODE]}, True),
+    ({"type": "academic:exercise-set", "exercises": [_UNKNOWN_NODE]}, True),
+    ({"type": "forms:textInput", "name": "n", "label": "L", "fallback": _UNKNOWN_NODE}, True),
+    ({"type": "semantic:bibliography", "entries": [{"id": "e", **_UNKNOWN_NODE}]}, False),
+    ({"type": "figure", "subfigures": [_UNKNOWN_NODE], "children": []}, False),
+    ({"type": "paragraph", "extra": _UNKNOWN_NODE, "children": []}, False),
+    ({"type": "paragraph", "extra": [_UNKNOWN_NODE], "children": []}, False),
+    (_marked({"type": "link", "href": "#p1", "extra": {"children": [_UNKNOWN_NODE]}})[0], False),
+)
+
 # (fixture whose category index is absent or unusable, function that must not report, finding)
 INDETERMINATE_ASSET_PROBES = (
     ("warn-asset-index-missing", lambda data, cd: _asset_reference_findings(data, cd), "a dangling asset reference"),
@@ -3028,6 +3105,11 @@ def _relisted(raw):
     return json.dumps(index).encode("utf-8")
 
 
+def _unknown_block_and_mark(_raw):
+    return json.dumps({"version": "0.1", "blocks": [
+        *_marked({"type": "vendor:m"}), {"type": "vendor:b"}]}).encode("utf-8")
+
+
 # (fixture, part edits, codes the case expects, how many are confirmed, failure fragment or None)
 CASE_PROBES = (
     ("integrity-error-id-collision-distinct-assets", {"assets/images/fig2.svg": _altered},
@@ -3036,6 +3118,12 @@ CASE_PROBES = (
      [], 0, "asset or variant does not match its declared hash"),
     ("ignore-mark-type-unknown-namespaced", {"content/document.json": _altered},
      ["CDX-E-MARK-TYPE-UNKNOWN-NAMESPACED"], 1, "content.hash does not match"),
+    ("ignore-block-type-unknown-namespaced", {"content/document.json": _altered},
+     ["CDX-E-BLOCK-TYPE-UNKNOWN-NAMESPACED"], 1, "content.hash does not match"),
+    ("ignore-references-inside-unrecognized-mark", {"content/document.json": _unknown_block_and_mark},
+     ["CDX-E-BLOCK-TYPE-UNKNOWN-NAMESPACED"], 1, "classifier finding(s): ['mark_ns']"),
+    ("ignore-references-inside-unrecognized-mark", {"content/document.json": _unknown_block_and_mark},
+     ["CDX-E-MARK-TYPE-UNKNOWN-NAMESPACED"], 1, "classifier finding(s): ['block_ns']"),
     ("positive-asset-resolved", {}, ["CDX-E-ASSET-HASH-MISMATCH"], 0, "could not independently confirm"),
     ("positive-asset-resolved", {}, ["CDX-E-DOCUMENT-ID-MISMATCH"], 0, "cannot model this fixture"),
     ("positive-asset-resolved", {}, ["CDX-E-NO-SUCH-CODE"], 0, "no independent confirmer"),
@@ -3136,6 +3224,15 @@ def selftest():
             data = _with_blocks(_term_seeing(see), edits)
             if _semantic_reference_findings(data, parse_cd(data)):
                 failures.append(f"`see` naming {see!r} was reported dangling with {list(edits)} edited")
+        for block, is_block in UNRECOGNIZED_POSITION_PROBES:
+            data = _with_blocks([block])
+            if ("anchor" in _content_reference_findings(data, parse_cd(data))) == is_block:
+                failures.append(f"a dangling link inside {json.dumps(block)} should {'not ' * is_block}be reported")
+        for symbol in (1, True):
+            data = _with_blocks([*_marked({"type": "footnote", "number": 1}),
+                                 {"type": "vendor:x", "children": [{"type": "semantic:footnote", "symbol": symbol}]}])
+            if "dangling" not in _footnote_findings(data, parse_cd(data)):
+                failures.append(f"a footnote whose symbol is {symbol!r} resolved a mark by number")
         for fixture, reports, finding in INDETERMINATE_ASSET_PROBES:
             data = edited(fixture, {})
             if data is None:

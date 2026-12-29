@@ -1,0 +1,42 @@
+{
+  "description": "Links and comments target a character position in a `vendor:widget` block, in a paragraph inside it, at a named anchor inside it, and in an object beneath the `attributes` of a paragraph inside it. Each target exists, and the reader does not report whether the position fits it.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document"
+  ],
+  "clause": "State Machine section 5.4.3; Anchors and References section 7.3",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:987f1bc6eee0e5762acd5064e9c88d510cd05754bafb4c2086101465a75793ef\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"}}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"vendor:widget\",\"id\":\"w\",\"children\":[{\"type\":\"paragraph\",\"id\":\"in\",\"children\":[{\"type\":\"text\",\"value\":\"abc\"}]},{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"anchor\",\"id\":\"spot\"}]}]},{\"type\":\"paragraph\",\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"n\":[{\"type\":\"paragraph\",\"id\":\"note\",\"children\":[{\"type\":\"text\",\"value\":\"abc\"}]}]}},\"children\":[]}]},{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"link\",\"href\":\"#in/90\"}]}]},{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"link\",\"href\":\"#w/1\"}]}]},{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"link\",\"href\":\"#note/90\"}]}]}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Position Into Unrecognized Block\",\"creator\":\"A. Author\"}}"
+      },
+      {
+        "name": "security/annotations.json",
+        "text": "{\"version\":\"0.1\",\"annotations\":[{\"id\":\"a1\",\"type\":\"comment\",\"anchor\":\"#in/90\",\"author\":{\"name\":\"A\"},\"created\":\"2025-01-10T08:00:00Z\",\"content\":\"ok\"},{\"id\":\"a2\",\"type\":\"comment\",\"anchor\":{\"blockId\":\"w\",\"offset\":1},\"author\":{\"name\":\"A\"},\"created\":\"2025-01-10T08:00:00Z\",\"content\":\"ok\"},{\"id\":\"a3\",\"type\":\"comment\",\"anchor\":\"#spot/1\",\"author\":{\"name\":\"A\"},\"created\":\"2025-01-10T08:00:00Z\",\"content\":\"ok\"}]}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "IGNORE",
+      "atMost": "IGNORE"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-BLOCK-TYPE-UNKNOWN-NAMESPACED",
+        "atLeast": "IGNORE",
+        "atMost": "IGNORE"
+      }
+    ]
+  }
+}

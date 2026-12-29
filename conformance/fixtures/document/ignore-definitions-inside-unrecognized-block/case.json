@@ -1,0 +1,38 @@
+{
+  "description": "The only footnotes, glossary term and bibliography entry that five marks name are inside a `vendor:widget` block, two of the markers twice. The reader reports none of the marks as dangling or ambiguous.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document"
+  ],
+  "clause": "State Machine section 5.4.3; Semantic Extension sections 4.4, 4.5.2, 8.3",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:dbd2ee4e5a5baff823b91aff1f1d482bda80786afe6f5ac813aaad92dfbaab74\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"}}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"footnote\",\"number\":1}]}]},{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"footnote\",\"symbol\":\"dagger\"}]}]},{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"footnote\",\"number\":7,\"id\":\"fn\"}]}]},{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"glossary\",\"ref\":\"t\"}]}]},{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"citation\",\"refs\":[\"smith\"]}]}]},{\"type\":\"vendor:widget\",\"children\":[{\"type\":\"semantic:footnote\",\"number\":1,\"content\":\"n\"},{\"type\":\"semantic:footnote\",\"number\":1,\"content\":\"n\"},{\"type\":\"semantic:footnote\",\"symbol\":\"dagger\",\"content\":\"n\"},{\"type\":\"semantic:footnote\",\"symbol\":\"dagger\",\"content\":\"n\"},{\"type\":\"semantic:footnote\",\"id\":\"fn\",\"number\":3,\"content\":\"n\"},{\"type\":\"semantic:term\",\"id\":\"t\",\"term\":\"T\",\"definition\":\"D\"},{\"type\":\"semantic:bibliography\",\"entries\":[{\"id\":\"smith\",\"type\":\"book\",\"title\":\"B\"}]}]}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Definitions In Unrecognized Block\",\"creator\":\"A. Author\"}}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "IGNORE",
+      "atMost": "IGNORE"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-BLOCK-TYPE-UNKNOWN-NAMESPACED",
+        "atLeast": "IGNORE",
+        "atMost": "IGNORE"
+      }
+    ]
+  }
+}

@@ -798,9 +798,8 @@ export interface CollectOptions {
    * the id enters `ids`. Its return value lands in `CollectedIds.classified` under that id.
    *
    * Injected rather than implemented here so this module needs no vocabulary of its own:
-   * the only current classifier answers an Anchors-and-References question (does this id
-   * name a text-bearing block, an `anchor` mark, or neither), which is not a hashing
-   * concern. `alphaRenameIds` passes no options, so it pays nothing for this.
+   * the only current classifier answers an Anchors-and-References question, which is not a
+   * hashing concern. `alphaRenameIds` passes no options, so it pays nothing for this.
    */
   classify?: (node: Record<string, unknown>, ctx: WalkContext) => unknown;
   /**
@@ -847,6 +846,12 @@ export interface CollectOptions {
    * be an INTEGRITY-ERROR on a document `computeDocumentId` accepts.
    */
   assetMap?: ReadonlyMap<string, string>;
+  /**
+   * Whether the `type` of a block, or of a mark when `inMarks`, is a namespaced one the reader
+   * does not recognize. Asked only where a block or mark can sit. Sets
+   * `WalkContext.unrecognized`; it changes neither what is visited nor which ids exist.
+   */
+  isUnrecognized?: (node: Record<string, unknown>, inMarks: boolean) => boolean;
 }
 
 /**
@@ -920,6 +925,12 @@ export interface WalkContext {
    * `rewriteIds`, which maps it onto a generated name. `canon` changes nothing here.
    */
   blocked: boolean;
+  /**
+   * The node is, or sits within, a block or mark of a namespaced type the reader does not
+   * recognize (`CollectOptions.isUnrecognized`). State Machine §5.4.3 says what a reader leaves
+   * unreported there; `canon` treats it like any other content.
+   */
+  unrecognized: boolean;
 }
 
 /**
@@ -940,7 +951,7 @@ export function walkContentNodes(
   const raw = options.rawInput === true;
   const comparison = comparisonPass(options.assetMap);
 
-  const walk = (value: unknown, inMarks: boolean, inArray: boolean, parentKey: string | undefined, at: MarkPosition, blocked: boolean): void => {
+  const walk = (value: unknown, inMarks: boolean, inArray: boolean, parentKey: string | undefined, at: MarkPosition, blocked: boolean, within: boolean): void => {
     if (Array.isArray(value)) {
       // Scoped exactly as `canon`'s merge is: this walk reproduces canon's view of the tree,
       // so a position where canon no longer merges must not drop a node here. Getting it wrong
@@ -948,11 +959,13 @@ export function walkContentNodes(
       // and a document canon rejects for a duplicate id loads clean.
       const mergesHere = isBlockContentPosition(parentKey, at, blocked);
       const items = raw && mergesHere ? dropAbsorbedTextNodes(value, comparison) : value;
-      for (const el of items) walk(el, inMarks, true, parentKey, elementMarkPosition(at), blocked); // items inherit the array's field name
+      for (const el of items) walk(el, inMarks, true, parentKey, elementMarkPosition(at), blocked, within); // items inherit the array's field name
       return;
     }
     if (!isPlainObject(value)) return;
-    visit(value, { inMarks, inArray, parentKey, inTextMarks: at !== null, blocked });
+    const typed = !blocked && (inMarks || isBlockPosition(parentKey, inArray, at));
+    const unrecognized = within || (typed && options.isUnrecognized?.(value, inMarks) === true);
+    visit(value, { inMarks, inArray, parentKey, inTextMarks: at !== null, blocked, unrecognized });
     for (const key of Object.keys(value).sort()) {
       if (raw && isDeletedField(value, key, at, blocked)) continue; // canon deletes it before relabeling
       const childAt = memberMarkPosition(value, key, at);
@@ -963,10 +976,10 @@ export function walkContentNodes(
       const isMarks = key === 'marks' && Array.isArray(value[key]);
       const dedups = raw && isMarks && childAt === 'array' && !blocked;
       const child = dedups ? dedupMarks(value[key] as unknown[], comparison) : value[key];
-      walk(child, isMarks, false, key, childAt, childBlocked);
+      walk(child, isMarks, false, key, childAt, childBlocked, unrecognized);
     }
   };
-  walk(content, false, false, undefined, null, false);
+  walk(content, false, false, undefined, null, false, false);
 }
 
 /** Stands in for a packaged-asset reference no asset map could resolve. */
@@ -1216,6 +1229,18 @@ export const ID_ARRAYS: ReadonlySet<string> = new Set([...BLOCK_CONTENT_KEYS, 'e
  * id is a citation key (§4.3.1 item 5).
  */
 const DATA_PAYLOAD_ID_ARRAYS: ReadonlySet<string> = new Set(['entries']);
+
+/** Fields holding one block rather than an array of them (Forms Extension §7). */
+const SINGLE_BLOCK_KEYS: ReadonlySet<string> = new Set(['fallback']);
+
+/**
+ * True iff an object here is a block, given that it is not beneath `attributes`. Its `type`
+ * cannot say so: the content root, a CSL entry and extension data may each carry one.
+ */
+function isBlockPosition(key: string | undefined, inArray: boolean, at: MarkPosition): boolean {
+  if (key === undefined || at !== null) return false;
+  return inArray ? ID_ARRAYS.has(key) && !SUB_BLOCK_ID_ARRAYS.has(key) : SINGLE_BLOCK_KEYS.has(key);
+}
 
 /**
  * Block types whose `id` is IN the shared identifier namespace but is left as

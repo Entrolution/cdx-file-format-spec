@@ -132,6 +132,15 @@ export interface ContentVocabulary {
   textBearingTypes: ReadonlySet<string>;
 }
 
+/**
+ * Whether a block's `type`, or a mark's when `inMarks`, is a namespaced one outside the
+ * vocabulary. It tests the type alone: the caller establishes that the node is a block or mark.
+ */
+export function isUnrecognizedNamespaced(node: Record<string, unknown>, inMarks: boolean, vocab: ContentVocabulary): boolean {
+  const known = inMarks ? vocab.knownMarks : vocab.blockTypes;
+  return typeof node.type === 'string' && NAMESPACED_TYPE.test(node.type) && !known.has(node.type);
+}
+
 /** One classification finding: the defect code, a JSON-path-ish locator, and detail. */
 export interface ClassifierFinding {
   code: string;
@@ -194,9 +203,8 @@ function itemsRefs(items: unknown): string[] {
  * Structural, like the three sibling derivations, so it tracks the schema instead of restating
  * it — though note the mechanism is a scan of every `$defs` entry carrying an `allOf`, not a walk
  * of the block dispatch. That is wider than it needs to be and happens to be harmless: all five
- * types reach `textNode` through `$defs.block`'s branches. It also means the scan sees only
- * THIS schema's `$defs`, so a block type an EXTENSION schema defines with text-node children is
- * invisible to it (`semantic:ref` is one; see OQ-012).
+ * types reach `textNode` through `$defs.block`'s branches. The scan sees only THIS schema's
+ * `$defs`, which leaves out `semantic:ref` as Anchors and References §3 requires (DD-028).
  *
  * §3's enumeration ("`paragraph`, `heading`, `figcaption`, `definitionTerm`, and
  * `codeBlock`") is prose and reads "such as", so it is not itself the definition — the
@@ -384,7 +392,7 @@ export function classifyContent(value: unknown, vocab: ContentVocabulary): Class
         }
         return;
       }
-      if (NAMESPACED_TYPE.test(type)) {
+      if (isUnrecognizedNamespaced(m, true, vocab)) {
         push(CLASSIFIER_CODE.MARK_TYPE_UNKNOWN_NAMESPACED, where, `unknown namespaced mark '${type}'`);
         return;
       }
@@ -486,7 +494,7 @@ export function classifyContent(value: unknown, vocab: ContentVocabulary): Class
         }
         return;
       }
-      if (typeof type === 'string' && NAMESPACED_TYPE.test(type)) {
+      if (isUnrecognizedNamespaced(el, false, vocab)) {
         // Unknown namespaced block: IGNORE, render a fallback. Opaque — not descended.
         push(CLASSIFIER_CODE.BLOCK_TYPE_UNKNOWN_NAMESPACED, w, `unknown namespaced block type '${type}'`);
         return;

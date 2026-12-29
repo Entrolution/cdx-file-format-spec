@@ -636,6 +636,46 @@ This document records key design decisions made during the CDX format specificat
 
 ---
 
+## DD-027: What an Unrecognized Block Contains Is Not Judged
+
+**Decision**: A reader does not resolve a reference inside a block or mark of a namespaced type it does not recognize, and a definition there resolves a reference from elsewhere without making it ambiguous (State Machine section 5.4.3). An asset reference there is still resolved. This settles the question formerly recorded as OQ-010.
+
+**The problem**: A reader ignores a `vendor:widget` block as unknown, yet reported what it found inside. A footnote-shaped object there made a unique footnote elsewhere look ambiguous, and a dangling `link` there is an integrity error once the document is frozen.
+
+**Alternatives Considered**:
+1. Resolve references there as in any other block
+2. Treat the inside as absent, so nothing there can be the target of a footnote, citation or glossary reference
+3. Keep the definitions there, and judge no internal reference by what is inside (chosen)
+
+**Rationale**:
+- **The reader cannot tell what the material is.** An object there may have the shape of a footnote and be something else.
+- **Alternative 2 reports a missing target that a reader which recognizes the block would find.**
+- **An asset reference is different because the document ID depends on it.** Canonicalization fails when the asset is missing.
+
+**Consequences**:
+- **An internal reference that is broken inside an unrecognized block is not reported.**
+- **Which ids exist is unchanged.** An id inside one can be the target of an anchor, and a repeated id is still a collision.
+
+---
+
+## DD-028: `semantic:ref` Is Not a Character-Offset Target
+
+**Decision**: A `semantic:ref` block is not text-bearing (Anchors and References section 3), so an anchor can target the block but not a position within its text. This settles the question formerly recorded as OQ-012.
+
+**The problem**: Section 3 defines a text-bearing block as one whose `children` are text nodes, which describes `semantic:ref`. Its displayed text can come from `format` and the resolved target instead, with `children` as a fallback (Semantic Extension section 7.1).
+
+**Alternatives Considered**:
+1. Count offsets in the authored `children`
+2. Exclude the block (chosen)
+
+**Rationale**:
+- **An offset into the fallback text need not match what is displayed.**
+
+**Consequences**:
+- **A comment or link that points into the text of a cross-reference has to target the whole block.**
+
+---
+
 ## Open Questions
 
 ### OQ-001: Binary Variant
@@ -708,14 +748,6 @@ Semantic Extension §4.5.2 says a `footnote` mark "resolves to its `semantic:foo
 
 **Considerations**: The strict reading is at least as well supported and arguably better: "by a single key" selects one key, so a mark carrying an `id` is resolved by `id` and a miss is dangling. It is also the only reading under which §4.5.2's MUST can be violated at all — the charitable reading effectively re-reads the antecedent "when both … carry an `id`" as "when both carry an `id` *and they match*", which makes the MUST unfalsifiable. Two things nevertheless argue for recording rather than settling: the repo's standing rule is to prefer the non-reporting arm under an unsettled reading rather than invent a defect; and no published fixture or vector carries the disputed shape, so a third-party reader implementing the strict reading still passes the corpus, the comparator being a subset check. Note the divergence is warn-versus-silent, not one WARNING against another. Settling it needs an erratum to §4.5.2, not an implementation change. Same shape as OQ-008: a reading the implementation resolves one way, pinned by a unit test rather than a published vector.
 
-### OQ-010: Whether Reference Resolution Descends into Opaque Extension Interiors
-
-The content classifier treats an unknown `namespace:type` block's interior as opaque — "the reader does NOT interpret its interior as CDX content" — while canonicalization hashes those bytes and `collectDefinedIds` admits ids found there. Which model should the reference resolvers follow?
-
-**Status**: Open, deferred to conformance phase B1b-3c, whose scope is extension-block interiors. Today all three semantic arms (citation, glossary, footnote) descend, following the hashing model.
-
-**Considerations**: The descent is pre-existing and harmless for the citation and glossary arms, because those resolve against a flat id set where over-collection can only SUPPRESS a dangling report — the conservative direction. The footnote arm counts blocks per marker, and a count can MANUFACTURE a finding: a `semantic:footnote`-shaped object inside a `vendor:widget` payload makes a legitimately unique marker look ambiguous, and the mirror case resolves a mark whose only candidate lives in an ignored subtree. That inverts the direction stated throughout the codebase, e.g. `CollectOptions.assetMap`'s "rather than manufacturing a false one". Against fixing it here: §4.5.2 says nothing about opaque interiors, so this is a judgement call rather than a settled reading; pruning needs the derived vocabulary threaded into the walk shared with the canon-mirroring consumers; and fixing one arm would leave it inconsistent with the two beside it. The clean resolution is one pruning rule applied to all three arms at once, in the phase that owns interiors.
-
 ### OQ-011: Whether an Out-of-Range Anchor Position Escalates on an Extension Cross-Reference
 
 Anchors and References §7.2 tabulates "Offset/range exceeds target block text length" at Warning in draft/review and **Error** in frozen/published, keyed on the *condition* and not on the field carrying it; §7.3 repeats the rule unqualified, and §7.2 closes by mapping its own table onto the disposition vocabulary with no field qualifier at all — "These severities are the WARNING and INTEGRITY-ERROR dispositions of State Machine section 5.4." State Machine §5.4.2 gives the `academic:*-ref` marks a row that is WARNING in **every** state, and its integrity-binding preamble keys that on the *kind* of reference: such a mark is resolved at render time, so a defect in it degrades rendering only while the signed bytes remain intact and hash-verified. Which governs a stale offset in an `academic:theorem-ref`?
@@ -729,14 +761,6 @@ Anchors and References §7.2 tabulates "Offset/range exceeds target block text l
 **Where §9 does and does not reach, since an earlier draft of this entry got it backwards.** Both of §9's dispositions are scoped to "a **dangling** target"; neither mentions an offset or a range. So §9 settles the frozen column for a *dangling* `academic:proof.of` or `academic:theorem.uses[]` — which is `CDX-E-BLOCK-REFERENCE-DANGLING`'s case, not a position case — and reaches no position code at all. The sibling `CDX-E-BLOCK-REFERENCE-POSITION-OUT-OF-RANGE` therefore carries a *wider* contest than its dangling counterpart, not a narrower one: all four of its fields remain contested. And what §9 *does* settle cuts the other way for it, because classifying `of` and `uses` as render-time cross-references moves those two fields **into** the conflict recorded here rather than out of it.
 
 That inversion has a consequence worth stating plainly, because it is cheap to record now and expensive to discover in B3. `CDX-E-BLOCK-REFERENCE-DANGLING` covers four fields under one scalar disposition, and §9 settles the frozen column for two of them while leaving the other two contested. If B3 takes the core-anchor reading for `semantic:ref.target` and `presentation:reference.target`, those escalate while §9 holds `of`/`uses` at WARNING — one code, two frozen columns. Separating them is exactly the remedy the position arm used, but that code was **published at v0.13**, so the split is no longer free: it now costs a successor code and a deprecation rather than a separation. The window that made the position split cheap is the same window that has already closed on its dangling sibling.
-
-### OQ-012: Whether an Extension Block With Text-Node Children Is a Text-Bearing Anchor Target
-
-Anchors and References §3 defines a text-bearing block as "a block whose `children` are text nodes", illustrating it with five core types. `semantic.schema.json`'s `refBlock` (`semantic:ref`) declares `children.items.$ref` pointing at `content.schema.json`'s `textNode` — so by §3's definition it is text-bearing, and a character offset into it should address its concatenated text. Is it a legitimate anchor target?
-
-**Status**: Open, and the reference implementation currently says NO — by omission rather than by decision. `deriveContentVocabulary` reads only `content.schema.json`'s `$defs`, so no extension-defined block can enter the text-bearing set. The observable effect is the same class of defect the `codeBlock` fix closed: an in-bounds anchor into a `semantic:ref` reports `CDX-E-ANCHOR-POSITION-INVALID` ("target is not a text-bearing block") on conformant content, and an out-of-bounds one is downgraded from the WARNING §7.2 tabulates to that null disposition. Measured, not inferred. The blast radius is exactly one type: `semantic:ref` is the only block outside `content.schema.json` whose children reach `textNode`.
-
-**Considerations**: This is a specification question before it is an implementation one, which is why it is recorded rather than fixed. `refBlock`'s `children` are described as "Display content (text nodes)" and it separately carries `format`, a "Display format template" such as `'Section {number}'` — so if a reader generates the rendered text from `format` and the resolved target rather than taking it from `children`, what a character offset into such a block addresses is genuinely ambiguous: the authored fallback text, or the generated text, which differ. §3 does not contemplate a block whose text is generated. Two coherent answers exist — extend the derived set to extension schemas and treat authored `children` as the addressable text, or state that extension blocks are not character-offset anchor targets at all — and the second is arguably better aligned with §3's requirement that a character-offset anchor target a block whose text content is well defined. Note also that the Python oracle hand-transcribes the same five names, so it **shares** the blind spot: unlike `codeBlock`, where the two implementations were corrected together, no cross-implementation disagreement can surface this one. That makes it a case the corpus cannot catch, and the reason it is written down here instead. Settling it belongs with B1b-3c-1b, whose scope is extension-block interiors, and whichever way it goes the fix must land on both implementations at once.
 
 ## Strategic Insights
 
