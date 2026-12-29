@@ -1367,6 +1367,17 @@
       },
       "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"data\":{\"m\":{\"attributes\":{\"semantic\":{\"crdt\":{\"seq\":1},\"type\":\"vendor:note\"}}}},\"type\":\"x:widget\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
       "expectedId": "sha256:a8c4544a90a17c15c8b6f3229dafcbba55cdbc744fc09c0f11a9559b4ced3369"
+    },
+    {
+      "name": "unsafe-integer-in-stripped-crdt-accepted",
+      "description": "An integer above 2^53 - 1 inside a `crdt` on a paragraph. The field is stripped, so the number is not hashed content and the document has an ID (§4.3.1 item 1; §4.3.2 item 1).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"id\":\"p\",\"crdt\":{\"clock\":9007199254740993},\"children\":[]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"children\":[],\"id\":\"b0\",\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:c40860f910360c43c038b8d017178a4d4a16f70cf888c6fb66e48d5bc5598e71"
     }
   ]
 }

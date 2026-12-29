@@ -261,7 +261,9 @@ def any_part_has_duplicate_key(data, cd):
     return False
 
 
-def walk_non_representable(v):
+def walk_non_representable(v, at=None, blocked=False):
+    """True when a HASHED number in the content part breaks section 4.3.2 item 1's rule. A
+    field canonicalization deletes is not hashed."""
     if isinstance(v, bool):
         return False  # bool is an int subclass; not a number here
     if isinstance(v, int):
@@ -271,9 +273,10 @@ def walk_non_representable(v):
         # (e.g. 9007199254740993.0) — which the TS reader also rejects.
         return not math.isfinite(v) or (v.is_integer() and abs(v) > (2 ** 53 - 1))
     if isinstance(v, list):
-        return any(walk_non_representable(x) for x in v)
+        return any(walk_non_representable(x, _element_at(at), blocked) for x in v)
     if isinstance(v, dict):
-        return any(walk_non_representable(x) for x in v.values())
+        return any(walk_non_representable(x, _member_at(v, k, at), blocked or k == CONTENT_BARRIER_KEY)
+                   for k, x in v.items() if not _is_deleted(v, k, at, blocked))
     return False
 
 
@@ -2479,6 +2482,8 @@ def confirm_clean(name, data, tolerated=frozenset()):
     text_violations = stored_text_violations(data, cd)
     if text_violations:
         return f"clean case hashed basis violates the stored-byte text invariants: {sorted(text_violations)}"
+    if content_has_non_representable_number(data, cd):
+        return "clean case content carries a non-representable hashed number"
     # B1b-3c-1a: a clean fixture's anchor positions must be valid and in bounds. Without
     # this arm the two positive controls (an in-bounds range, and one ending exactly at
     # the text length) would have NO independent confirmation — both exist to prove a
@@ -2686,6 +2691,8 @@ CLEAN_GUARD_CASES = (
      "an ill-formed UTF-16 sequence in the hashed basis"),
     ("reject-metadata-term-non-nfc-array-element", "stored-byte text invariants: ['non-nfc']",
      "a non-NFC Dublin Core term in the METADATA half of the hashed basis"),
+    ("reject-non-representable-number", "non-representable hashed number",
+     "an integer above 2^53 - 1 at the content root"),
     # The three position rows assert the KIND as well as the arm. All three take the SAME
     # arm, so without the kind any one of them would be satisfied by any position defect at
     # all and would pin nothing about the field it names. That keeps these rows honest; it
@@ -2889,6 +2896,16 @@ def _confirm_clean_arms():
     return arms
 
 
+# Driven directly: `display` and `tokens` hold no number in a schema-valid document.
+NUMBER_SCOPE_PROBES = (
+    ({"type": "measurement", "display": [2 ** 53]}, False),
+    ({"type": "codeBlock", "tokens": [2 ** 53]}, False),
+    ({"type": "paragraph", "display": [2 ** 53]}, True),
+    ({"type": "paragraph", "tokens": [2 ** 53]}, True),
+    ({"type": "x:w", "data": {"crdt": [2 ** 53]}}, True),
+)
+
+
 def selftest():
     """Assert the clean-case guards REFUSE every document carrying what they look for.
 
@@ -2966,6 +2983,9 @@ def selftest():
             data = _with_config_probe("legal", [{"path": target, "hash": h} for h in hashes])
             if config_file_hash_mismatch(data, parse_cd(data)) != expected:
                 failures.append(f"config file declared under {hashes}: hash mismatch should be {expected}")
+        for block, expected in NUMBER_SCOPE_PROBES:
+            if walk_non_representable({"blocks": [block]}) != expected:
+                failures.append(f"number scan of {json.dumps(block)} should be {expected}")
     finally:
         sys.settrace(previous)
 
