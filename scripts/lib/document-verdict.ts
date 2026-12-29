@@ -94,7 +94,7 @@
  */
 
 import { loadPart, hasEntry, type PartLoad } from './part-loader.js';
-import { validateManifestCore, scanConfigFileReferences } from './manifest-projection.js';
+import { isArchiveRelativePath, manifestPaths, validateManifestCore, scanConfigFileReferences } from './manifest-projection.js';
 import {
   isPlainObject,
   CanonicalizationError,
@@ -329,6 +329,12 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
     add(CODE.VERSION_MINOR_UNSUPPORTED);
   }
 
+  // --- Unsafe manifest paths (§5.4.2) ----------------------------------------
+  // The arms below skip an unsafe path, so that its target is not also called missing.
+  const declaredPaths = manifestPaths(manifest);
+  const unsafePaths = new Set(declaredPaths.filter((ref) => !isArchiveRelativePath(ref)));
+  if (unsafePaths.size > 0) add(CODE.MANIFEST_PATH_TRAVERSAL);
+
   // --- Extension support (§5.4.2) --------------------------------------------
   // An unsupported REQUIRED extension REJECTs; an unsupported OPTIONAL one is
   // IGNOREd. Classified FAIL-CLOSED: an entry counts as optional only when
@@ -390,6 +396,8 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
     // being reported. `{}` remains the correct id basis (§4.3.1 projects absent metadata
     // as empty), so `dcResolvable` stays true and the recompute below still runs.
     add(CODE.MANIFEST_FIELD_MISSING);
+  } else if (unsafePaths.has(dcRef)) {
+    dcResolvable = false;
   } else {
     const dc = load(dcRef);
     // Before the shape checks: a projected term holding a deep value is also malformed.
@@ -459,7 +467,7 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
     collaboration?.comments,
     collaboration?.changes,
     phantoms?.clusters,
-  ].filter((ref): ref is string => typeof ref === 'string');
+  ].filter((ref): ref is string => typeof ref === 'string' && !unsafePaths.has(ref));
   for (const ref of unboundRefs) {
     if (!hasEntry(archive.entries, ref)) add(CODE.PART_MISSING_UNBOUND);
   }
@@ -732,6 +740,7 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
     for (const entry of presentation) {
       if (!isPlainObject(entry) || typeof entry.path !== 'string') continue;
       declaredPresentation.add(entry.path);
+      if (unsafePaths.has(entry.path)) continue;
       const part = load(entry.path);
       if (part.status === 'absent') {
         add(CODE.PART_MISSING_BOUND);
@@ -853,11 +862,13 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
   // hashed content — Dublin Core projects string terms only, §4.6 — so a number
   // outside the content part is not a hashed number.)
   // Swept by extension OR by manifest declaration: a JSON part is not obliged to be
-  // named `.json` (relativePath permits any name), and the metadata / provenance /
-  // collaboration / phantom references are declared paths whose duplicate keys must
-  // reject just the same. The arms above delegate their CODED defects to this sweep, so
-  // a part it skipped would lose a state-invariant REJECT entirely.
-  const declaredParts = new Set<string>([...unboundRefs, ...(typeof dcRef === 'string' ? [dcRef] : [])]);
+  // named `.json` (relativePath permits any name). The arms above delegate their CODED
+  // defects to this sweep, so a part it skipped would lose a state-invariant REJECT entirely.
+  const declaredParts = new Set<string>([
+    ...declaredPaths,
+    ...unboundRefs,
+    ...configScan.byPath.keys(),
+  ]);
   for (const entry of archive.entries) {
     if (!entry.name.endsWith('.json') && !declaredParts.has(entry.name)) continue;
     if (entry.name === 'manifest.json' || entry.name === core.content.path) continue;

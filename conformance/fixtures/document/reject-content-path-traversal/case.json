@@ -5,7 +5,7 @@
     "container",
     "document"
   ],
-  "clause": "Container Format section 9.1; State Machine section 5.4.3",
+  "clause": "State Machine sections 5.4.2, 5.4.3",
   "recipe": {
     "entries": [
       {
