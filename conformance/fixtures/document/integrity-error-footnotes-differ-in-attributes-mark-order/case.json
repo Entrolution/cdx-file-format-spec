@@ -1,0 +1,38 @@
+{
+  "description": "Two footnote marks on one text node carry the same `anchor` id. Their bodies differ only beneath `attributes`, in the order of a text-shaped object's `marks`. That is a difference in content, so the marks are not duplicates and the id is defined twice. INTEGRITY-ERROR.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document"
+  ],
+  "clause": "Document Hashing section 4.3.1 items 2, 3 and 5; Anchors and References section 7.2",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:74a535acfa9f73073e64eb4221f574fd094f810e1cbcc38a4e24a872c69cf824\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"}}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"presentation:footnote\",\"content\":[{\"type\":\"text\",\"value\":\"f\",\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"note\":{\"type\":\"text\",\"value\":\"d\",\"marks\":[\"bold\",\"italic\"]}}},\"marks\":[{\"type\":\"anchor\",\"id\":\"a\"}]}]},{\"type\":\"presentation:footnote\",\"content\":[{\"type\":\"text\",\"value\":\"f\",\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"note\":{\"type\":\"text\",\"value\":\"d\",\"marks\":[\"italic\",\"bold\"]}}},\"marks\":[{\"type\":\"anchor\",\"id\":\"a\"}]}]}]}]}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Attributes Mark Order\",\"creator\":\"A. Author\"}}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "INTEGRITY-ERROR",
+      "atMost": "REJECT"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-ID-COLLISION",
+        "atLeast": "INTEGRITY-ERROR",
+        "atMost": "REJECT"
+      }
+    ]
+  }
+}

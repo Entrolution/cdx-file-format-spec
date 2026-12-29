@@ -633,6 +633,7 @@ export function resolveAnnotationAnchors(
  * A mark itself, and anything beneath it outside its block-content arrays, is skipped
  * (`ctx.inTextMarks`): `canon` carries that material as authored, so an `image` node parked
  * inside a marks array has its `src` left verbatim. One inside such an array is resolved.
+ * Anything beneath `attributes` is skipped too (`ctx.blocked`; Document Hashing §4.3.1 item 2).
  *
  * `unresolvableCategories` are the categories whose index could not be loaded. A reference
  * into one of those is INDETERMINATE, not dangling — reporting it would turn one missing
@@ -662,7 +663,7 @@ export function resolveAssetReferences(
   walkContentNodes(
     content,
     (node, ctx) => {
-      if (ctx.inTextMarks) return; // canon carries this as authored
+      if (ctx.inTextMarks || ctx.blocked) return; // canon carries this as authored
       switch (node.type) {
         case 'image':
         case 'svg':

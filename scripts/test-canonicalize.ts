@@ -1175,17 +1175,17 @@ test('relabel: an unresolved #b<digits> is rejected when EVERY defined id is pre
   );
 });
 
+test('strip: item 1 reaches a mark\'s content beneath `attributes`', () => {
+  const body = (extra: object) => ({ content: { version: '0.1', blocks: [{ type: 'paragraph', attributes: { semantic: { '@type': 'Q', note: {
+    type: 'text', value: 'x', marks: [{ type: 'presentation:footnote', content: [{ type: 'text', value: 'f', ...extra }] }] } } }, children: [] }] } });
+  assert.deepEqual(canonContent(body({ crdt: { clock: 1 } })), canonContent(body({})));
+});
+
 test('relabel: a `marks` array that is NOT a text node\'s is left unsorted, so it stays content-significant', () => {
-  // `canon` normalizes marks under `case 'text'` alone and `rewriteIds` re-sorts only a
-  // text node's, so a `marks` array on a NON-text object keeps its authored order. The
-  // annotation here is `{'@type':'X', marks}` — deliberately not text-shaped, because a
-  // text-SHAPED member under `attributes` IS normalized by canon (issue #136); this test
-  // pins the non-text case only.
+  // On an extension block, not beneath `attributes`: there a text-shaped object's marks keep
+  // their order too, so the assertion would not depend on the object's type.
   const mk = (marks: string[]) => ({
-    content: {
-      version: '0.1',
-      blocks: [{ type: 'paragraph', attributes: { semantic: { '@type': 'X', marks } }, children: [{ type: 'text', value: 'x' }] }],
-    },
+    content: { version: '0.1', blocks: [{ type: 'vendor:x', data: { '@type': 'X', marks } }] },
   });
   const a = JSON.stringify(canonContent(mk(['italic', 'bold'])));
   const b = JSON.stringify(canonContent(mk(['bold', 'italic'])));
@@ -1453,9 +1453,11 @@ test('collectDefinedIds: rawInput reproduces canon, checked AGAINST canon', () =
       { type: 'text', value: 'a', marks: [anchor('x'), anchor('x')] }] }] }],
     // ... but canon dedups marks ONLY for a text node
     ['duplicate marks on a non-text node', { blocks: [{ type: 'paragraph', marks: [anchor('x'), anchor('x')], children: [] }] }],
-    // Beneath `attributes` nothing is content: the merge does not run and no id is defined,
-    // so BOTH sides must be silent. These rows do not pin the barrier on their own — the raw
-    // walk and canon share `definedId`, so removing it moves them together — they pin that
+    // ... and not beneath `attributes`
+    ['duplicate marks in one text-shaped object under attributes', { blocks: [{ type: 'paragraph', attributes: { semantic: {
+      '@type': 'Q', note: { type: 'text', value: 'a', marks: [anchor('x'), anchor('x')] } } }, children: [] }] }],
+    // Beneath `attributes` the merge does not run, and ids are members. These rows do not pin
+    // the barrier on their own — the raw walk and canon share `definedId`, so removing it moves them together — they pin that
     // the two sides never move APART, which is the property this differential exists for.
     ['duplicate anchor id under attributes.semantic', { blocks: [{ type: 'paragraph', attributes: { semantic: {
       '@type': 'Q', children: [{ type: 'text', value: 'a', marks: [anchor('dup')] }, { type: 'text', value: 'b', marks: [anchor('dup')] }] } },

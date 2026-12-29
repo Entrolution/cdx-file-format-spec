@@ -567,6 +567,30 @@ This document records key design decisions made during the CDX format specificat
 
 ---
 
+## DD-024: Asset and Mark Rules Stop at `attributes`
+
+**Decision**: Asset-reference resolution and mark normalization (Document Hashing section 4.3.1 items 2 and 3) do not apply beneath `attributes`.
+
+**The problem**: Both items were keyed on the shape of an object. A JSON-LD annotation holding an object shaped like a text node or an image had its asset paths resolved, so a conformant document naming an unregistered path in one had no document ID. Two annotations differing in the order of such an object's `marks` shared one.
+
+**Alternatives Considered**:
+1. Leave both items keyed on shape
+2. Stop item 2 only
+3. Apply both items only in a block-content array
+4. Stop both items at `attributes` (chosen)
+
+**Rationale**:
+- **`attributes` is closed to authored values** (Content Blocks section 3.1). Item 4 already stops there, and item 5 leaves ids there as authored.
+- **Alternative 2 keeps the collision** in mark order.
+- **Alternative 3 unbinds assets.** An image an extension block carries in its own field would no longer bind the asset's bytes to the document ID.
+
+**Consequences**:
+- **An asset named only beneath `attributes` is not bound to the document ID.** Its bytes can change and the ID does not.
+- **Two identical `anchor` marks there are a duplicate id.** Item 3 no longer removes the second.
+- **Data in an extension block's own fields is still reached by shape**, with the results described above.
+
+---
+
 ## Open Questions
 
 ### OQ-001: Binary Variant

@@ -1234,6 +1234,74 @@
       },
       "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"panels\":[{\"children\":[{\"children\":[],\"id\":\"b0\",\"type\":\"paragraph\"}],\"id\":\"x\",\"type\":\"vendor:panel\"}],\"type\":\"vendor:gallery\"},{\"children\":[{\"marks\":[{\"href\":\"#b0\",\"type\":\"link\"}],\"type\":\"text\",\"value\":\"t\"}],\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
       "expectedId": "sha256:1b8efa2f66816ef4b040755e508b93fa4716e607bc67e01bc99438c8c679dec7"
+    },
+    {
+      "name": "attributes-asset-paths-left-verbatim",
+      "description": "Objects beneath `attributes` shaped like an `image`, an `svg`, a `signature` and a text node with a `link` mark each name a registered asset. None is an asset reference, so each path is left verbatim (§4.3.1 item 2).",
+      "parts": {
+        "manifest": "{\"assets\":{\"images\":{\"count\":1,\"totalSize\":1,\"index\":\"assets/images/index.json\"}}}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"id\":\"p\",\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"a\":{\"type\":\"image\",\"src\":\"assets/images/figure1.avif\"},\"b\":{\"type\":\"svg\",\"src\":\"assets/images/figure1.avif\"},\"c\":{\"type\":\"signature\",\"image\":\"assets/images/figure1.avif\"},\"d\":{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"link\",\"href\":\"assets/images/figure1.avif\"}]}}},\"children\":[]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}",
+        "assetIndexes": {
+          "images": "{\"version\":\"0.1\",\"assets\":[{\"id\":\"fig\",\"path\":\"figure1.avif\",\"type\":\"image/avif\",\"size\":1,\"hash\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]}"
+        }
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"a\":{\"src\":\"assets/images/figure1.avif\",\"type\":\"image\"},\"b\":{\"src\":\"assets/images/figure1.avif\",\"type\":\"svg\"},\"c\":{\"image\":\"assets/images/figure1.avif\",\"type\":\"signature\"},\"d\":{\"marks\":[{\"href\":\"assets/images/figure1.avif\",\"type\":\"link\"}],\"type\":\"text\",\"value\":\"x\"}}},\"children\":[],\"id\":\"b0\",\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:d51a9370965e0d268bd52ef486cff1aac99c400ff29f600c380abbc5f679b283"
+    },
+    {
+      "name": "attributes-unregistered-asset-path-accepted",
+      "description": "A `link` mark beneath `attributes` names an `assets/` path no asset is registered at. It is not an asset reference, so the document has an ID (§4.3.1 item 2).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"id\":\"p\",\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"note\":{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"link\",\"href\":\"assets/images/gone.png\"}]}}},\"children\":[]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"note\":{\"marks\":[{\"href\":\"assets/images/gone.png\",\"type\":\"link\"}],\"type\":\"text\",\"value\":\"x\"}}},\"children\":[],\"id\":\"b0\",\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:ae55c3082e25e213ef087e8a90a51d5b6e62210c98df05bfe22535b0ec612659"
+    },
+    {
+      "name": "attributes-marks-left-as-authored",
+      "description": "Beneath `attributes`, a text-shaped object's `marks` keep their order and their repeated member (§4.3.1 items 3 and 5).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"id\":\"p\",\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"note\":{\"type\":\"text\",\"value\":\"x\",\"marks\":[\"italic\",\"bold\",\"bold\"]}}},\"children\":[]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"note\":{\"marks\":[\"italic\",\"bold\",\"bold\"],\"type\":\"text\",\"value\":\"x\"}}},\"children\":[],\"id\":\"b0\",\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:0d91f03ebf61f28480a269abfb4f356ebb8e57379ad7d43b51d148aea0a842a5"
+    },
+    {
+      "name": "attributes-empty-marks-kept",
+      "description": "Beneath `attributes`, a text-shaped object's empty `marks` array keeps its key (§4.3.1 item 3).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"id\":\"p\",\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"note\":{\"type\":\"text\",\"value\":\"x\",\"marks\":[]}}},\"children\":[]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"note\":{\"marks\":[],\"type\":\"text\",\"value\":\"x\"}}},\"children\":[],\"id\":\"b0\",\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:e9f979a23f70b19cad1d000341a880fa53d88d8136affb616bcc8a1e54c4f5b7"
+    },
+    {
+      "name": "mark-data-marks-left-as-authored",
+      "description": "A text-shaped object in an extension mark's `data` array keeps the order of its `marks`. A mark's fields other than its block-content arrays are left as authored, and item 5 sorts only what item 3 applies to (§4.3.1 items 3 through 5).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"id\":\"p\",\"children\":[{\"type\":\"text\",\"value\":\"t\",\"marks\":[{\"type\":\"vendor:aside\",\"data\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[\"italic\",\"bold\"]}]}]}]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"children\":[{\"marks\":[{\"data\":[{\"marks\":[\"italic\",\"bold\"],\"type\":\"text\",\"value\":\"x\"}],\"type\":\"vendor:aside\"}],\"type\":\"text\",\"value\":\"t\"}],\"id\":\"b0\",\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:8414220bb04c67d023bb1dbad51987320468eb90fc93e5c69d28117c77bf41e6"
+    },
+    {
+      "name": "reject-attributes-identical-anchor-marks",
+      "description": "Two identical `anchor` marks on a text-shaped object beneath `attributes`. They are not de-duplicated there, and the id is a member of the shared namespace, so it is a duplicate (§4.3.1 items 3 and 5).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"id\":\"p\",\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"note\":{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"anchor\",\"id\":\"a\"},{\"type\":\"anchor\",\"id\":\"a\"}]}}},\"children\":[]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectReject": true
     }
   ]
 }
