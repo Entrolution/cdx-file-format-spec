@@ -129,8 +129,8 @@ if (intervalOk) ok(`all ${FIXTURE_CORPUS.length} fixtures have well-formed dispo
 // tolerated outright; and on a case whose expected disposition is already WARNING or REJECT it
 // cannot move the document disposition either, since a hash mismatch is a WARNING in draft and
 // review (every fixture is one or the other). Measured on `reject-content-key-non-nfc`: flipping
-// one hex digit of its content hash leaves all 366 conformance checks green while this gate
-// names it. The exception is the five cases expecting exactly [IGNORE, IGNORE], where the extra
+// one hex digit of its content hash leaves every conformance check green while this gate
+// names it. The exception is a case expecting exactly [IGNORE, IGNORE], where the extra
 // WARNING does move the disposition and check:conformance catches it — so the hole this closes
 // is the WARNING and REJECT population, not literally every non-clean fixture.
 //
@@ -138,13 +138,7 @@ if (intervalOk) ok(`all ${FIXTURE_CORPUS.length} fixtures have well-formed dispo
 // the manifest: the asset entries listed INSIDE an index file are a second level whose paths are
 // resolved relative to the index's own location, and re-deriving that here would duplicate
 // asset-index.ts's resolution — the kind of second implementation that drifts and then hides the
-// defect it was added to catch. Those hashes are pinned instead by the oracle's asset arms, but
-// SAY WHAT THAT LEAVES: those arms run only on CLEAN fixtures, so an asset whose bytes diverge
-// from the hash listed inside an index is unpinned on a non-clean one. Measured on
-// `integrity-error-id-collision-distinct-assets`: corrupting its asset bytes leaves
-// check:fixtures, check:conformance, check:document-oracle, check:document-id and
-// check:structural all green. That is this same hole one level down, and the boundary is drawn
-// here deliberately rather than because the residue is empty.
+// defect it was added to catch. document_oracle.py's `check_case` covers those hashes.
 // 4. Hash coherence.
 console.log('\nFixture hash coherence:');
 {

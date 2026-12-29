@@ -326,6 +326,23 @@ test('an index path declared twice with conflicting hashes reports the ambiguity
   assert.ok(!codes.has('CDX-E-ASSET-HASH-MISMATCH'), 'the guaranteed byte mismatch adds nothing and is suppressed');
 });
 
+test("a stored variant is checked against its own hash, not only the full-size image's", () => {
+  const codesWithVariantHash = (hash: string): Set<string> => codesFor([
+    { name: 'manifest.json', text: manifest({ content: { path: 'content/document.json', hash: CONTENT_IMAGE_HASH }, assets: imagesCategory }) },
+    ...body(),
+    {
+      name: 'assets/images/index.json',
+      text:
+        `{"version":"0.1","assets":[{"id":"a","path":"fig1.svg","type":"image/svg+xml","size":62,"hash":"${FIG1_HASH}",` +
+        `"variants":[{"path":"fig1-4.svg","width":4,"size":62,"hash":"${hash}"}]}]}`,
+    },
+    { name: 'assets/images/fig1.svg', text: FIG1 },
+    { name: 'assets/images/fig1-4.svg', text: FIG1 },
+  ]);
+  assert.ok(codesWithVariantHash(`sha256:${'0'.repeat(64)}`).has('CDX-E-ASSET-HASH-MISMATCH'));
+  assert.ok(!codesWithVariantHash(FIG1_HASH).has('CDX-E-ASSET-HASH-MISMATCH'));
+});
+
 test('a PATH-ONLY side file still establishes its namespace', () => {
   // `configValues` holds only the refs the projection binds — exactly `{path, hash}`. A
   // declaration written path-only names a file that is present and perfectly loadable, so

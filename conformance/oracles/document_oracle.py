@@ -40,6 +40,7 @@ import struct
 import sys
 import unicodedata
 import zipfile
+from unittest import mock
 
 FIXTURES = os.path.join(os.path.dirname(__file__), "..", "fixtures", "document")
 
@@ -1859,8 +1860,21 @@ def asset_index_path_divergent(data, cd):
     return False
 
 
+def _conflicting_asset_paths(category, index):
+    """Archive paths an index lists more than once under different hashes."""
+    seen = {}
+    conflicting = set()
+    for a in _asset_entries(index):
+        if isinstance(a.get("path"), str) and isinstance(a.get("hash"), str):
+            path = _normalize_path(f"assets/{category}/{a['path']}")
+            if seen.setdefault(path, a["hash"]) != a["hash"]:
+                conflicting.add(path)
+    return conflicting
+
+
 def asset_index_unusable(data, cd):
-    """An index PRESENT but unusable: not JSON, not an object, or no `assets` array."""
+    """An index PRESENT but unusable: not JSON, not an object, no `assets` array, or one
+    path under different hashes."""
     cdm = cd_map(cd)
     for category in _asset_categories(data, cd):
         text = cdm.get(f"assets/{category}/index.json")
@@ -1868,6 +1882,8 @@ def asset_index_unusable(data, cd):
             continue  # absent is CDX-E-PART-MISSING-BOUND
         index = _asset_index(data, cd, category)
         if index is None or not isinstance(index.get("assets"), list):
+            return True
+        if _conflicting_asset_paths(category, index):
             return True
     return False
 
@@ -1890,12 +1906,14 @@ def asset_index_hash_mismatch(data, cd):
 
 
 def asset_hash_mismatch(data, cd):
-    """An asset's — or a present variant's — bytes differ from the index's declared hash."""
+    """An asset's — or a present variant's — bytes differ from the index's declared hash.
+    A path listed under different hashes is `asset_index_unusable` instead."""
     cdm = cd_map(cd)
     for category in _asset_categories(data, cd):
         index = _asset_index(data, cd, category)
         if index is None:
             continue
+        conflicting = _conflicting_asset_paths(category, index)
         for a in _asset_entries(index):
             targets = [(a.get("path"), a.get("hash"))]
             if isinstance(a.get("variants"), list):
@@ -1903,9 +1921,10 @@ def asset_hash_mismatch(data, cd):
             for path, declared in targets:
                 if not isinstance(path, str) or not is_valid_content_hash(declared):
                     continue
-                e = cdm.get(_normalize_path(f"assets/{category}/{path}"))
-                if e is None:
-                    continue  # absence is a different row
+                archive_path = _normalize_path(f"assets/{category}/{path}")
+                e = cdm.get(archive_path)
+                if e is None or archive_path in conflicting:
+                    continue  # each is a different row
                 raw = store_bytes(data, e)
                 if raw is None:
                     continue
@@ -2601,6 +2620,50 @@ def confirm_clean(name, data, tolerated=frozenset()):
     return None
 
 
+def check_case(name, codes, data):
+    """(number of expected defects confirmed, failure messages) for one fixture."""
+    if not codes:
+        err = confirm_clean(name, data)
+        return 0, [] if err is None else [err]
+    confirmed = 0
+    failures = []
+    cd = parse_cd(data)
+    for code in codes:
+        confirm = CONFIRMERS.get(code)
+        if confirm is None:
+            failures.append(f"no independent confirmer for {code} (add one to CONFIRMERS)")
+            continue
+        try:
+            present = confirm(data, cd)
+        except OracleUnsupported as exc:
+            # A negative fixture whose content the id recompute does not model —
+            # a loud signal to extend the oracle's whitelist, never a silent pass.
+            failures.append(f"confirmer for {code} cannot model this fixture ({exc}); extend the oracle")
+            continue
+        if present:
+            confirmed += 1
+        else:
+            failures.append(f"could not independently confirm {code} in case.cdx")
+    # The suite's own comparison tolerates an unexpected finding (ADAPTER.md, Level 1).
+    if "CDX-E-ASSET-HASH-MISMATCH" not in codes and asset_hash_mismatch(data, cd):
+        failures.append("an asset does not match the hash its index declares, and the case does not expect "
+                        "CDX-E-ASSET-HASH-MISMATCH")
+    # An unknown namespaced mark leaves the document loadable, so all else must be clean.
+    if set(codes) == {"CDX-E-MARK-TYPE-UNKNOWN-NAMESPACED"}:
+        err = confirm_clean(name, data, frozenset({"mark_ns"}))
+        if err is not None:
+            failures.append(err)
+    return confirmed, failures
+
+
+def _load_case(name):
+    """(expected codes, archive bytes) of one committed fixture."""
+    with open(os.path.join(FIXTURES, name, "case.json"), encoding="utf-8") as f:
+        case = json.load(f)
+    with open(os.path.join(FIXTURES, name, "case.cdx"), "rb") as f:
+        return [x["code"] for x in case.get("expect", {}).get("findings", [])], f.read()
+
+
 def check():
     if not os.path.isdir(FIXTURES):
         print(f"FAIL: no fixtures directory at {FIXTURES}")
@@ -2609,48 +2672,17 @@ def check():
     n_malformed = 0
     n_clean = 0
     for name in sorted(os.listdir(FIXTURES)):
-        cdir = os.path.join(FIXTURES, name)
-        if not os.path.isdir(cdir):
+        if not os.path.isdir(os.path.join(FIXTURES, name)):
             continue
-        case = json.load(open(os.path.join(cdir, "case.json"), encoding="utf-8"))
-        data = open(os.path.join(cdir, "case.cdx"), "rb").read()
-        codes = [f["code"] for f in case.get("expect", {}).get("findings", [])]
-        if not codes:
-            err = confirm_clean(name, data)
-            if err is None:
-                n_clean += 1
-            else:
-                print(f"FAIL {name}: {err}")
-                failures += 1
-            continue
-        cd = parse_cd(data)
-        for code in codes:
-            confirm = CONFIRMERS.get(code)
-            if confirm is None:
-                print(f"FAIL {name}: no independent confirmer for {code} (add one to CONFIRMERS)")
-                failures += 1
-                continue
-            try:
-                confirmed = confirm(data, cd)
-            except OracleUnsupported as exc:
-                # A negative fixture whose content the id recompute does not model —
-                # a loud signal to extend the oracle's whitelist, never a silent pass.
-                print(f"FAIL {name}: confirmer for {code} cannot model this fixture ({exc}); extend the oracle")
-                failures += 1
-                continue
-            if confirmed:
-                n_malformed += 1
-            else:
-                print(f"FAIL {name}: could not independently confirm {code} in case.cdx")
-                failures += 1
-        # An unknown namespaced mark leaves the document loadable, so all else must be clean.
-        if set(codes) == {"CDX-E-MARK-TYPE-UNKNOWN-NAMESPACED"}:
-            err = confirm_clean(name, data, frozenset({"mark_ns"}))
-            if err is not None:
-                print(f"FAIL {name}: {err}")
-                failures += 1
+        codes, data = _load_case(name)
+        confirmed, problems = check_case(name, codes, data)
+        n_malformed += confirmed
+        n_clean += not codes and not problems
+        for problem in problems:
+            print(f"FAIL {name}: {problem}")
+        failures += len(problems)
     if failures:
-        print(f"{failures} defect(s) not independently confirmed.")
+        print(f"{failures} failure(s).")
         return 1
     print(f"confirmed {n_malformed} injected defect(s) present; {n_clean} clean document(s) loadable.")
     return 0
@@ -2811,7 +2843,7 @@ CLEAN_GUARD_CASES = (
 # that are not — reject-truncated-no-eocd, reject-unsafe-overlong-utf8 — are container-layer,
 # which the rows above resolve no path for. `confirm_clean` takes BYTES rather than a fixture,
 # so it is driven directly, the same shape as archive_oracle.py's targeted probe. Without it
-# the coverage assertion below could not reach 37 of 37 and would have to carry an exemption.
+# the coverage assertion below could not reach every arm and would have to carry an exemption.
 UNREADABLE_ARCHIVE_PROBE = (
     b"PK\x03\x04 not a readable archive",
     "zipfile could not read it",
@@ -2862,19 +2894,32 @@ def _with_config_probe(slot, member):
     return _with_manifest_edit(lambda manifest: manifest.setdefault(slot, {}).update(probe=member))
 
 
-def _with_manifest_edit(edit):
-    """CONFIG_PROBE_FIXTURE's bytes with `edit` applied to the parsed manifest."""
+def _edited(fixture, edits):
+    """A fixture's bytes with each {part: function} in `edits` applied to that part's bytes."""
     out = io.BytesIO()
-    with zipfile.ZipFile(os.path.join(FIXTURES, CONFIG_PROBE_FIXTURE, "case.cdx")) as src, \
+    with zipfile.ZipFile(os.path.join(FIXTURES, fixture, "case.cdx")) as src, \
             zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as dst:
+        for part in edits:
+            src.getinfo(part)  # raises if the fixture has no such part
         for info in src.infolist():
             raw = src.read(info)
-            if info.filename == "manifest.json":
-                manifest = json.loads(raw)
-                edit(manifest)
-                raw = json.dumps(manifest).encode("utf-8")
-            dst.writestr(info.filename, raw)
+            dst.writestr(info.filename, edits[info.filename](raw) if info.filename in edits else raw)
     return out.getvalue()
+
+
+def _with_manifest_edit(edit):
+    """CONFIG_PROBE_FIXTURE's bytes with `edit` applied to the parsed manifest."""
+    def apply(raw):
+        manifest = json.loads(raw)
+        edit(manifest)
+        return json.dumps(manifest).encode("utf-8")
+    return _edited(CONFIG_PROBE_FIXTURE, {"manifest.json": apply})
+
+
+def _with_blocks(blocks, edits={}):
+    """CONFIG_PROBE_FIXTURE's bytes with its content blocks replaced and `edits` applied."""
+    raw = json.dumps({"version": "0.1", "blocks": blocks}).encode("utf-8")
+    return _edited(CONFIG_PROBE_FIXTURE, {"content/document.json": lambda _: raw, **edits})
 
 
 def _confirm_clean_arms():
@@ -2936,6 +2981,69 @@ MANIFEST_PATH_PROBES = (
 )
 
 
+def _marked(mark):
+    return [{"type": "paragraph", "id": "p1", "children": [{"type": "text", "value": "a", "marks": [mark]}]}]
+
+
+def _term_seeing(target):
+    return [{"type": "semantic:term", "id": "t1", "term": "T", "definition": "D", "see": [target]}]
+
+
+# (blocks, message fragment, what they carry)
+CONTENT_PROBES = (
+    (_marked(42), "classifier finding(s): ['mark_bare']", "a mark that is neither a string nor an object"),
+    (_marked({"type": 42}), "classifier finding(s): ['mark_bare']", "a mark whose type is not a string"),
+    (_marked({"type": "link", "href": "#p1/x"}), "anchor-position finding(s): ['invalid']",
+     "a malformed anchor position"),
+    (_marked({"type": "link", "href": "#p1/3-1"}), "anchor-position finding(s): ['invalid']",
+     "a reversed anchor range"),
+    (_marked({"type": "link", "href": "#q/0"})
+     + [{"type": "blockquote", "id": "q", "children": [{"type": "paragraph", "children": []}]}],
+     "anchor-position finding(s): ['invalid']", "an anchor position in a block that holds no text"),
+    (_term_seeing("gone"), "dangling cross-reference(s): ['glossary']", "a dangling `see` on a term"),
+)
+
+# (`see` target, part edits) that must report nothing: a defined term, then an unreadable glossary.
+SILENT_SEE_PROBES = (
+    ("entropy", {}),
+    ("gone", {"semantic/glossary.json": lambda _: b"{"}),
+)
+
+# (fixture whose category index is absent or unusable, function that must not report, finding)
+INDETERMINATE_ASSET_PROBES = (
+    ("warn-asset-index-missing", lambda data, cd: _asset_reference_findings(data, cd), "a dangling asset reference"),
+    ("warn-asset-index-unusable", lambda data, cd: _asset_reference_findings(data, cd), "a dangling asset reference"),
+    ("warn-asset-index-missing-marks-not-compared",
+     lambda data, cd: "collision" in _content_reference_findings(data, cd), "an id collision"),
+)
+
+def _altered(raw):
+    return raw + b" "
+
+
+def _relisted(raw):
+    """An asset index with its first entry listed again under another hash."""
+    index = json.loads(raw)
+    index["assets"].append({**index["assets"][0], "hash": _PROBE_HASH})
+    return json.dumps(index).encode("utf-8")
+
+
+# (fixture, part edits, codes the case expects, how many are confirmed, failure fragment or None)
+CASE_PROBES = (
+    ("integrity-error-id-collision-distinct-assets", {"assets/images/fig2.svg": _altered},
+     ["CDX-E-ID-COLLISION"], 1, "does not match the hash its index declares"),
+    ("positive-asset-variant-resolved", {"assets/images/fig1-4.svg": _altered},
+     [], 0, "asset or variant does not match its declared hash"),
+    ("ignore-mark-type-unknown-namespaced", {"content/document.json": _altered},
+     ["CDX-E-MARK-TYPE-UNKNOWN-NAMESPACED"], 1, "content.hash does not match"),
+    ("positive-asset-resolved", {}, ["CDX-E-ASSET-HASH-MISMATCH"], 0, "could not independently confirm"),
+    ("positive-asset-resolved", {}, ["CDX-E-DOCUMENT-ID-MISMATCH"], 0, "cannot model this fixture"),
+    ("positive-asset-resolved", {}, ["CDX-E-NO-SUCH-CODE"], 0, "no independent confirmer"),
+    ("positive-asset-resolved", {"assets/images/index.json": _relisted},
+     ["CDX-E-ASSET-INDEX-UNUSABLE"], 1, None),
+)
+
+
 # Driven directly: `display` and `tokens` hold no number in a schema-valid document.
 NUMBER_SCOPE_PROBES = (
     ({"type": "measurement", "display": [2 ** 53]}, False),
@@ -2949,8 +3057,8 @@ NUMBER_SCOPE_PROBES = (
 def selftest():
     """Assert the clean-case guards REFUSE every document carrying what they look for.
 
-    Drives the REAL `confirm_clean`, not the helper predicates behind it. Asserting the
-    helpers directly is the trap archive_oracle.py records: such a selftest passes with the
+    Drives those guards through the REAL `confirm_clean`, not the helper predicates behind it.
+    Asserting the helpers directly is the trap archive_oracle.py records: such a selftest passes with the
     guard removed from the clean-case path entirely, which is the only place it does any work.
 
     Two properties, and the second is what keeps the first honest:
@@ -2986,6 +3094,13 @@ def selftest():
             reached.add(frame.f_lineno)
         return trace
 
+    def edited(fixture, edits):
+        try:
+            return _edited(fixture, edits)
+        except FileNotFoundError:
+            failures.append(f"fixture {fixture} is missing")
+            return None
+
     def drive(label, data, fragment, why):
         verdict = confirm_clean(label, data)
         if verdict is None:
@@ -3015,6 +3130,30 @@ def selftest():
             verdict = confirm_clean(label, data)
             if verdict is not None:
                 failures.append(f"{label} is conformant, but the clean-case guards refused it: {verdict!r}")
+        for blocks, fragment, why in CONTENT_PROBES:
+            drive(f"<content probe {json.dumps(blocks)}>", _with_blocks(blocks), fragment, why)
+        for see, edits in SILENT_SEE_PROBES:
+            data = _with_blocks(_term_seeing(see), edits)
+            if _semantic_reference_findings(data, parse_cd(data)):
+                failures.append(f"`see` naming {see!r} was reported dangling with {list(edits)} edited")
+        for fixture, reports, finding in INDETERMINATE_ASSET_PROBES:
+            data = edited(fixture, {})
+            if data is None:
+                continue
+            cd = parse_cd(data)
+            if reports(data, cd):
+                failures.append(f"{fixture}: {finding} was reported, but its asset category is indeterminate")
+            with mock.patch.dict(globals(), _unresolvable_categories=lambda data, cd: set()):
+                if not reports(data, cd):
+                    failures.append(f"{fixture} no longer carries what would be reported as {finding}")
+        for fixture, edits, codes, expected, fragment in CASE_PROBES:
+            data = edited(fixture, edits)
+            if data is None:
+                continue
+            confirmed, problems = check_case(fixture, codes, data)
+            if confirmed != expected or len(problems) != (fragment is not None) or (problems and fragment not in problems[0]):
+                failures.append(f"{fixture} with {list(edits)} edited, expecting {codes}: {confirmed} confirmed, "
+                                f"{problems}; should be {expected} and {fragment!r}")
         target = "content/document.json"
         with zipfile.ZipFile(os.path.join(FIXTURES, CONFIG_PROBE_FIXTURE, "case.cdx")) as z:
             raw = z.read(target)
@@ -3066,8 +3205,7 @@ def selftest():
     if failures:
         print(f"{len(failures)} selftest failure(s).")
         return 1
-    print(f"selftest: {len(CLEAN_GUARD_CASES) + 1 + len(CONFIG_SLOT_PROBES)} drivers reach all {len(arms)} refusal arms "
-          f"in confirm_clean")
+    print(f"selftest: all {len(arms)} refusal arms in confirm_clean reached")
     return 0
 
 
