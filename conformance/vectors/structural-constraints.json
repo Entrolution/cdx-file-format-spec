@@ -480,6 +480,30 @@
       }
     },
     {
+      "name": "anchor-ranges-beneath-attributes",
+      "description": "A paragraph's `attributes` holds an inverted range in both forms. A reference there is not subject to the rule (State Machine section 5.4.3).",
+      "structural": {
+        "rule": "anchor-range",
+        "instance": {
+          "type": "paragraph",
+          "attributes": {
+            "semantic": {
+              "@type": "Q",
+              "uri": "#intro/10-5",
+              "range": {
+                "start": 10,
+                "end": 5
+              }
+            }
+          },
+          "children": []
+        },
+        "expect": {
+          "valid": true
+        }
+      }
+    },
+    {
       "name": "pages-duplicate-numbers",
       "description": "A precise layout with two pages numbered 1 violates page-number uniqueness.",
       "structural": {

@@ -193,6 +193,7 @@ export function checkAnchors(node: unknown, where: string, out: Finding[]): void
     }
   }
   for (const [k, v] of Object.entries(node)) {
+    if (k === 'attributes') continue; // State Machine §5.4.3
     checkAnchors(v, `${where}.${k}`, out);
   }
 }

@@ -123,8 +123,8 @@ STRING_MARKS = {"bold", "italic", "underline", "strikethrough", "code", "supersc
 # carries a fixture at each position class.
 BLOCK_CONTENT_KEYS = {"blocks", "caption", "children", "content", "hints", "preamble"}
 
-# Content Blocks section 3.1 makes `attributes` a CLOSED set of authored values and nothing
-# anchors into it, so an object there shaped like a text node is data. The barrier STICKS:
+# Content Blocks section 3.1 makes `attributes` a CLOSED set of authored values, so an
+# object there shaped like a text node is data. The barrier STICKS:
 # `attributes.semantic` is a JSON-LD annotation with additionalProperties true, so a member
 # named `children` may legitimately sit at any depth beneath it.
 CONTENT_BARRIER_KEY = "attributes"
@@ -1424,7 +1424,7 @@ def _content_reference_findings(data, cd):
 
     def visit(node, in_marks, in_array, parent_key, blocked):
         t = node.get("type")
-        if not isinstance(t, str):
+        if blocked or not isinstance(t, str):
             return
         if in_marks:
             spec = _MARK_REFS.get(t)
@@ -1600,7 +1600,7 @@ def _anchor_position_findings(data, cd):
 
     def visit(node, in_marks, in_array, parent_key, blocked):
         t = node.get("type")
-        if not isinstance(t, str):
+        if blocked or not isinstance(t, str):
             return
         if in_marks:
             spec = _MARK_REFS.get(t)
@@ -2215,8 +2215,9 @@ def _semantic_reference_findings(data, cd):
                 walk_blocks(x, visit)
         elif isinstance(node, dict):
             visit(node)
-            for x in node.values():
-                walk_blocks(x, visit)
+            for k, x in node.items():
+                if k != CONTENT_BARRIER_KEY:
+                    walk_blocks(x, visit)
 
     bib_ids = None if (bib_declared and bib_value is None) else set()
     if bib_ids is not None:
@@ -2260,7 +2261,8 @@ def _semantic_reference_findings(data, cd):
             if any(isinstance(s, str) and s not in gls_ids for s in node["see"]):
                 out.add("glossary")
         for key, child in node.items():
-            walk(child, key == "marks" and isinstance(child, list))
+            if key != CONTENT_BARRIER_KEY:
+                walk(child, key == "marks" and isinstance(child, list))
 
     walk(content, False)
     return out
@@ -2312,10 +2314,10 @@ def _footnote_findings(data, cd):
             return value
         return None
 
-    def walk(node, in_marks, at=None, blocked=False):
+    def walk(node, in_marks, at=None):
         if isinstance(node, list):
             for x in node:
-                walk(x, in_marks, _element_at(at), blocked)
+                walk(x, in_marks, _element_at(at))
             return
         if not isinstance(node, dict):
             return
@@ -2339,9 +2341,9 @@ def _footnote_findings(data, cd):
             #
             # A derived field carried on a TEXT node's mark survives, so the erasure is keyed
             # on `at` and not on `in_marks`, which also fires for a non-text node's `marks`.
-            if _is_deleted(node, key, at, blocked):
+            if key == CONTENT_BARRIER_KEY or _is_deleted(node, key, at, False):
                 continue
-            walk(child, key == "marks" and isinstance(child, list), _member_at(node, key, at), blocked or key == CONTENT_BARRIER_KEY)
+            walk(child, key == "marks" and isinstance(child, list), _member_at(node, key, at))
 
     walk(content, False)
 

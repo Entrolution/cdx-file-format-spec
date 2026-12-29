@@ -535,8 +535,8 @@ export const BLOCK_CONTENT_KEYS: ReadonlySet<string> = new Set([
 
 /**
  * `attributes` is a hard barrier regardless of the key beneath it. Content Blocks §3.1 makes
- * it a CLOSED set of authored values — `dir`, `lang`, `writingMode`, `style`, `semantic` — and
- * nothing anchors into it, so an object there shaped like a text node is data that merely
+ * it a CLOSED set of authored values — `dir`, `lang`, `writingMode`, `style`, `semantic` —
+ * so an object there shaped like a text node is data that merely
  * resembles inline content. The barrier is needed because `attributes.semantic` is a JSON-LD
  * annotation with `additionalProperties: true`, so an author may legitimately put a member
  * named `children` inside it; without the barrier the key match alone would readmit exactly

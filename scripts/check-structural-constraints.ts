@@ -369,6 +369,9 @@ function selfTest(): string[] {
   expectFires('inverted range anchor URI', anchorFindings('#intro/10-5'), 'anchor-range');
   expectClean('valid range anchor object', anchorFindings({ blockId: 'x', start: 1, end: 2 }), 'anchor-range');
   expectClean('valid range anchor URI', anchorFindings('#intro/10-25'), 'anchor-range');
+  const annotated = { type: 'paragraph', attributes: { semantic: { r: '#intro/10-5', o: { start: 10, end: 5 } } } };
+  expectClean('inverted ranges beneath `attributes`', anchorFindings(annotated), 'anchor-range');
+  expectFires('the same ranges in another field', anchorFindings({ ...annotated, attributes: undefined, data: annotated.attributes }), 'anchor-range');
   expectClean('block-level anchor (no range)', anchorFindings({ blockId: 'x' }), 'anchor-range');
 
   // page-number-integrity

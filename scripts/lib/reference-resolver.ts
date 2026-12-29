@@ -62,6 +62,7 @@
  * is guarded — `test-document-verdict.ts`'s per-row table fails if a field is dropped from
  * the tables below, but nothing catches a field added to `rewriteIds` alone, and the cost of
  * that drift rose when these tables started deciding which §5.4.2 row a position defect takes.
+ * Beneath `attributes` the canonicalizer rewrites these fields and this module skips them (DD-025).
  *
  * EXTENSION-BLOCK INTERIORS ARE NOT OPAQUE HERE, unlike content-classifier.ts, which
  * deliberately stops at a registered extension block's boundary because it cannot know
@@ -465,7 +466,7 @@ export function resolveContentReferences(
   walkContentNodes(
     content,
     (node, ctx) => {
-      if (typeof node.type !== 'string') return;
+      if (ctx.blocked || typeof node.type !== 'string') return; // State Machine §5.4.3
       for (const field of ctx.inMarks ? MARK_REFERENCE_FIELDS : BLOCK_REFERENCE_FIELDS) {
         if (node.type !== field.type) continue;
         const value = node[field.field];
@@ -843,8 +844,8 @@ export function collectBibliographyIds(
   }
   walkContentNodes(
     content,
-    (node) => {
-      if (node.type === 'semantic:bibliography') addEntries(node.entries);
+    (node, ctx) => {
+      if (!ctx.blocked && node.type === 'semantic:bibliography') addEntries(node.entries);
     },
     { rawInput: true, assetMap },
   );
@@ -891,8 +892,8 @@ export function collectGlossaryIds(
   }
   walkContentNodes(
     content,
-    (node) => {
-      if (node.type === 'semantic:term' && typeof node.id === 'string') ids.add(node.id);
+    (node, ctx) => {
+      if (!ctx.blocked && node.type === 'semantic:term' && typeof node.id === 'string') ids.add(node.id);
     },
     { rawInput: true, assetMap },
   );
@@ -949,7 +950,7 @@ export function collectFootnoteTargets(content: unknown, assetMap?: ReadonlyMap<
   walkContentNodes(
     content,
     (node, ctx) => {
-      if (ctx.inMarks || node.type !== 'semantic:footnote') return;
+      if (ctx.blocked || ctx.inMarks || node.type !== 'semantic:footnote') return;
       if (typeof node.id === 'string') ids.add(node.id);
       // Count every occurrence, including the first: the count IS the ambiguity test.
       if (typeof node.number === 'number') numbers.set(node.number, (numbers.get(node.number) ?? 0) + 1);
@@ -1030,6 +1031,7 @@ export function resolveSemanticReferences(
   walkContentNodes(
     content,
     (node, ctx) => {
+      if (ctx.blocked) return; // State Machine §5.4.3
       if (ctx.inMarks && node.type === 'citation' && Array.isArray(node.refs)) {
         node.refs.forEach((r, i) =>
           report(r, namespaces.bibliography, RESOLVER_CODE.CITATION_REFERENCE_DANGLING, 'citation', `citation.refs[${i}]`),
