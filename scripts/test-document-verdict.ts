@@ -40,7 +40,7 @@ import { readArchive } from './lib/zip-reader.js';
 import { documentVerdict, type ReaderSupport } from './lib/document-verdict.js';
 import { deriveContentVocabulary } from './lib/content-classifier.js';
 import { collectConfigFileReferences } from './lib/manifest-projection.js';
-import { canonicalContent, collectDefinedIds, collectStoredTextViolations, MAX_CANONICALIZATION_DEPTH } from './lib/canonicalize.js';
+import { canonicalContent, collectDefinedIds, collectStoredTextViolations, firstNonRepresentableNumber, MAX_CANONICALIZATION_DEPTH } from './lib/canonicalize.js';
 
 let passed = 0;
 let failed = 0;
@@ -1018,6 +1018,29 @@ test('a non-NFC STRING inside a derived field beneath `attributes` IS reported',
     const doc = `{"version":"0.1","blocks":[{"type":"paragraph","attributes":{"semantic":{"@type":"Q","m":${m}}},"children":[]}]}`;
     assert.equal(collectStoredTextViolations(JSON.parse(doc))?.code, 'CDX-E-PART-STRING-NOT-NFC', label);
     assert.throws(() => canonicalContent({ manifest: '{}', content: doc, dublinCore: '{}' }), /NFC/, label);
+  }
+});
+
+test('the number scan and canon agree on which fields are hashed', () => {
+  const crdt = '{"n":1e400}';
+  for (const [label, block, hashed] of [
+    ['crdt', `{"type":"paragraph","crdt":${crdt}}`, false],
+    ['display', '{"type":"measurement","value":1,"display":[1e400]}', false],
+    ['tokens', '{"type":"codeBlock","tokens":[1e400]}', false],
+    ['display on another type', '{"type":"paragraph","display":[1e400]}', true],
+    ['tokens on another type', '{"type":"paragraph","tokens":[1e400]}', true],
+    ['untyped object', `{"type":"x:w","data":{"crdt":${crdt}}}`, true],
+    ['mark', `{"type":"paragraph","children":[{"type":"text","value":"v","marks":[{"type":"vendor:m","crdt":${crdt}}]}]}`, true],
+    ['mark content', `{"type":"paragraph","children":[{"type":"text","value":"v","marks":[{"type":"vendor:m","content":[{"type":"paragraph","crdt":${crdt}}]}]}]}`, false],
+    ['mark data', `{"type":"paragraph","children":[{"type":"text","value":"v","marks":[{"type":"vendor:m","data":[{"type":"paragraph","crdt":${crdt}}]}]}]}`, true],
+    ['attributes', `{"type":"paragraph","attributes":{"semantic":{"type":"q","crdt":${crdt}}}}`, true],
+    ['array beneath attributes', `{"type":"paragraph","attributes":{"semantic":{"a":[{"type":"q","crdt":${crdt}}]}}}`, true],
+  ] as const) {
+    const doc = `{"version":"0.1","blocks":[${block}]}`;
+    assert.equal(firstNonRepresentableNumber(JSON.parse(doc), true) !== null, hashed, label);
+    const run = () => canonicalContent({ manifest: '{}', content: doc, dublinCore: '{}' });
+    if (hashed) assert.throws(run, /non-finite/, label);
+    else assert.doesNotThrow(run, label);
   }
 });
 

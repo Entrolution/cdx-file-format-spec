@@ -1420,22 +1420,27 @@ export function nonRepresentableNumberReason(value: number): string | null {
 }
 
 /**
- * The detail of the first non-representable number anywhere in `value`, or null.
- * An ITERATIVE walk (explicit stack) so a deeply nested part cannot overflow the
- * native stack. Used to enforce the state-invariant non-representable-number rule
- * (§5.4.3) on a HASHED part at load time, independent of document-ID computation.
+ * The detail of the first non-representable number in `value`, or null. An ITERATIVE walk
+ * (explicit stack) so a deeply nested part cannot overflow the native stack.
+ *
+ * With `hashedOnly`, `value` is a stored content part and the fields `canon` deletes are
+ * skipped: §4.3.2 binds hashed numbers.
  */
-export function firstNonRepresentableNumber(value: unknown): string | null {
-  const stack: unknown[] = [value];
+export function firstNonRepresentableNumber(value: unknown, hashedOnly: boolean): string | null {
+  interface Frame { v: unknown; at: MarkPosition; blocked: boolean }
+  const stack: Frame[] = [{ v: value, at: null, blocked: false }];
   while (stack.length > 0) {
-    const v = stack.pop();
+    const { v, at, blocked } = stack.pop()!;
     if (typeof v === 'number') {
       const reason = nonRepresentableNumberReason(v);
       if (reason) return reason;
     } else if (Array.isArray(v)) {
-      for (const item of v) stack.push(item);
+      for (const item of v) stack.push({ v: item, at: elementMarkPosition(at), blocked });
     } else if (isPlainObject(v)) {
-      for (const key of Object.keys(v)) stack.push(v[key]);
+      for (const key of Object.keys(v)) {
+        if (hashedOnly && isDeletedField(v, key, at, blocked)) continue;
+        stack.push({ v: v[key], at: memberMarkPosition(v, key, at), blocked: blocked || key === CONTENT_BARRIER_KEY });
+      }
     }
   }
   return null;
@@ -1685,7 +1690,7 @@ export function jcsOf(value: unknown): string {
   } catch (err) {
     // Marks are serialized before the stored-byte invariants run, so a non-finite number
     // can reach the serializer, which refuses it with an untyped error.
-    const detail = firstNonRepresentableNumber(value);
+    const detail = firstNonRepresentableNumber(value, false);
     if (detail === null) throw err;
     throw new CanonicalizationError(detail, 'CDX-E-PART-NUMBER-NON-REPRESENTABLE');
   }

@@ -79,8 +79,7 @@
  *     Core terms, REJECT in every state. A scan, not a check inside canonicalization:
  *     `validateStoredByteInvariants` runs after `canon`, which throws on a
  *     dangling asset reference, so reporting from there would let a WARNING suppress a
- *     state-invariant REJECT. Scope is the STORED bytes, matching the number arm, so a
- *     violation in a field canon deletes is still reported;
+ *     state-invariant REJECT;
  *   - anchor POSITION validity (03a §2.2/§3/§7.3) on the same walk that already resolves
  *     Content Anchor URIs, plus the ContentAnchor objects of the out-of-hash annotation
  *     layers. Out-of-bounds WARNs; the structural arm carries no disposition, because
@@ -597,9 +596,8 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
       // Symmetric with the manifest path above.
       add(c.code ?? CODE.CONTENT_PART_UNPARSEABLE);
     } else if (c.status === 'ok') {
-      // The content part IS hashed, so the state-invariant non-representable-number
-      // rule (§5.4.3) applies to it whatever the document's id.
-      if (firstNonRepresentableNumber(c.value) !== null) add(CODE.PART_NUMBER_NON_REPRESENTABLE);
+      // State-invariant (§5.4.3), so it applies whatever the document's id.
+      if (firstNonRepresentableNumber(c.value, true) !== null) add(CODE.PART_NUMBER_NON_REPRESENTABLE);
       // B1b-3c-1a: the OTHER stored-byte invariant of §4.3.2 — NFC and well-formed Unicode
       // — on the same terms and for the same reason as the number scan above. A
       // pre-canonicalization scan, NOT a check hung off the document-ID recompute:

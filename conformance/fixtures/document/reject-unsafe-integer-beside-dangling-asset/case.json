@@ -1,0 +1,43 @@
+{
+  "description": "An integer above 2^53 - 1 inside a `crdt` on a typed object in an array beneath `attributes`, in a document whose image names an unregistered asset. The number is hashed, and the unresolved asset does not hide it. REJECT.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document"
+  ],
+  "clause": "Document Hashing sections 4.3.1, 4.3.2; State Machine section 5.4.3",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:f37434ad50de6c41957ae166aad9da02c9b642795cc821814489c5a1347e0560\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"}}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"attributes\":{\"semantic\":{\"@graph\":[{\"type\":\"paragraph\",\"crdt\":{\"clock\":9007199254740993}}]}},\"children\":[{\"type\":\"text\",\"value\":\"ok\"}]},{\"type\":\"image\",\"src\":\"assets/images/gone.png\",\"alt\":\"x\"}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Unsafe Integer Beside Dangling Asset\",\"creator\":\"A. Author\"}}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "REJECT",
+      "atMost": "REJECT"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-PART-NUMBER-NON-REPRESENTABLE",
+        "atLeast": "REJECT",
+        "atMost": "REJECT"
+      },
+      {
+        "code": "CDX-E-ASSET-REFERENCE-DANGLING",
+        "atLeast": "WARNING",
+        "atMost": "WARNING"
+      }
+    ]
+  }
+}
