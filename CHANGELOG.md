@@ -53,6 +53,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Template generation script
 
 ### Fixed
+- **The content rules of Content Blocks §7.2 do not apply beneath `attributes`.** The structural checker reported an object there shaped like a `figcaption`. The reference reader did not.
+- **§4.3.1 item 5 now covers a text-shaped object beneath `attributes`.** Its `id` is outside the shared namespace. Both implementations already did this, so no document ID changes.
+- **Two documents whose JSON-LD annotations name different blocks can share a document ID, and the specification now says so** (Semantic Extension §11, Security Model §5, DD-026). No behaviour changes.
+- **Conformance suite `suiteVersion` 0.2.16 → 0.2.17** (patch position: added cases, pre-1.0).
 - **References beneath `attributes` are not resolved.** State Machine §5.4.3 gains the rule. An annotation holding an object shaped like a `link` mark, a `semantic:ref` block or another reference was reported when its target was missing or its position invalid. Canonicalization of such a reference is unchanged, so no document ID changes.
 - **An object beneath `attributes` defines no footnote, term or bibliography entry.** Semantic Extension §11 says so. **A `footnote`, `citation` or `glossary` mark, or a `see`, that resolved only against one now dangles**, a WARNING in every state. A footnote-shaped object there no longer makes a real footnote's number ambiguous.
 - **Conformance suite `suiteVersion` 0.2.15 → 0.2.16** (patch position: added cases, pre-1.0).
