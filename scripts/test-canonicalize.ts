@@ -1175,12 +1175,6 @@ test('relabel: an unresolved #b<digits> is rejected when EVERY defined id is pre
   );
 });
 
-test('strip: item 1 reaches a mark\'s content beneath `attributes`', () => {
-  const body = (extra: object) => ({ content: { version: '0.1', blocks: [{ type: 'paragraph', attributes: { semantic: { '@type': 'Q', note: {
-    type: 'text', value: 'x', marks: [{ type: 'presentation:footnote', content: [{ type: 'text', value: 'f', ...extra }] }] } } }, children: [] }] } });
-  assert.deepEqual(canonContent(body({ crdt: { clock: 1 } })), canonContent(body({})));
-});
-
 test('relabel: a `marks` array that is NOT a text node\'s is left unsorted, so it stays content-significant', () => {
   // On an extension block, not beneath `attributes`: there a text-shaped object's marks keep
   // their order too, so the assertion would not depend on the object's type.
@@ -1456,6 +1450,11 @@ test('collectDefinedIds: rawInput reproduces canon, checked AGAINST canon', () =
     // ... and not beneath `attributes`
     ['duplicate marks in one text-shaped object under attributes', { blocks: [{ type: 'paragraph', attributes: { semantic: {
       '@type': 'Q', note: { type: 'text', value: 'a', marks: [anchor('x'), anchor('x')] } } }, children: [] }] }],
+    ['block id repeated in a crdt in an extension block\'s own data', { blocks: [
+      { type: 'x:widget', data: { m: { type: 'paragraph', crdt: { shadow: { type: 'paragraph', id: 'dup' } } } } },
+      { type: 'paragraph', id: 'dup', children: [] }] }],
+    ['block id repeated in a crdt under attributes', { blocks: [{ type: 'paragraph', id: 'dup', attributes: { semantic: {
+      '@type': 'Q', m: { type: 'paragraph', crdt: { shadow: { type: 'paragraph', id: 'dup' } } } } }, children: [] }] }],
     // Beneath `attributes` the merge does not run, and ids are members. These rows do not pin
     // the barrier on their own — the raw walk and canon share `definedId`, so removing it moves them together — they pin that
     // the two sides never move APART, which is the property this differential exists for.

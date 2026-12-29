@@ -565,20 +565,23 @@ type AssetResolver = (ref: string, external: boolean) => string;
 interface TransformPass {
   resolveAsset: AssetResolver;
   /**
-   * Marks already transformed, by identity, for unblocked and blocked positions. A raw walk
-   * compares marks at every nesting level, and without this each comparison transforms the
-   * whole subtree again.
+   * Marks already transformed, by identity. A raw walk compares marks at every nesting
+   * level, and without this each comparison transforms the whole subtree again.
    */
-  seenMarks?: { open: WeakMap<object, unknown>; blocked: WeakMap<object, unknown> };
+  seenMarks?: WeakMap<object, unknown>;
 }
 
-function canon(value: unknown, pass: TransformPass, key: string | null = null, blocked = false): unknown {
+/**
+ * §4.3.1 items 1 to 4. `attributes` is not entered: none of them applies beneath it
+ * (docs/design-decisions.md DD-024). Those values are shared with the input, not copied.
+ */
+function canon(value: unknown, pass: TransformPass, key: string | null = null): unknown {
   if (Array.isArray(value)) {
-    const mapped = value.map((v) => canon(v, pass, key, blocked));
+    const mapped = value.map((v) => canon(v, pass, key));
     // §4.3.1 item 4, scoped to block content. `key` is the property this array was reached
-    // by; `blocked` is set once `attributes` has been entered and never cleared. See
-    // BLOCK_CONTENT_KEYS for why the rule is a property of position, not of element shape.
-    return !blocked && isBlockContentKey(key) ? mergeAdjacentText(mapped) : mapped;
+    // by. See BLOCK_CONTENT_KEYS for why the rule is a property of position, not of element
+    // shape.
+    return isBlockContentKey(key) ? mergeAdjacentText(mapped) : mapped;
   }
   if (!isPlainObject(value)) {
     return value;
@@ -600,19 +603,19 @@ function canon(value: unknown, pass: TransformPass, key: string | null = null, b
         break;
       case 'image':
       case 'svg':
-        if (!blocked && typeof obj.src === 'string') {
+        if (typeof obj.src === 'string') {
           obj.src = pass.resolveAsset(obj.src, obj.external === true);
         }
         break;
       case 'signature':
-        if (!blocked && typeof obj.image === 'string') {
+        if (typeof obj.image === 'string') {
           obj.image = pass.resolveAsset(obj.image, obj.external === true);
         }
         break;
       case 'text':
         if (Array.isArray(obj.marks)) {
-          const marks = blocked ? obj.marks.map((m) => canonMark(m, pass, true)) : normalizeMarks(obj.marks, pass);
-          if (!blocked && marks.length === 0) delete obj.marks; // omit empty (absent ≡ [])
+          const marks = normalizeMarks(obj.marks, pass);
+          if (marks.length === 0) delete obj.marks; // omit empty (absent ≡ [])
           else obj.marks = marks;
         }
         break;
@@ -622,11 +625,8 @@ function canon(value: unknown, pass: TransformPass, key: string | null = null, b
   // A text node's `marks` are already final.
   for (const key of Object.keys(obj)) {
     if (type === 'text' && key === 'marks') continue;
-    // The barrier STICKS. `attributes.semantic` is a JSON-LD annotation with
-    // `additionalProperties: true`, so an author may put a member named `children` inside it
-    // at any depth; clearing the flag on the way down would readmit exactly the false REJECT
-    // this scoping removes.
-    obj[key] = canon(obj[key], pass, key, blocked || key === CONTENT_BARRIER_KEY);
+    if (key === CONTENT_BARRIER_KEY) continue;
+    obj[key] = canon(obj[key], pass, key);
   }
   return obj;
 }
@@ -634,28 +634,26 @@ function canon(value: unknown, pass: TransformPass, key: string | null = null, b
 /**
  * Normalize a text node's `marks` (§4.3.1 item 3): canonicalize each mark, then sort by
  * JCS serialization and deduplicate. In that order, because both compare the mark's bytes.
- * Not for `marks` beneath `attributes`, where item 3 does not apply.
  */
 function normalizeMarks(marks: unknown[], pass: TransformPass): unknown[] {
-  return sortDedupMarks(marks.map((m) => canonMark(m, pass, false)));
+  return sortDedupMarks(marks.map((m) => canonMark(m, pass)));
 }
 
 /**
- * Canonicalize one mark of a text node: resolve a `link` href unless `blocked`, and transform each
+ * Canonicalize one mark of a text node: resolve a `link` href, and transform each
  * block-content array the mark carries (§4.3.1 item 4). Every other field of a mark is left
  * as authored, a `crdt` on the mark itself included.
  */
-function canonMark(mark: unknown, pass: TransformPass, blocked: boolean): unknown {
+function canonMark(mark: unknown, pass: TransformPass): unknown {
   if (!isPlainObject(mark)) return mark;
-  const seen = pass.seenMarks?.[blocked ? 'blocked' : 'open'];
-  const known = seen?.get(mark);
+  const known = pass.seenMarks?.get(mark);
   if (known !== undefined) return known;
   const out = { ...mark };
-  if (!blocked && out.type === 'link' && typeof out.href === 'string') out.href = pass.resolveAsset(out.href, false);
+  if (out.type === 'link' && typeof out.href === 'string') out.href = pass.resolveAsset(out.href, false);
   for (const key of Object.keys(out)) {
-    if (isMarkContent(out, key)) out[key] = canon(out[key], pass, key, blocked);
+    if (isMarkContent(out, key)) out[key] = canon(out[key], pass, key);
   }
-  seen?.set(mark, out);
+  pass.seenMarks?.set(mark, out);
   return out;
 }
 
@@ -817,6 +815,7 @@ export interface CollectOptions {
    *     `measurement` `display`, `codeBlock` `tokens`, so an id inside an opaque `crdt`
    *     payload is not in the namespace. It does not apply to a mark's own fields:
    *     a derived field carried on a text node's mark SURVIVES and its ids ARE relabelled.
+   *     Nor does it apply beneath `attributes`.
    * All three reach a mark's block-content arrays, as `canonMark` does.
    * The remaining `canon` transforms — asset-reference resolution on `link` hrefs and on
    * `image`/`svg`/`signature` sources — cannot affect the namespace directly: none of those
@@ -915,8 +914,7 @@ export interface WalkContext {
    * values (Content Blocks §3.1) whose members are data. An id there is content, not a label:
    * it stays in the uniqueness namespace but is never relabeled, exactly as a
    * PRESERVED_ID_BLOCK_TYPES id is. Removing it from the namespace instead relabels it via
-   * `rewriteIds`, which maps it onto a generated name. `canon` neither resolves an asset
-   * reference nor deduplicates marks here.
+   * `rewriteIds`, which maps it onto a generated name. `canon` changes nothing here.
    */
   blocked: boolean;
 }
@@ -953,7 +951,7 @@ export function walkContentNodes(
     if (!isPlainObject(value)) return;
     visit(value, { inMarks, inArray, parentKey, inTextMarks: at !== null, blocked });
     for (const key of Object.keys(value).sort()) {
-      if (raw && at === null && isDerivedField(value, key)) continue; // canon deletes it before relabeling
+      if (raw && isDeletedField(value, key, at, blocked)) continue; // canon deletes it before relabeling
       const childAt = memberMarkPosition(value, key, at);
       const childBlocked = blocked || key === CONTENT_BARRIER_KEY;
       // `Array.isArray` matches rewriteIds' own dispatch: a `marks` value that is not an
@@ -1054,7 +1052,7 @@ function comparisonPass(assetMap?: ReadonlyMap<string, string>): TransformPass {
       if (!isPackagedAssetRef(ref)) return ref;
       return assetMap === undefined ? UNRESOLVED_ASSET_REF : `${UNRESOLVED_ASSET_REF}:${path}`;
     },
-    seenMarks: { open: new WeakMap(), blocked: new WeakMap() },
+    seenMarks: new WeakMap(),
   };
 }
 
@@ -1088,6 +1086,11 @@ function isDerivedField(node: Record<string, unknown>, key: string): boolean {
   return false;
 }
 
+/** `isDerivedField`, at a position where `canon` applies it. */
+function isDeletedField(node: Record<string, unknown>, key: string, at: MarkPosition, blocked: boolean): boolean {
+  return at === null && !blocked && isDerivedField(node, key);
+}
+
 /**
  * Drop each mark whose CANONICAL form repeats an earlier one's, as `normalizeMarks` does
  * (§4.3.1 item 3). The stored forms can differ, in a `crdt` inside a footnote body say, so
@@ -1100,7 +1103,7 @@ function dedupMarks(marks: unknown[], comparison: TransformPass): unknown[] {
   for (const mark of marks) {
     let key: string;
     try {
-      key = jcsOf(canonMark(mark, comparison, false));
+      key = jcsOf(canonMark(mark, comparison));
     } catch {
       out.push(mark);
       continue;
@@ -1548,8 +1551,9 @@ function checkConcatenatedNfc(run: string): void {
  * — `crdt`, `measurement.display`, `codeBlock.tokens` — is not hashed: two readers cannot
  * derive different canonical bytes from a field both delete, so the split-view harm that
  * justifies the REJECT cannot reach it. `isDerivedField` is term-for-term canon's own
- * deletion set, so this neither over- nor under-approximates. A mark's own fields are not
- * suppressed, since canon carries them; its block-content arrays are, as `canonMark` transforms them.
+ * deletion set, so this neither over- nor under-approximates. A mark's own fields and
+ * anything beneath `attributes` are not suppressed, since canon carries them; a mark's
+ * block-content arrays are, as `canonMark` transforms them.
  *
  * The relationship to canonicalization is therefore two one-sided properties, NOT an
  * equivalence — stating it as "reports iff canon throws" would be false and the repair for
@@ -1615,7 +1619,7 @@ export function collectStoredTextViolations(value: unknown): { code: string; det
           // A derived field carried on a TEXT node's mark SURVIVES canonicalization and canon
           // does throw on it. Without the position term a gate keyed on the field NAME alone
           // goes silent on a document canon rejects.
-          inDerived: inDerived || (at === null && isDerivedField(v, key)),
+          inDerived: inDerived || isDeletedField(v, key, at, blocked),
           at: memberMarkPosition(v, key, at),
           key,
           blocked: blocked || key === CONTENT_BARRIER_KEY,

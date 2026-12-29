@@ -1009,6 +1009,18 @@ test("a non-NFC STRING inside a `crdt` under a TEXT NODE's `marks` IS reported",
   assert.throws(() => canonicalContent({ manifest: '{}', content: doc, dublinCore: '{}' }), 'and canon throws on it');
 });
 
+test('a non-NFC STRING inside a derived field beneath `attributes` IS reported', () => {
+  for (const [label, m] of [
+    ['crdt', '{"type":"paragraph","crdt":{"s":"cafe\\u0301"}}'],
+    ['display', '{"type":"measurement","value":1,"display":"cafe\\u0301"}'],
+    ['tokens', '{"type":"codeBlock","tokens":["cafe\\u0301"]}'],
+  ]) {
+    const doc = `{"version":"0.1","blocks":[{"type":"paragraph","attributes":{"semantic":{"@type":"Q","m":${m}}},"children":[]}]}`;
+    assert.equal(collectStoredTextViolations(JSON.parse(doc))?.code, 'CDX-E-PART-STRING-NOT-NFC', label);
+    assert.throws(() => canonicalContent({ manifest: '{}', content: doc, dublinCore: '{}' }), /NFC/, label);
+  }
+});
+
 test('an id under `attributes` reaches the raw walk and canon alike', () => {
   // Agreement, not correctness: whether such an id belongs in the namespace at all is open.
   // What must not happen is the two disagreeing — a duplicate canon rejects while the walk

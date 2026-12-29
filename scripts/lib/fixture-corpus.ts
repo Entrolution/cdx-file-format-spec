@@ -1730,6 +1730,48 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
     },
   },
   {
+    name: 'reject-content-attributes-crdt-non-nfc',
+    description: 'A non-NFC string inside a `crdt` on a typed object beneath `attributes`. Canonicalization keeps that field, so the string is hashed content. REJECT.',
+    layer: 'document',
+    requires: ['container', 'document'],
+    clause: 'Document Hashing sections 4.3.1, 4.3.2; State Machine section 5.4.3',
+    recipe: documentArchive(
+      manifestJson({ content: { path: 'content/document.json', hash: 'sha256:2d5a932b2b864d5e8fd3058daa87a10166105f1ca31b350d580ab31435d74848' } }),
+      contentBody('{"version":"0.1","blocks":[{"type":"paragraph","id":"p","attributes":{"semantic":{"@type":"Q","m":{"type":"paragraph","crdt":{"note":"cafe\\u0301"}}}},"children":[{"type":"text","value":"ok"}]}]}', 'Attributes Crdt Non-NFC'),
+    ),
+    expect: rejectOnly('CDX-E-PART-STRING-NOT-NFC'),
+  },
+  {
+    name: 'integrity-error-attributes-crdt-duplicates-block-id',
+    description: 'A `crdt` on a typed object beneath `attributes` holds a paragraph whose id repeats a block\'s. Canonicalization keeps that field, so the id is defined twice. INTEGRITY-ERROR.',
+    layer: 'document',
+    requires: ['container', 'document'],
+    clause: 'Document Hashing section 4.3.1 items 1 and 5; Anchors and References section 7.2',
+    recipe: documentArchive(
+      manifestJson({ content: { path: 'content/document.json', hash: 'sha256:6daf7c5f3722541984fa8a52dd2be839a9f4a4a941537c042168258ef91e5b92' } }),
+      contentBody('{"version":"0.1","blocks":[{"type":"paragraph","id":"p","attributes":{"semantic":{"@type":"Q","m":{"type":"paragraph","crdt":{"shadow":{"type":"paragraph","id":"p"}}}}},"children":[{"type":"text","value":"ok"}]}]}', 'Attributes Crdt Duplicate Id'),
+    ),
+    expect: {
+      documentDisposition: { atLeast: 'INTEGRITY-ERROR', atMost: 'REJECT' },
+      findings: [{ code: 'CDX-E-ID-COLLISION', atLeast: 'INTEGRITY-ERROR', atMost: 'REJECT' }],
+    },
+  },
+  {
+    name: 'integrity-error-footnotes-differ-in-attributes-crdt',
+    description: 'Two footnote marks on one text node carry the same `anchor` id. Their bodies differ only beneath `attributes`, in a `crdt` on a typed object. That is a difference in content, so the marks are not duplicates and the id is defined twice. INTEGRITY-ERROR.',
+    layer: 'document',
+    requires: ['container', 'document'],
+    clause: 'Document Hashing section 4.3.1 items 1, 3 and 5; Anchors and References section 7.2',
+    recipe: documentArchive(
+      manifestJson({ content: { path: 'content/document.json', hash: 'sha256:0ad26f28ba067abf06ce819fbe4c2bbeca6ed3f3291615359dd54cc9b969d1df' } }),
+      contentBody('{"version":"0.1","blocks":[{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"presentation:footnote","content":[{"type":"text","value":"f","attributes":{"semantic":{"@type":"Q","note":{"type":"paragraph","crdt":{"seq":1}}}},"marks":[{"type":"anchor","id":"a"}]}]},{"type":"presentation:footnote","content":[{"type":"text","value":"f","attributes":{"semantic":{"@type":"Q","note":{"type":"paragraph"}}},"marks":[{"type":"anchor","id":"a"}]}]}]}]}]}', 'Attributes Crdt Differs'),
+    ),
+    expect: {
+      documentDisposition: { atLeast: 'INTEGRITY-ERROR', atMost: 'REJECT' },
+      findings: [{ code: 'CDX-E-ID-COLLISION', atLeast: 'INTEGRITY-ERROR', atMost: 'REJECT' }],
+    },
+  },
+  {
     name: 'warn-asset-reference-dangling-in-mark-content',
     description: 'The dangling `image` sits inside a footnote mark\'s `content`. The reference is resolved there as in any block content, so it makes the document identity uncomputable and must be reported: a reader that skips it leaves the document ID unverified and says nothing.',
     layer: 'document',
@@ -2776,6 +2818,18 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
     recipe: documentArchive(
       manifestJson({ content: { path: 'content/document.json', hash: 'sha256:257591a5dd48724f661e01e7246228be26dbe1ec946eb48955ca68d9f6dac98c' } }),
       contentBody('{"version":"0.1","blocks":[{"type":"vendor:grid","rows":[[{"type":"book","id":"k"}]]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"link","href":"#k"}]}]}]}', 'Anchor Into Extension Nested Array'),
+    ),
+    expect: warnOnly('CDX-E-ANCHOR-DANGLING'),
+  },
+  {
+    name: 'warn-anchor-into-extension-data-crdt',
+    description: 'A `link` mark targets an id that is defined only inside a `crdt` on a typed object in an extension block\'s own `data`. Canonicalization removes that field, so the anchor dangles. WARNING.',
+    layer: 'document',
+    requires: ['container', 'document'],
+    clause: 'Document Hashing section 4.3.1 items 1 and 5; Anchors and References sections 4, 7.2; State Machine section 5.4.2',
+    recipe: documentArchive(
+      manifestJson({ content: { path: 'content/document.json', hash: 'sha256:bd75cc4497a50cc7f1c0c9e0f5ba46f8164686b564af0796ea71d384bc71f4ae' } }),
+      contentBody('{"version":"0.1","blocks":[{"type":"vendor:widget","data":{"m":{"type":"paragraph","crdt":{"shadow":{"type":"paragraph","id":"k"}}}}},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"link","href":"#k"}]}]}]}', 'Anchor Into Extension Crdt'),
     ),
     expect: warnOnly('CDX-E-ANCHOR-DANGLING'),
   },

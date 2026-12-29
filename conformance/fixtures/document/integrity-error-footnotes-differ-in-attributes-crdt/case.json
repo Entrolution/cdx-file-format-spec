@@ -1,0 +1,38 @@
+{
+  "description": "Two footnote marks on one text node carry the same `anchor` id. Their bodies differ only beneath `attributes`, in a `crdt` on a typed object. That is a difference in content, so the marks are not duplicates and the id is defined twice. INTEGRITY-ERROR.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document"
+  ],
+  "clause": "Document Hashing section 4.3.1 items 1, 3 and 5; Anchors and References section 7.2",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:0ad26f28ba067abf06ce819fbe4c2bbeca6ed3f3291615359dd54cc9b969d1df\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"}}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"presentation:footnote\",\"content\":[{\"type\":\"text\",\"value\":\"f\",\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"note\":{\"type\":\"paragraph\",\"crdt\":{\"seq\":1}}}},\"marks\":[{\"type\":\"anchor\",\"id\":\"a\"}]}]},{\"type\":\"presentation:footnote\",\"content\":[{\"type\":\"text\",\"value\":\"f\",\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"note\":{\"type\":\"paragraph\"}}},\"marks\":[{\"type\":\"anchor\",\"id\":\"a\"}]}]}]}]}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Attributes Crdt Differs\",\"creator\":\"A. Author\"}}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "INTEGRITY-ERROR",
+      "atMost": "REJECT"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-ID-COLLISION",
+        "atLeast": "INTEGRITY-ERROR",
+        "atMost": "REJECT"
+      }
+    ]
+  }
+}
