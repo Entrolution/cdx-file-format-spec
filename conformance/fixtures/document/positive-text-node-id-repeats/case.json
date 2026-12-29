@@ -1,0 +1,32 @@
+{
+  "description": "Text nodes in `children`, in a subfigure's `caption` and in the root `blocks` array repeat the id of a block, an `anchor` mark or the subfigure. A text node's id is not compared for duplicates, and the link to `#p` resolves to the block.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document"
+  ],
+  "clause": "Document Hashing section 4.3.1 item 5; Anchors and References section 4",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:594f104b0fd7ef5fbfde609abc52ef24c24e919dec7363203359931e4448c5d6\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"}}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"id\":\"p\",\"children\":[{\"type\":\"text\",\"value\":\"a\",\"id\":\"p\"},{\"type\":\"text\",\"value\":\"b\",\"id\":\"q\",\"marks\":[{\"type\":\"anchor\",\"id\":\"q\"}]},{\"type\":\"text\",\"value\":\"c\",\"id\":\"p\"}]},{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"see\",\"marks\":[{\"type\":\"link\",\"href\":\"#p\"}]}]},{\"type\":\"figure\",\"subfigures\":[{\"id\":\"s\",\"caption\":[{\"type\":\"text\",\"value\":\"d\",\"id\":\"s\"}],\"children\":[{\"type\":\"math\",\"format\":\"latex\",\"value\":\"x\",\"display\":true}]}]},{\"type\":\"text\",\"value\":\"e\",\"id\":\"p\"}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Text Node Id Repeats\",\"creator\":\"A. Author\"}}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "IGNORE",
+      "atMost": "IGNORE"
+    },
+    "findings": []
+  }
+}

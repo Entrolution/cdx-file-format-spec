@@ -1447,6 +1447,30 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
     expect: CLEAN,
   },
   {
+    name: 'positive-text-node-id-repeats',
+    description: 'Text nodes in `children`, in a subfigure\'s `caption` and in the root `blocks` array repeat the id of a block, an `anchor` mark or the subfigure. A text node\'s id is not compared for duplicates, and the link to `#p` resolves to the block.',
+    layer: 'document',
+    requires: ['container', 'document'],
+    clause: 'Document Hashing section 4.3.1 item 5; Anchors and References section 4',
+    recipe: documentArchive(
+      manifestJson({ content: { path: 'content/document.json', hash: 'sha256:594f104b0fd7ef5fbfde609abc52ef24c24e919dec7363203359931e4448c5d6' } }),
+      contentBody('{"version":"0.1","blocks":[{"type":"paragraph","id":"p","children":[{"type":"text","value":"a","id":"p"},{"type":"text","value":"b","id":"q","marks":[{"type":"anchor","id":"q"}]},{"type":"text","value":"c","id":"p"}]},{"type":"paragraph","children":[{"type":"text","value":"see","marks":[{"type":"link","href":"#p"}]}]},{"type":"figure","subfigures":[{"id":"s","caption":[{"type":"text","value":"d","id":"s"}],"children":[{"type":"math","format":"latex","value":"x","display":true}]}]},{"type":"text","value":"e","id":"p"}]}', 'Text Node Id Repeats'),
+    ),
+    expect: CLEAN,
+  },
+  {
+    name: 'warn-anchor-to-text-node-id',
+    description: 'A `link` mark\'s `href` is `#t`, and `t` is the id of a text node only. That id is not in the namespace a Content Anchor resolves against, so the anchor dangles.',
+    layer: 'document',
+    requires: ['container', 'document'],
+    clause: 'Document Hashing section 4.3.1 item 5; Anchors and References sections 4, 7.2; State Machine section 5.4.2',
+    recipe: documentArchive(
+      manifestJson({ content: { path: 'content/document.json', hash: 'sha256:c02f8fc26807a968d5bb59e6b89d4369af4c94c87f4fccecd0582c2d9de9e732' } }),
+      contentBody('{"version":"0.1","blocks":[{"type":"paragraph","children":[{"type":"text","value":"a","id":"t"},{"type":"text","value":"see","marks":[{"type":"link","href":"#t"}]}]}]}', 'Anchor To Text Node Id'),
+    ),
+    expect: warnOnly('CDX-E-ANCHOR-DANGLING'),
+  },
+  {
     name: 'positive-annotation-anchor-resolved',
     description: 'A core annotations file whose comment anchors at a block the content does define. The positive control for the out-of-hash anchor row: a reader that resolved annotation anchors against the wrong namespace, or failed to resolve them at all in the clean direction, would emit a spurious WARNING here. CLEAN.',
     layer: 'document',

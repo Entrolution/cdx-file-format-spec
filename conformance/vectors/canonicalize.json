@@ -1378,6 +1378,17 @@
       },
       "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"children\":[],\"id\":\"b0\",\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
       "expectedId": "sha256:c40860f910360c43c038b8d017178a4d4a16f70cf888c6fb66e48d5bc5598e71"
+    },
+    {
+      "name": "text-node-id-repeats-other-ids",
+      "description": "Text nodes in `children`, in a subfigure's `caption` and in the root `blocks` array, whose ids repeat a block's id, an `anchor` mark's id, the subfigure's id and each other. A text node's id is not compared for duplicates and is kept as authored, while the block, the mark, the subfigure and the link to the block are relabeled (§4.3.1 items 4 and 5).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"id\":\"p\",\"children\":[{\"type\":\"text\",\"value\":\"a\",\"id\":\"p\"},{\"type\":\"text\",\"value\":\"b\",\"id\":\"q\",\"marks\":[{\"type\":\"anchor\",\"id\":\"q\"}]},{\"type\":\"text\",\"value\":\"c\",\"id\":\"p\"}]},{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"see\",\"marks\":[{\"type\":\"link\",\"href\":\"#p\"}]}]},{\"type\":\"figure\",\"subfigures\":[{\"id\":\"s\",\"caption\":[{\"type\":\"text\",\"value\":\"d\",\"id\":\"s\"}],\"children\":[{\"type\":\"math\",\"format\":\"latex\",\"value\":\"x\",\"display\":true}]}]},{\"type\":\"text\",\"value\":\"e\",\"id\":\"p\"}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"children\":[{\"id\":\"p\",\"type\":\"text\",\"value\":\"a\"},{\"id\":\"q\",\"marks\":[{\"id\":\"b1\",\"type\":\"anchor\"}],\"type\":\"text\",\"value\":\"b\"},{\"id\":\"p\",\"type\":\"text\",\"value\":\"c\"}],\"id\":\"b0\",\"type\":\"paragraph\"},{\"children\":[{\"marks\":[{\"href\":\"#b0\",\"type\":\"link\"}],\"type\":\"text\",\"value\":\"see\"}],\"type\":\"paragraph\"},{\"subfigures\":[{\"caption\":[{\"id\":\"s\",\"type\":\"text\",\"value\":\"d\"}],\"children\":[{\"display\":true,\"format\":\"latex\",\"type\":\"math\",\"value\":\"x\"}],\"id\":\"b2\"}],\"type\":\"figure\"},{\"id\":\"p\",\"type\":\"text\",\"value\":\"e\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:f9ca6bf8d7a6525a0d19a34c0118eae92af45e57e80012f8d09e0c91e8072371"
     }
   ]
 }
