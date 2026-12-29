@@ -434,8 +434,7 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
         // B1b-3c-1a: §4.3.2's stored-byte TEXT invariants over the metadata half of the
         // hashed basis. Scoped to the PROJECTED terms alone — §4.3.1 keeps only these five,
         // so a non-NFC `terms.rights` never enters the document ID and must not reject the
-        // document. This is the same scope `validateStoredByteInvariants` sees, which
-        // receives `{content, metadata}` with `metadata` already projected.
+        // document. This is the same scope `validateStoredByteInvariants` sees.
         const terms = isPlainObject(dc.value) && isPlainObject(dc.value.terms) ? dc.value.terms : {};
         for (const term of [...PROJECTED_STRING_TERMS, ...PROJECTED_ARRAY_TERMS]) {
           const violation = collectStoredTextViolations(terms[term]);

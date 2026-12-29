@@ -339,8 +339,11 @@ export function canonicalContent(parts: DocumentParts, options: CanonicalizeOpti
   // Validate stored-byte invariants (NFC, well-formed Unicode, safe integers) on
   // the transformed content *before* alpha-renaming, so the original id bytes are
   // checked before §4.3.1's relabeling replaces them with canonical names.
-  const projected = { content: canonicalizedContent, metadata };
-  if (validate) validateStoredByteInvariants(projected);
+  if (validate) {
+    // Separately: under the envelope's `content` key an array root would read as block content.
+    validateStoredByteInvariants(canonicalizedContent);
+    validateStoredByteInvariants(metadata);
+  }
 
   // Canonicalize identifiers: relabel block/anchor ids to position-based names
   // and rewrite the Content Anchor URI references to them (§4.3.1 item 5).
