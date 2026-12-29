@@ -1,0 +1,38 @@
+{
+  "description": "Two extension bibliographies cite the same work, each in a `citation` array of typed objects, and the key also equals a paragraph id. Items of an array section 4.3.1 item 5 does not name are outside the shared identifier namespace, so nothing collides. The link resolves to the paragraph. Only the unknown extension type is reported: IGNORE.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document"
+  ],
+  "clause": "Document Hashing section 4.3.1 item 5; Anchors and References section 4",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:eada20a44ffeecef8e5474f88eb8d3d709a8eda0de4a457c503747ff39a96cd1\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"}}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"vendor:refs\",\"citation\":[{\"id\":\"k\",\"type\":\"book\"}]},{\"type\":\"vendor:refs\",\"citation\":[{\"id\":\"k\",\"type\":\"book\"}]},{\"type\":\"paragraph\",\"id\":\"k\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"link\",\"href\":\"#k\"}]}]}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Extension Array Shared Key\",\"creator\":\"A. Author\"}}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "IGNORE",
+      "atMost": "IGNORE"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-BLOCK-TYPE-UNKNOWN-NAMESPACED",
+        "atLeast": "IGNORE",
+        "atMost": "IGNORE"
+      }
+    ]
+  }
+}

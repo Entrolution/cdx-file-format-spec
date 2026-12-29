@@ -873,7 +873,7 @@ export function collectDefinedIds(content: unknown, options: CollectOptions = {}
   walkContentNodes(
     content,
     (node, ctx) => {
-      const id = definedId(node, ctx.inMarks, ctx.inArray, ctx.parentKey);
+      const id = definedId(node, ctx.inMarks, ctx.inArray, ctx.parentKey, ctx.blocked);
       if (id === undefined) return;
       if (seen.has(id)) duplicates.push(id);
       else {
@@ -1117,17 +1117,7 @@ function dedupMarks(marks: unknown[], comparison: TransformPass, blocked: boolea
  * (block-id purity). Runs as the final transform, on the already strip/resolve/
  * marks/merge-canonicalized content; a pure function of that structure.
  *
- * Namespace (relabeled): the `id` of every block (a typed object outside a `marks`
- * array), the `id` of every `anchor` mark, and the `id` of every in-content
- * sub-block element reached as an array item — an academic equation line (in
- * `lines`) and a `subfigure` (in `subfigures`), which carry no block `type`. These
- * share one uniqueness-checked identifier namespace (Anchors & References §4).
- * Membership is keyed on WHERE a node sits, not merely its shape (see `definedId`):
- * an id in a SEPARATE namespace is left as authored — a `semantic:bibliography`
- * entry's CSL citation key (in `entries`; referenced by a `citation` mark), any
- * id-bearing item an extension block carries in its own data array, and a singular
- * named sub-object such as a signature block's `signer` (a Person identifier, not a
- * content-anchor target) — are not relabeled.
+ * `definedId` decides which ids are in the namespace (§4.3.1 item 5).
  *
  * References rewritten: Content Anchor URIs (`#id[/offset]`) in an enumerated set
  * of reference fields. Identifiers that address OTHER namespaces — footnote /
@@ -1202,28 +1192,23 @@ function alphaRenameIds(content: unknown): unknown {
   // while the identical reference beside one real id was rejected. Both documents
   // this PR makes common (only preserved ids, or none) take that path.
   const map = new Map(ids.filter((id) => !preserved.has(id)).map((id, i) => [id, `b${i}`]));
-  return rewriteIds(content, map, false, false, undefined);
+  return rewriteIds(content, map, false, false, undefined, false);
 }
 
-/**
- * Field keys whose ARRAY items are relabeled sub-block ids even though they carry
- * no block `type`: an equation group's `lines` (equation lines) and a figure's
- * `subfigures` (§4.3.1 item 5). This is the EXHAUSTIVE set of untyped sub-block id
- * arrays — an untyped id-bearing array item reached through any other key (an id an
- * extension block carries in its own data array) addresses a separate namespace and
- * is left as authored.
- */
-const SUB_BLOCK_ID_ARRAYS = new Set(['lines', 'subfigures']);
+/** Arrays whose items carry a sub-block id though they have no block `type` (§4.3.1 item 5). */
+export const SUB_BLOCK_ID_ARRAYS: ReadonlySet<string> = new Set(['lines', 'subfigures']);
 
 /**
- * Field keys carrying a block's opaque DATA payload of id-bearing objects whose ids
- * belong to a SEPARATE identifier namespace, not the content-anchor namespace: a
- * `semantic:bibliography` block's CSL `entries`, whose `id` is a citation key
- * (referenced by a `citation` mark's `refs`, left as authored — §4.3.1 item 5). A
- * bibliography entry carries a CSL `type` (`article-journal`, …) so it is shaped
- * like a block; the enclosing key is what distinguishes it from one.
+ * Arrays whose typed items have an id in the shared namespace (§4.3.1 item 5).
+ * Checked by scripts/check-block-content-positions.ts.
  */
-const DATA_PAYLOAD_ID_ARRAYS = new Set(['entries']);
+export const ID_ARRAYS: ReadonlySet<string> = new Set([...BLOCK_CONTENT_KEYS, 'exercises', ...SUB_BLOCK_ID_ARRAYS]);
+
+/**
+ * Arrays whose typed items stay outside the namespace beneath `attributes` too: a CSL entry's
+ * id is a citation key (§4.3.1 item 5).
+ */
+const DATA_PAYLOAD_ID_ARRAYS: ReadonlySet<string> = new Set(['entries']);
 
 /**
  * Block types whose `id` is IN the shared identifier namespace but is left as
@@ -1253,22 +1238,16 @@ const DATA_PAYLOAD_ID_ARRAYS = new Set(['entries']);
 export const PRESERVED_ID_BLOCK_TYPES: ReadonlySet<string> = new Set(['semantic:term', 'semantic:footnote']);
 
 /**
- * The in-namespace id this node defines, if any — restricted to the EXHAUSTIVE
- * shared identifier namespace of §4.3.1 item 5 (blocks, `anchor` marks, equation
- * `lines`, and `subfigures`), keyed on WHERE the node sits (`parentKey`, the field
- * it was reached through), not merely its shape.
- *
- * Inside a `marks` array only an `anchor` mark contributes an id (other marks
- * address separate namespaces). Outside `marks`: a typed object contributes its
- * `id` as a block, UNLESS it is a data-payload entry (a CSL `bibliographyEntry` in
- * an `entries` array — a citation key, not a content-anchor target); and an untyped
- * object contributes its `id` only as a sub-block array item of `lines` or
- * `subfigures`. A structural heuristic (`has a type` OR `is any array item`) would
- * instead admit a bibliography entry (or any id-bearing item an extension carries in
- * a data array), relabeling a citation key into the block namespace — a wrong
- * document ID and a hash collision.
+ * The in-namespace id this node defines, if any (§4.3.1 item 5). Keyed on the field the node
+ * was reached through: a CSL entry carries a `type`, so shape alone cannot tell it from a block.
  */
-function definedId(obj: Record<string, unknown>, inMarks: boolean, inArray: boolean, parentKey: string | undefined): string | undefined {
+function definedId(
+  obj: Record<string, unknown>,
+  inMarks: boolean,
+  inArray: boolean,
+  parentKey: string | undefined,
+  blocked: boolean,
+): string | undefined {
   if (inMarks) {
     return obj.type === 'anchor' && typeof obj.id === 'string' ? obj.id : undefined;
   }
@@ -1282,8 +1261,11 @@ function definedId(obj: Record<string, unknown>, inMarks: boolean, inArray: bool
   if (obj.type === 'text') return undefined;
   const namedArrayItem = inArray && parentKey !== undefined;
   if (typeof obj.type === 'string') {
-    // A typed object is a content block unless it is an item of a data-payload array.
-    return namedArrayItem && DATA_PAYLOAD_ID_ARRAYS.has(parentKey) ? undefined : obj.id;
+    if (!namedArrayItem) return obj.id;
+    // Beneath `attributes` an id is never relabeled, so membership there costs no document ID
+    // and keeps a duplicate visible.
+    const member = blocked ? !DATA_PAYLOAD_ID_ARRAYS.has(parentKey) : ID_ARRAYS.has(parentKey);
+    return member ? obj.id : undefined;
   }
   // An untyped id-bearing object is in the namespace only as a `lines`/`subfigures`
   // sub-block array item; any other untyped array item addresses a separate namespace.
@@ -1310,9 +1292,16 @@ function isAnchorRefMark(type: unknown): boolean {
  * State Machine §5.4.2 row an out-of-range POSITION defect takes, so a field
  * known here and unknown there has no row at all.
  */
-function rewriteIds(value: unknown, map: Map<string, string>, inMarks: boolean, inArray: boolean, parentKey: string | undefined): unknown {
+function rewriteIds(
+  value: unknown,
+  map: Map<string, string>,
+  inMarks: boolean,
+  inArray: boolean,
+  parentKey: string | undefined,
+  blocked: boolean,
+): unknown {
   if (Array.isArray(value)) {
-    return value.map((v) => rewriteIds(v, map, inMarks, true, parentKey));
+    return value.map((v) => rewriteIds(v, map, inMarks, true, parentKey, blocked));
   }
   if (!isPlainObject(value)) return value;
 
@@ -1330,10 +1319,10 @@ function rewriteIds(value: unknown, map: Map<string, string>, inMarks: boolean, 
   // `walkContentNodes`, so namespace membership does not move.
   for (const key of Object.keys(obj)) {
     if (key === 'marks' && Array.isArray(obj[key])) {
-      const rewritten = (obj[key] as unknown[]).map((m) => rewriteIds(m, map, true, true, 'marks'));
+      const rewritten = (obj[key] as unknown[]).map((m) => rewriteIds(m, map, true, true, 'marks', blocked));
       obj[key] = type === 'text' ? sortDedupMarks(rewritten) : rewritten;
     } else {
-      obj[key] = rewriteIds(obj[key], map, false, false, key);
+      obj[key] = rewriteIds(obj[key], map, false, false, key, blocked || key === CONTENT_BARRIER_KEY);
     }
   }
 
@@ -1351,7 +1340,7 @@ function rewriteIds(value: unknown, map: Map<string, string>, inMarks: boolean, 
     // data-payload id (a bibliography entry key) that happens to equal a relabeled
     // block's original id is left as authored rather than rewritten to that block's
     // canonical name.
-    const defined = definedId(obj, false, inArray, parentKey);
+    const defined = definedId(obj, false, inArray, parentKey, blocked);
     if (defined !== undefined) {
       obj.id = renameId(defined, map);
     }

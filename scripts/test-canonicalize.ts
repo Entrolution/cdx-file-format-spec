@@ -14,6 +14,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import {
   CanonicalizationError,
+  ID_ARRAYS,
   MAX_CANONICALIZATION_DEPTH,
   algorithmOf,
   buildAssetMap,
@@ -1326,6 +1327,23 @@ test('relabel: an id in an extension block\'s own data array (not `lines`/`subfi
   assert.equal(blocks[0].id, 'b0'); // heading block id → relabeled
   assert.equal(blocks[1].id, 'b1'); // extension block id → relabeled
   assert.equal(blocks[1].items[0].id, 'k'); // untyped id in a non-sub-block array → verbatim
+});
+
+test('relabel: a typed item of an extension array is relabeled only under a listed name', () => {
+  const item = (field: string) => (canonContent({
+    content: { version: '0.1', blocks: [{ type: 'x:holder', [field]: [{ type: 'paragraph', id: 'k', children: [] }] }] },
+  }).blocks[0][field] as { id: string }[])[0].id;
+  for (const field of ID_ARRAYS) assert.equal(item(field), 'b0', field);
+  for (const field of ['citation', 'items', 'entries', 'fallback']) assert.equal(item(field), 'k', field);
+});
+
+test('relabel: under `attributes` a typed array item is preserved and still a duplicate', () => {
+  const content = (field: string) => ({ version: '0.1', blocks: [
+    { type: 'paragraph', id: 'k', children: [] },
+    { type: 'paragraph', attributes: { semantic: { '@type': 'Q', [field]: [{ type: 'book', id: 'k' }] } }, children: [] },
+  ] });
+  assert.throws(() => canonContent({ content: content('citation') }), /duplicate id "k"/);
+  assert.equal(canonContent({ content: content('entries') }).blocks[1].attributes.semantic.entries[0].id, 'k');
 });
 
 test('relabel: a duplicate id in the shared identifier namespace is rejected', () => {

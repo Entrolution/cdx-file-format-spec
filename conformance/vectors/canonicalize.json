@@ -1136,6 +1136,104 @@
         }
       },
       "expectReject": true
+    },
+    {
+      "name": "extension-array-key-significant-a",
+      "description": "A typed item of an extension block's `citation` array. No rule names that array, so the item's id is content and stays as authored; the pair with key jones2019 has a different document id (§4.3.1 item 5).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"vendor:refs\",\"id\":\"r\",\"citation\":[{\"id\":\"smith2020\",\"type\":\"book\"}]},{\"type\":\"paragraph\",\"id\":\"p\",\"children\":[]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"citation\":[{\"id\":\"smith2020\",\"type\":\"book\"}],\"id\":\"b0\",\"type\":\"vendor:refs\"},{\"children\":[],\"id\":\"b1\",\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:b09afdbb73783b5e44f1b8c3d6f834ab912ea1fa65229c320327a9668a5d2d44"
+    },
+    {
+      "name": "extension-array-key-significant-b",
+      "description": "The same document with key jones2019: a different document id (§4.3.1 item 5).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"vendor:refs\",\"id\":\"r\",\"citation\":[{\"id\":\"jones2019\",\"type\":\"book\"}]},{\"type\":\"paragraph\",\"id\":\"p\",\"children\":[]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"citation\":[{\"id\":\"jones2019\",\"type\":\"book\"}],\"id\":\"b0\",\"type\":\"vendor:refs\"},{\"children\":[],\"id\":\"b1\",\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:fa194e45483ec60fbecf4b5b947b5c490ceb59c41d36f382aaf08c65513c3064"
+    },
+    {
+      "name": "extension-array-key-equals-block-id",
+      "description": "A typed item of an extension array has the same id as a paragraph. The item is outside the namespace, so this is no duplicate: the paragraph is relabeled, a link to it follows, and the item keeps its id (§4.3.1 item 5).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"vendor:refs\",\"citation\":[{\"id\":\"p\",\"type\":\"book\"}]},{\"type\":\"paragraph\",\"id\":\"p\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"link\",\"href\":\"#p\"}]}]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"citation\":[{\"id\":\"p\",\"type\":\"book\"}],\"type\":\"vendor:refs\"},{\"children\":[{\"marks\":[{\"href\":\"#b0\",\"type\":\"link\"}],\"type\":\"text\",\"value\":\"x\"}],\"id\":\"b0\",\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:e2e0f8d1de5e3a76a788a16eddbb2bae38abcb752dbffd0fe34ff87a42226d2e"
+    },
+    {
+      "name": "relabel-exercise-in-exercise-set",
+      "description": "An exercise in an `academic:exercise-set` `exercises` array is a block and is relabeled, though item 4 does not list that array (§4.3.1 item 5).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"academic:exercise-set\",\"id\":\"set\",\"exercises\":[{\"type\":\"academic:exercise\",\"id\":\"ex\",\"children\":[]}]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"exercises\":[{\"children\":[],\"id\":\"b1\",\"type\":\"academic:exercise\"}],\"id\":\"b0\",\"type\":\"academic:exercise-set\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:f15cec1a3af3d99deda76d34e76d5ce53381f2f92a16718739ce94a6b4269d7b"
+    },
+    {
+      "name": "relabel-block-on-singular-field",
+      "description": "A block held by a singular field, here a form control's `fallback`, is relabeled: the array rule does not concern it (§4.3.1 item 5).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"forms:textInput\",\"id\":\"f\",\"name\":\"n\",\"label\":\"L\",\"fallback\":{\"type\":\"paragraph\",\"id\":\"fb\",\"children\":[]}}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"fallback\":{\"children\":[],\"id\":\"b1\",\"type\":\"paragraph\"},\"id\":\"b0\",\"label\":\"L\",\"name\":\"n\",\"type\":\"forms:textInput\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:73e1881a0f0717e0d6a20e5482ef2f00ac653bf416c73886cec67507b2c3beda"
+    },
+    {
+      "name": "reject-attributes-array-item-duplicates-block-id",
+      "description": "Beneath `attributes` the id of a typed item of a `citation` array is a member of the namespace, so repeating a block's id is a duplicate (§4.3.1 item 5).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"id\":\"dup\",\"children\":[]},{\"type\":\"paragraph\",\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"citation\":[{\"id\":\"dup\",\"type\":\"book\"}]}},\"children\":[]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectReject": true
+    },
+    {
+      "name": "extension-nested-array-key-one",
+      "description": "A typed item one array deeper, in an extension block's `rows` array of arrays, with id one, which is also the block's id. The inner array has the outer one's field name, so the item's id is content and only the block is relabeled; two gives a different document id (§4.3.1 item 5).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"vendor:grid\",\"id\":\"one\",\"rows\":[[{\"type\":\"book\",\"id\":\"one\"}]]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"id\":\"b0\",\"rows\":[[{\"id\":\"one\",\"type\":\"book\"}]],\"type\":\"vendor:grid\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:6c2a4bbdc966282eb113d447a0daeeea35fac515f9c175fdd78a76f0816580c7"
+    },
+    {
+      "name": "extension-nested-array-key-two",
+      "description": "A typed item one array deeper, in an extension block's `rows` array of arrays, with id two, which is also the block's id. The inner array has the outer one's field name, so the item's id is content and only the block is relabeled; one gives a different document id (§4.3.1 item 5).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"vendor:grid\",\"id\":\"two\",\"rows\":[[{\"type\":\"book\",\"id\":\"two\"}]]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"id\":\"b0\",\"rows\":[[{\"id\":\"two\",\"type\":\"book\"}]],\"type\":\"vendor:grid\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:3e0e3783c74178bb31a513e8d61e0f60f53bdc7a97863b161b0dafaa2129381b"
+    },
+    {
+      "name": "relabel-block-beneath-extension-array-item",
+      "description": "A paragraph in the `children` array of an item of an extension's `panels` array. The item's own id is left as authored; the paragraph is a block, is relabeled, and a link to it follows (§4.3.1 item 5).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"vendor:gallery\",\"panels\":[{\"type\":\"vendor:panel\",\"id\":\"x\",\"children\":[{\"type\":\"paragraph\",\"id\":\"p\",\"children\":[]}]}]},{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"t\",\"marks\":[{\"type\":\"link\",\"href\":\"#p\"}]}]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"panels\":[{\"children\":[{\"children\":[],\"id\":\"b0\",\"type\":\"paragraph\"}],\"id\":\"x\",\"type\":\"vendor:panel\"}],\"type\":\"vendor:gallery\"},{\"children\":[{\"marks\":[{\"href\":\"#b0\",\"type\":\"link\"}],\"type\":\"text\",\"value\":\"t\"}],\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:1b8efa2f66816ef4b040755e508b93fa4716e607bc67e01bc99438c8c679dec7"
     }
   ]
 }
