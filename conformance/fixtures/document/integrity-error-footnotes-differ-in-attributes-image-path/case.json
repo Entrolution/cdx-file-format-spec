@@ -1,0 +1,50 @@
+{
+  "description": "Two footnote marks on one text node carry the same `anchor` id. Their bodies differ only beneath `attributes`, in which of two paths to the same bytes an image-shaped object names. That is a difference in content, so the marks are not duplicates and the id is defined twice. INTEGRITY-ERROR.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document"
+  ],
+  "clause": "Document Hashing section 4.3.1 items 2, 3 and 5; Anchors and References section 7.2",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:97a6abb8c5cb782ae6ea405717629bfc8879bfa56888f4b2370bb75133893797\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"assets\":{\"images\":{\"count\":2,\"totalSize\":124,\"index\":\"assets/images/index.json\",\"hash\":\"sha256:a3b6abe7526ebcc7df52a3211da3e76198b6165cc2e4a48633532e5490cabc61\"}}}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"presentation:footnote\",\"content\":[{\"type\":\"text\",\"value\":\"f\",\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"note\":{\"type\":\"image\",\"src\":\"assets/images/fig1.svg\"}}},\"marks\":[{\"type\":\"anchor\",\"id\":\"a\"}]}]},{\"type\":\"presentation:footnote\",\"content\":[{\"type\":\"text\",\"value\":\"f\",\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"note\":{\"type\":\"image\",\"src\":\"assets/images/fig1-copy.svg\"}}},\"marks\":[{\"type\":\"anchor\",\"id\":\"a\"}]}]}]}]}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Attributes Image Path\",\"creator\":\"A. Author\"}}"
+      },
+      {
+        "name": "assets/images/index.json",
+        "text": "{\"version\":\"0.1\",\"assets\":[{\"id\":\"fig1\",\"path\":\"fig1.svg\",\"type\":\"image/svg+xml\",\"size\":62,\"hash\":\"sha256:a5a035f4bdc412baf68e606049b8953e4295f276ce8e014b6e40e72c8e99bb86\"},{\"id\":\"fig1copy\",\"path\":\"fig1-copy.svg\",\"type\":\"image/svg+xml\",\"size\":62,\"hash\":\"sha256:a5a035f4bdc412baf68e606049b8953e4295f276ce8e014b6e40e72c8e99bb86\"}]}"
+      },
+      {
+        "name": "assets/images/fig1.svg",
+        "text": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\"/>"
+      },
+      {
+        "name": "assets/images/fig1-copy.svg",
+        "text": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\"/>"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "INTEGRITY-ERROR",
+      "atMost": "REJECT"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-ID-COLLISION",
+        "atLeast": "INTEGRITY-ERROR",
+        "atMost": "REJECT"
+      }
+    ]
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "description": "Objects beneath `attributes` shaped like an `image`, a `signature` and a text node with a `link` mark each name an `assets/` path no asset is registered at. None is an asset reference, so nothing is reported. CLEAN.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document"
+  ],
+  "clause": "Document Hashing section 4.3.1 items 2, 3 and 5; Anchors and References section 7.2",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:5ba6342d512fea12c0f2e6a7da2a589e4bd4dfeb1273d6d3fbfbed6aa531cba7\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"}}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"image\":{\"type\":\"image\",\"src\":\"assets/images/gone.svg\"},\"sig\":{\"type\":\"signature\",\"image\":\"assets/images/gone.svg\"},\"note\":{\"type\":\"text\",\"value\":\"d\",\"marks\":[{\"type\":\"link\",\"href\":\"assets/images/gone.svg\"}]}}},\"children\":[]}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Attributes Asset Paths\",\"creator\":\"A. Author\"}}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "IGNORE",
+      "atMost": "IGNORE"
+    },
+    "findings": []
+  }
+}

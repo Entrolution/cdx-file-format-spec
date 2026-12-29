@@ -1229,11 +1229,12 @@ def _resolve_ref_for_comparison(ref, external, asset_map):
 
 def _comparable_mark(mark, asset_map, blocked):
     """One mark of a TEXT node as section 4.3.1 leaves it before identifiers are relabelled:
-    its own link href resolved, its block-content arrays transformed, the rest as authored."""
+    its own link href resolved unless `blocked`, its block-content arrays transformed, the
+    rest as authored."""
     if not isinstance(mark, dict):
         return mark
     out = dict(mark)
-    if mark.get("type") == "link" and isinstance(mark.get("href"), str):
+    if not blocked and mark.get("type") == "link" and isinstance(mark.get("href"), str):
         out["href"] = _resolve_ref_for_comparison(mark["href"], False, asset_map)
     for key in mark:
         if key in BLOCK_CONTENT_KEYS and isinstance(mark[key], list):
@@ -1241,8 +1242,8 @@ def _comparable_mark(mark, asset_map, blocked):
     return out
 
 
-def _comparable_marks(marks, asset_map, blocked):
-    by_jcs = {_jcs(m): m for m in (_comparable_mark(m, asset_map, blocked) for m in marks)}
+def _comparable_marks(marks, asset_map):
+    by_jcs = {_jcs(m): m for m in (_comparable_mark(m, asset_map, False) for m in marks)}
     return [by_jcs[k] for k in sorted(by_jcs)]
 
 
@@ -1266,15 +1267,17 @@ def _comparable(value, asset_map, key=None, blocked=False):
         if _is_derived_field(value, k):
             continue
         if k == "marks" and value.get("type") == "text":
-            if isinstance(v, list):
-                v = _comparable_marks(v, asset_map, blocked)
+            if isinstance(v, list) and blocked:
+                v = [_comparable_mark(m, asset_map, True) for m in v]
+            elif isinstance(v, list):
+                v = _comparable_marks(v, asset_map)
                 if not v:
                     continue
             out[k] = v
             continue
         out[k] = _comparable(v, asset_map, k, blocked or k == CONTENT_BARRIER_KEY)
     field = {"image": "src", "svg": "src", "signature": "image"}.get(value.get("type")) if isinstance(value.get("type"), str) else None
-    if field is not None and isinstance(value.get(field), str):
+    if field is not None and not blocked and isinstance(value.get(field), str):
         out[field] = _resolve_ref_for_comparison(value[field], value.get("external") is True, asset_map)
     return out
 
@@ -1301,7 +1304,7 @@ def _merge_key(node, asset_map=None):
         return None
     marks = node.get("marks")
     if isinstance(marks, list):
-        normalized = _jcs(_comparable_marks(marks, asset_map, False))
+        normalized = _jcs(_comparable_marks(marks, asset_map))
     else:
         normalized = _jcs(marks if marks is not None else [])
     return normalized
@@ -1324,8 +1327,8 @@ def _drop_absorbed_text_nodes(arr, asset_map=None):
 def _walk_content(value, visit, in_marks=False, in_array=False, parent_key=None, at=None, asset_map=None, blocked=False):
     """Raw-content walk reproducing every canon transform that changes which ids exist:
     adjacent merge-eligible text nodes with equal mark sets collapse, marks identical
-    within ONE TEXT NODE's array dedup, and derived fields drop. The last two are scoped
-    like canon's: it normalizes `marks` under `case 'text'` alone (so a non-text node's
+    within ONE TEXT NODE's array dedup outside `attributes`, and derived fields drop. The
+    last two are scoped like canon's: it normalizes `marks` under `case 'text'` alone (so a non-text node's
     duplicate marks genuinely survive), and a derived field carried on such a mark itself
     survives and its ids ARE relabelled. A mark's block-content arrays are block content."""
     if isinstance(value, list):
@@ -1346,10 +1349,10 @@ def _walk_content(value, visit, in_marks=False, in_array=False, parent_key=None,
         child = value[key]
         child_at = _member_at(value, key, at)
         is_marks = key == "marks" and isinstance(child, list)
-        if is_marks and child_at == "array":
+        if is_marks and child_at == "array" and not blocked:
             seen, deduped = set(), []
             for mark in child:
-                k = _jcs(_comparable_mark(mark, asset_map, blocked))
+                k = _jcs(_comparable_mark(mark, asset_map, False))
                 if k not in seen:
                     seen.add(k)
                     deduped.append(mark)
@@ -2091,7 +2094,8 @@ def _asset_reference_findings(data, cd):
     the canonicalizer actually resolves: `image`/`svg` `src` and `signature` `image`
     (honouring `external`), and a `link` mark href taken from the TEXT node that owns it —
     the canonicalizer resolves link hrefs only under `case 'text'`. A mark's block-content
-    arrays are resolved as any block content is. References into an
+    arrays are resolved as any block content is. Nothing beneath `attributes` is resolved
+    (section 4.3.1 item 2). References into an
     unresolvable category are indeterminate and excluded."""
     content = _content_value(data, cd)
     if content is None:
@@ -2133,7 +2137,8 @@ def _asset_reference_findings(data, cd):
                     if isinstance(mk, dict) and mk.get("type") == "link":
                         check(mk.get("href"), False)
         for key, child in node.items():
-            walk(child, _member_at(node, key, at))
+            if key != CONTENT_BARRIER_KEY and not (at is None and _is_derived_field(node, key)):
+                walk(child, _member_at(node, key, at))
 
     walk(content, None)
     return bool(hits)

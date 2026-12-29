@@ -600,26 +600,26 @@ function canon(value: unknown, pass: TransformPass, key: string | null = null, b
         break;
       case 'image':
       case 'svg':
-        if (typeof obj.src === 'string') {
+        if (!blocked && typeof obj.src === 'string') {
           obj.src = pass.resolveAsset(obj.src, obj.external === true);
         }
         break;
       case 'signature':
-        if (typeof obj.image === 'string') {
+        if (!blocked && typeof obj.image === 'string') {
           obj.image = pass.resolveAsset(obj.image, obj.external === true);
         }
         break;
       case 'text':
         if (Array.isArray(obj.marks)) {
-          const normalized = normalizeMarks(obj.marks, pass, blocked); // §4.3.1 item 3
-          if (normalized.length === 0) delete obj.marks; // omit empty (absent ≡ [])
-          else obj.marks = normalized;
+          const marks = blocked ? obj.marks.map((m) => canonMark(m, pass, true)) : normalizeMarks(obj.marks, pass);
+          if (!blocked && marks.length === 0) delete obj.marks; // omit empty (absent ≡ [])
+          else obj.marks = marks;
         }
         break;
     }
   }
 
-  // `normalizeMarks` has already produced a text node's final `marks`.
+  // A text node's `marks` are already final.
   for (const key of Object.keys(obj)) {
     if (type === 'text' && key === 'marks') continue;
     // The barrier STICKS. `attributes.semantic` is a JSON-LD annotation with
@@ -634,13 +634,14 @@ function canon(value: unknown, pass: TransformPass, key: string | null = null, b
 /**
  * Normalize a text node's `marks` (§4.3.1 item 3): canonicalize each mark, then sort by
  * JCS serialization and deduplicate. In that order, because both compare the mark's bytes.
+ * Not for `marks` beneath `attributes`, where item 3 does not apply.
  */
-function normalizeMarks(marks: unknown[], pass: TransformPass, blocked: boolean): unknown[] {
-  return sortDedupMarks(marks.map((m) => canonMark(m, pass, blocked)));
+function normalizeMarks(marks: unknown[], pass: TransformPass): unknown[] {
+  return sortDedupMarks(marks.map((m) => canonMark(m, pass, false)));
 }
 
 /**
- * Canonicalize one mark of a text node: resolve a `link` href, and transform each
+ * Canonicalize one mark of a text node: resolve a `link` href unless `blocked`, and transform each
  * block-content array the mark carries (§4.3.1 item 4). Every other field of a mark is left
  * as authored, a `crdt` on the mark itself included.
  */
@@ -650,7 +651,7 @@ function canonMark(mark: unknown, pass: TransformPass, blocked: boolean): unknow
   const known = seen?.get(mark);
   if (known !== undefined) return known;
   const out = { ...mark };
-  if (out.type === 'link' && typeof out.href === 'string') out.href = pass.resolveAsset(out.href, false);
+  if (!blocked && out.type === 'link' && typeof out.href === 'string') out.href = pass.resolveAsset(out.href, false);
   for (const key of Object.keys(out)) {
     if (isMarkContent(out, key)) out[key] = canon(out[key], pass, key, blocked);
   }
@@ -683,8 +684,7 @@ function memberMarkPosition(node: Record<string, unknown>, key: string, at: Mark
 /**
  * Sort marks by JCS serialization (UTF-16 code-unit order) and remove marks with
  * identical serializations (§4.3.1 item 3). Shared by the marks pipeline and by
- * the post-alpha-rename re-sort, which item 5 requires of every text node
- * unconditionally.
+ * the post-alpha-rename re-sort (item 5).
  */
 function sortDedupMarks(marks: unknown[]): unknown[] {
   const keyed = marks.map((m) => ({ mark: m, jcs: jcsOf(m) }));
@@ -812,8 +812,7 @@ export interface CollectOptions {
    *     with equal canonical mark sets collapse into one, so the absorbed node's marks
    *     — and any `anchor` id they carry — cease to exist;
    *   - MARK DEDUP (§4.3.1 item 3): marks with an identical canonical serialization
-   *     collapse WITHIN one text node's `marks` array — only a `text` node, since
-   *     `canon` normalizes `marks` under `case 'text'` alone;
+   *     collapse WITHIN one text node's `marks` array, unless it is beneath `attributes`;
    *   - DERIVED-FIELD DELETION (§4.3.1 item 1; §4.1a): `crdt` on any typed node,
    *     `measurement` `display`, `codeBlock` `tokens`, so an id inside an opaque `crdt`
    *     payload is not in the namespace. It does not apply to a mark's own fields:
@@ -916,7 +915,8 @@ export interface WalkContext {
    * values (Content Blocks §3.1) whose members are data. An id there is content, not a label:
    * it stays in the uniqueness namespace but is never relabeled, exactly as a
    * PRESERVED_ID_BLOCK_TYPES id is. Removing it from the namespace instead relabels it via
-   * `rewriteIds`, which maps it onto a generated name.
+   * `rewriteIds`, which maps it onto a generated name. `canon` neither resolves an asset
+   * reference nor deduplicates marks here.
    */
   blocked: boolean;
 }
@@ -960,7 +960,8 @@ export function walkContentNodes(
       // array is not a mark collection to the canonicalizer, so treating its members as
       // marks here would resolve references the canonicalizer never rewrites.
       const isMarks = key === 'marks' && Array.isArray(value[key]);
-      const child = raw && isMarks && childAt === 'array' ? dedupMarks(value[key] as unknown[], comparison, blocked) : value[key];
+      const dedups = raw && isMarks && childAt === 'array' && !blocked;
+      const child = dedups ? dedupMarks(value[key] as unknown[], comparison) : value[key];
       walk(child, isMarks, false, key, childAt, childBlocked);
     }
   };
@@ -1025,7 +1026,7 @@ function mergeKeyOf(node: unknown, comparison: TransformPass): string | null {
   try {
     let normalized: unknown;
     if (Array.isArray(marks)) {
-      normalized = normalizeMarks(marks, comparison, false); // never blocked: nothing merges there
+      normalized = normalizeMarks(marks, comparison); // never blocked: nothing merges there
     } else {
       normalized = marks ?? [];
     }
@@ -1093,13 +1094,13 @@ function isDerivedField(node: Record<string, unknown>, key: string): boolean {
  * comparing those would keep an id canon drops. A mark that cannot be serialized is kept,
  * since it cannot be proven a duplicate.
  */
-function dedupMarks(marks: unknown[], comparison: TransformPass, blocked: boolean): unknown[] {
+function dedupMarks(marks: unknown[], comparison: TransformPass): unknown[] {
   const out: unknown[] = [];
   const seen = new Set<string>();
   for (const mark of marks) {
     let key: string;
     try {
-      key = jcsOf(canonMark(mark, comparison, blocked));
+      key = jcsOf(canonMark(mark, comparison, false));
     } catch {
       out.push(mark);
       continue;
@@ -1192,7 +1193,7 @@ function alphaRenameIds(content: unknown): unknown {
   // while the identical reference beside one real id was rejected. Both documents
   // this PR makes common (only preserved ids, or none) take that path.
   const map = new Map(ids.filter((id) => !preserved.has(id)).map((id, i) => [id, `b${i}`]));
-  return rewriteIds(content, map, false, false, undefined, false);
+  return rewriteIds(content, map, false, false, undefined, null, false);
 }
 
 /** Arrays whose items carry a sub-block id though they have no block `type` (§4.3.1 item 5). */
@@ -1298,31 +1299,26 @@ function rewriteIds(
   inMarks: boolean,
   inArray: boolean,
   parentKey: string | undefined,
+  at: MarkPosition,
   blocked: boolean,
 ): unknown {
   if (Array.isArray(value)) {
-    return value.map((v) => rewriteIds(v, map, inMarks, true, parentKey, blocked));
+    return value.map((v) => rewriteIds(v, map, inMarks, true, parentKey, elementMarkPosition(at), blocked));
   }
   if (!isPlainObject(value)) return value;
 
   const obj: Record<string, unknown> = { ...value };
   const type = obj.type;
 
-  // Recurse first; a TEXT node's `marks` array is sorted+deduped after its members are
-  // rewritten. §4.3.1 item 5 requires that of EVERY text node, including one inside a
-  // mark's `content`.
-  //
-  // ONLY a text node's, matching `canon`, which normalizes marks under `case 'text'` alone.
-  // That arm keys on TYPE, not position, so a text-SHAPED object anywhere — a CSL entry, an
-  // extension block's data array, under `attributes` — is normalized too, which #136 covers.
-  // The traversal itself is unchanged: every member is still visited with `inMarks`, matching
-  // `walkContentNodes`, so namespace membership does not move.
+  // Recurse first: rewriting a mark changes the bytes item 3 orders by, so the arrays `canon`
+  // normalized are sorted and deduplicated again (§4.3.1 item 5), and no others.
   for (const key of Object.keys(obj)) {
+    const childAt = memberMarkPosition(obj, key, at);
     if (key === 'marks' && Array.isArray(obj[key])) {
-      const rewritten = (obj[key] as unknown[]).map((m) => rewriteIds(m, map, true, true, 'marks', blocked));
-      obj[key] = type === 'text' ? sortDedupMarks(rewritten) : rewritten;
+      const rewritten = (obj[key] as unknown[]).map((m) => rewriteIds(m, map, true, true, 'marks', elementMarkPosition(childAt), blocked));
+      obj[key] = childAt === 'array' && !blocked ? sortDedupMarks(rewritten) : rewritten;
     } else {
-      obj[key] = rewriteIds(obj[key], map, false, false, key, blocked || key === CONTENT_BARRIER_KEY);
+      obj[key] = rewriteIds(obj[key], map, false, false, key, childAt, blocked || key === CONTENT_BARRIER_KEY);
     }
   }
 

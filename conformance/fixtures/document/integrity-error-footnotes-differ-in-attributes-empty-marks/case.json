@@ -1,0 +1,38 @@
+{
+  "description": "Two footnote marks on one text node carry the same `anchor` id. Their bodies differ only beneath `attributes`, where a text-shaped object has an empty `marks` array in one and none in the other. That is a difference in content, so the marks are not duplicates and the id is defined twice. INTEGRITY-ERROR.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document"
+  ],
+  "clause": "Document Hashing section 4.3.1 items 2, 3 and 5; Anchors and References section 7.2",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:fe0a49381db4b7aa3e9de0a1f255c3d6cf4e43c5397aa5c8eb13d36e9889f65b\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"}}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"presentation:footnote\",\"content\":[{\"type\":\"text\",\"value\":\"f\",\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"note\":{\"type\":\"text\",\"value\":\"d\",\"marks\":[]}}},\"marks\":[{\"type\":\"anchor\",\"id\":\"a\"}]}]},{\"type\":\"presentation:footnote\",\"content\":[{\"type\":\"text\",\"value\":\"f\",\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"note\":{\"type\":\"text\",\"value\":\"d\"}}},\"marks\":[{\"type\":\"anchor\",\"id\":\"a\"}]}]}]}]}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Attributes Empty Marks\",\"creator\":\"A. Author\"}}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "INTEGRITY-ERROR",
+      "atMost": "REJECT"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-ID-COLLISION",
+        "atLeast": "INTEGRITY-ERROR",
+        "atMost": "REJECT"
+      }
+    ]
+  }
+}

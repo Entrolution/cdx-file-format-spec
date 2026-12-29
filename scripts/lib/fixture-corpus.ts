@@ -1592,6 +1592,144 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
     },
   },
   {
+    name: 'positive-attributes-unregistered-asset-paths',
+    description: 'Objects beneath `attributes` shaped like an `image`, a `signature` and a text node with a `link` mark each name an `assets/` path no asset is registered at. None is an asset reference, so nothing is reported. CLEAN.',
+    layer: 'document',
+    requires: ['container', 'document'],
+    clause: 'Document Hashing section 4.3.1 items 2, 3 and 5; Anchors and References section 7.2',
+    recipe: documentArchive(
+      manifestJson({ content: { path: 'content/document.json', hash: 'sha256:5ba6342d512fea12c0f2e6a7da2a589e4bd4dfeb1273d6d3fbfbed6aa531cba7' } }),
+      contentBody('{"version":"0.1","blocks":[{"type":"paragraph","attributes":{"semantic":{"@type":"Q","image":{"type":"image","src":"assets/images/gone.svg"},"sig":{"type":"signature","image":"assets/images/gone.svg"},"note":{"type":"text","value":"d","marks":[{"type":"link","href":"assets/images/gone.svg"}]}}},"children":[]}]}', 'Attributes Asset Paths'),
+    ),
+    expect: CLEAN,
+  },
+  {
+    name: 'integrity-error-attributes-identical-anchor-marks',
+    description: 'Two identical `anchor` marks on a text-shaped object beneath `attributes`. Marks there are not de-duplicated, so the id is defined twice. INTEGRITY-ERROR.',
+    layer: 'document',
+    requires: ['container', 'document'],
+    clause: 'Document Hashing section 4.3.1 items 2, 3 and 5; Anchors and References section 7.2',
+    recipe: documentArchive(
+      manifestJson({ content: { path: 'content/document.json', hash: 'sha256:9028d5e28ef92fcec1c92d6ab7badfbe82c15fe73485f6057bc2f52da23652d1' } }),
+      contentBody('{"version":"0.1","blocks":[{"type":"paragraph","attributes":{"semantic":{"@type":"Q","note":{"type":"text","value":"d","marks":[{"type":"anchor","id":"a"},{"type":"anchor","id":"a"}]}}},"children":[]}]}', 'Attributes Identical Anchors'),
+    ),
+    expect: {
+      documentDisposition: { atLeast: 'INTEGRITY-ERROR', atMost: 'REJECT' },
+      findings: [{ code: 'CDX-E-ID-COLLISION', atLeast: 'INTEGRITY-ERROR', atMost: 'REJECT' }],
+    },
+  },
+  {
+    name: 'integrity-error-footnotes-differ-in-attributes-mark-order',
+    description: 'Two footnote marks on one text node carry the same `anchor` id. Their bodies differ only beneath `attributes`, in the order of a text-shaped object\'s `marks`. That is a difference in content, so the marks are not duplicates and the id is defined twice. INTEGRITY-ERROR.',
+    layer: 'document',
+    requires: ['container', 'document'],
+    clause: 'Document Hashing section 4.3.1 items 2, 3 and 5; Anchors and References section 7.2',
+    recipe: documentArchive(
+      manifestJson({ content: { path: 'content/document.json', hash: 'sha256:74a535acfa9f73073e64eb4221f574fd094f810e1cbcc38a4e24a872c69cf824' } }),
+      contentBody('{"version":"0.1","blocks":[{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"presentation:footnote","content":[{"type":"text","value":"f","attributes":{"semantic":{"@type":"Q","note":{"type":"text","value":"d","marks":["bold","italic"]}}},"marks":[{"type":"anchor","id":"a"}]}]},{"type":"presentation:footnote","content":[{"type":"text","value":"f","attributes":{"semantic":{"@type":"Q","note":{"type":"text","value":"d","marks":["italic","bold"]}}},"marks":[{"type":"anchor","id":"a"}]}]}]}]}]}', 'Attributes Mark Order'),
+    ),
+    expect: {
+      documentDisposition: { atLeast: 'INTEGRITY-ERROR', atMost: 'REJECT' },
+      findings: [{ code: 'CDX-E-ID-COLLISION', atLeast: 'INTEGRITY-ERROR', atMost: 'REJECT' }],
+    },
+  },
+  {
+    name: 'integrity-error-footnotes-differ-in-attributes-image-path',
+    description: 'Two footnote marks on one text node carry the same `anchor` id. Their bodies differ only beneath `attributes`, in which of two paths to the same bytes an image-shaped object names. That is a difference in content, so the marks are not duplicates and the id is defined twice. INTEGRITY-ERROR.',
+    layer: 'document',
+    requires: ['container', 'document'],
+    clause: 'Document Hashing section 4.3.1 items 2, 3 and 5; Anchors and References section 7.2',
+    recipe: documentArchive(
+      manifestJson({
+        content: { path: 'content/document.json', hash: 'sha256:97a6abb8c5cb782ae6ea405717629bfc8879bfa56888f4b2370bb75133893797' },
+        assets: imagesCategory(INDEX_ALIAS_HASH, 2, 124),
+      }),
+      [
+        ...contentBody('{"version":"0.1","blocks":[{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"presentation:footnote","content":[{"type":"text","value":"f","attributes":{"semantic":{"@type":"Q","note":{"type":"image","src":"assets/images/fig1.svg"}}},"marks":[{"type":"anchor","id":"a"}]}]},{"type":"presentation:footnote","content":[{"type":"text","value":"f","attributes":{"semantic":{"@type":"Q","note":{"type":"image","src":"assets/images/fig1-copy.svg"}}},"marks":[{"type":"anchor","id":"a"}]}]}]}]}]}', 'Attributes Image Path'),
+        { name: 'assets/images/index.json', text: INDEX_ALIAS },
+        { name: 'assets/images/fig1.svg', text: FIG1 },
+        { name: 'assets/images/fig1-copy.svg', text: FIG1 },
+      ],
+    ),
+    expect: {
+      documentDisposition: { atLeast: 'INTEGRITY-ERROR', atMost: 'REJECT' },
+      findings: [{ code: 'CDX-E-ID-COLLISION', atLeast: 'INTEGRITY-ERROR', atMost: 'REJECT' }],
+    },
+  },
+  {
+    name: 'integrity-error-footnotes-differ-in-attributes-link-path',
+    description: 'Two footnote marks on one text node carry the same `anchor` id. Their bodies differ only beneath `attributes`, in which of two paths to the same bytes a `link` mark names. That is a difference in content, so the marks are not duplicates and the id is defined twice. INTEGRITY-ERROR.',
+    layer: 'document',
+    requires: ['container', 'document'],
+    clause: 'Document Hashing section 4.3.1 items 2, 3 and 5; Anchors and References section 7.2',
+    recipe: documentArchive(
+      manifestJson({
+        content: { path: 'content/document.json', hash: 'sha256:67957c3d149a1a5a0d7e6dcf577e1180595423663d679a69bd31f1f829c694d9' },
+        assets: imagesCategory(INDEX_ALIAS_HASH, 2, 124),
+      }),
+      [
+        ...contentBody('{"version":"0.1","blocks":[{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"presentation:footnote","content":[{"type":"text","value":"f","attributes":{"semantic":{"@type":"Q","note":{"type":"text","value":"d","marks":[{"type":"link","href":"assets/images/fig1.svg"}]}}},"marks":[{"type":"anchor","id":"a"}]}]},{"type":"presentation:footnote","content":[{"type":"text","value":"f","attributes":{"semantic":{"@type":"Q","note":{"type":"text","value":"d","marks":[{"type":"link","href":"assets/images/fig1-copy.svg"}]}}},"marks":[{"type":"anchor","id":"a"}]}]}]}]}]}', 'Attributes Link Path'),
+        { name: 'assets/images/index.json', text: INDEX_ALIAS },
+        { name: 'assets/images/fig1.svg', text: FIG1 },
+        { name: 'assets/images/fig1-copy.svg', text: FIG1 },
+      ],
+    ),
+    expect: {
+      documentDisposition: { atLeast: 'INTEGRITY-ERROR', atMost: 'REJECT' },
+      findings: [{ code: 'CDX-E-ID-COLLISION', atLeast: 'INTEGRITY-ERROR', atMost: 'REJECT' }],
+    },
+  },
+  {
+    name: 'positive-crdt-asset-path-unresolved',
+    description: 'A `link` mark inside a text node\'s `crdt` names an `assets/` path no asset is registered at. The field is removed before references are resolved, so nothing is reported. CLEAN.',
+    layer: 'document',
+    requires: ['container', 'document'],
+    clause: 'Document Hashing section 4.3.1 items 1 and 2; State Machine section 5.4.2',
+    recipe: documentArchive(
+      manifestJson({ content: { path: 'content/document.json', hash: 'sha256:a81405941474e12554a8f08d3ee83819134d625cb4897645c9f82f2fa217f954' } }),
+      contentBody('{"version":"0.1","blocks":[{"type":"paragraph","children":[{"type":"text","value":"x","crdt":{"type":"text","value":"y","marks":[{"type":"link","href":"assets/images/gone.svg"}]}}]}]}', 'Crdt Asset Path'),
+    ),
+    expect: CLEAN,
+  },
+  {
+    name: 'integrity-error-footnotes-differ-in-attributes-empty-marks',
+    description: 'Two footnote marks on one text node carry the same `anchor` id. Their bodies differ only beneath `attributes`, where a text-shaped object has an empty `marks` array in one and none in the other. That is a difference in content, so the marks are not duplicates and the id is defined twice. INTEGRITY-ERROR.',
+    layer: 'document',
+    requires: ['container', 'document'],
+    clause: 'Document Hashing section 4.3.1 items 2, 3 and 5; Anchors and References section 7.2',
+    recipe: documentArchive(
+      manifestJson({ content: { path: 'content/document.json', hash: 'sha256:fe0a49381db4b7aa3e9de0a1f255c3d6cf4e43c5397aa5c8eb13d36e9889f65b' } }),
+      contentBody('{"version":"0.1","blocks":[{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"presentation:footnote","content":[{"type":"text","value":"f","attributes":{"semantic":{"@type":"Q","note":{"type":"text","value":"d","marks":[]}}},"marks":[{"type":"anchor","id":"a"}]}]},{"type":"presentation:footnote","content":[{"type":"text","value":"f","attributes":{"semantic":{"@type":"Q","note":{"type":"text","value":"d"}}},"marks":[{"type":"anchor","id":"a"}]}]}]}]}]}', 'Attributes Empty Marks'),
+    ),
+    expect: {
+      documentDisposition: { atLeast: 'INTEGRITY-ERROR', atMost: 'REJECT' },
+      findings: [{ code: 'CDX-E-ID-COLLISION', atLeast: 'INTEGRITY-ERROR', atMost: 'REJECT' }],
+    },
+  },
+  {
+    name: 'integrity-error-footnotes-differ-in-attributes-mark-content-path',
+    description: 'Two footnote marks on one text node carry the same `anchor` id. Their bodies differ only beneath `attributes`, in which of two paths to the same bytes an image-shaped object in a mark\'s `content` names. That is a difference in content, so the marks are not duplicates and the id is defined twice. INTEGRITY-ERROR.',
+    layer: 'document',
+    requires: ['container', 'document'],
+    clause: 'Document Hashing section 4.3.1 items 2, 3 and 5; Anchors and References section 7.2',
+    recipe: documentArchive(
+      manifestJson({
+        content: { path: 'content/document.json', hash: 'sha256:4a69ea7557e2b9bd10784d9d4e40b26d151411293b779c094ba19922a3039170' },
+        assets: imagesCategory(INDEX_ALIAS_HASH, 2, 124),
+      }),
+      [
+        ...contentBody('{"version":"0.1","blocks":[{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"presentation:footnote","content":[{"type":"text","value":"f","attributes":{"semantic":{"@type":"Q","note":{"type":"text","value":"d","marks":[{"type":"presentation:footnote","content":[{"type":"image","src":"assets/images/fig1.svg"}]}]}}},"marks":[{"type":"anchor","id":"a"}]}]},{"type":"presentation:footnote","content":[{"type":"text","value":"f","attributes":{"semantic":{"@type":"Q","note":{"type":"text","value":"d","marks":[{"type":"presentation:footnote","content":[{"type":"image","src":"assets/images/fig1-copy.svg"}]}]}}},"marks":[{"type":"anchor","id":"a"}]}]}]}]}]}', 'Attributes Mark Content Path'),
+        { name: 'assets/images/index.json', text: INDEX_ALIAS },
+        { name: 'assets/images/fig1.svg', text: FIG1 },
+        { name: 'assets/images/fig1-copy.svg', text: FIG1 },
+      ],
+    ),
+    expect: {
+      documentDisposition: { atLeast: 'INTEGRITY-ERROR', atMost: 'REJECT' },
+      findings: [{ code: 'CDX-E-ID-COLLISION', atLeast: 'INTEGRITY-ERROR', atMost: 'REJECT' }],
+    },
+  },
+  {
     name: 'warn-asset-reference-dangling-in-mark-content',
     description: 'The dangling `image` sits inside a footnote mark\'s `content`. The reference is resolved there as in any block content, so it makes the document identity uncomputable and must be reported: a reader that skips it leaves the document ID unverified and says nothing.',
     layer: 'document',
