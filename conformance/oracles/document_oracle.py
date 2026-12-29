@@ -662,9 +662,8 @@ def _walk_text_violations(value, out, in_derived=False, at=None, key=None, block
 
     Scope is what canonicalization HASHES: section 5.4.2's rows and both codes bind a
     "hashed object key or string value", and a field canon deletes (crdt, a measurement
-    display, a codeBlock tokens) is not hashed. A TEXT NODE's mark is neither block nor text
-    node, so a derived field carried on one survives canonicalization and IS reported;
-    `at` (see _member_at) tracks that position.
+    display, a codeBlock tokens) is not hashed. _is_deleted says where canon does that; a
+    field of one of those names anywhere else survives canonicalization and IS reported.
     """
     if isinstance(value, str):
         if in_derived:
@@ -697,7 +696,7 @@ def _walk_text_violations(value, out, in_derived=False, at=None, key=None, block
             _walk_text_violations(
                 v,
                 out,
-                in_derived or (at is None and _is_derived_field(value, k)),
+                in_derived or _is_deleted(value, k, at, blocked),
                 _member_at(value, k, at),
                 k,
                 blocked or k == CONTENT_BARRIER_KEY,
@@ -1022,7 +1021,7 @@ def document_id_uncomputable(data, cd):
                 text_ids(x, key, _element_at(at))
         elif isinstance(value, dict):
             for k, x in value.items():
-                if not (at is None and _is_derived_field(value, k)):
+                if not _is_deleted(value, k, at, False):
                     text_ids(x, k, _member_at(value, k, at))
 
     text_ids(labels, None, None)
@@ -1174,8 +1173,7 @@ def _defined_id(node, in_marks, in_array, parent_key, blocked):
 
 
 def _is_derived_field(node, key):
-    """Fields canon deletes before relabelling (§4.3.1 item 1; §4.1a), so ids inside them
-    are not in the namespace at all."""
+    """The fields section 4.3.1 item 1 names. _is_deleted says where it applies."""
     if not isinstance(node.get("type"), str):
         return False
     if key == "crdt":
@@ -1185,6 +1183,12 @@ def _is_derived_field(node, key):
     if key == "tokens":
         return node["type"] == "codeBlock"
     return False
+
+
+def _is_deleted(node, key, at, blocked):
+    """_is_derived_field, where item 1 applies: not in a text node's marks outside their
+    block-content arrays, and not beneath `attributes`."""
+    return at is None and not blocked and _is_derived_field(node, key)
 
 
 def _normalize_path(p):
@@ -1227,34 +1231,34 @@ def _resolve_ref_for_comparison(ref, external, asset_map):
     return "\u0000unresolved-asset" if asset_map is None else "\u0000unresolved-asset:" + path
 
 
-def _comparable_mark(mark, asset_map, blocked):
+def _comparable_mark(mark, asset_map):
     """One mark of a TEXT node as section 4.3.1 leaves it before identifiers are relabelled:
-    its own link href resolved unless `blocked`, its block-content arrays transformed, the
-    rest as authored."""
+    its own link href resolved, its block-content arrays transformed, the rest as authored."""
     if not isinstance(mark, dict):
         return mark
     out = dict(mark)
-    if not blocked and mark.get("type") == "link" and isinstance(mark.get("href"), str):
+    if mark.get("type") == "link" and isinstance(mark.get("href"), str):
         out["href"] = _resolve_ref_for_comparison(mark["href"], False, asset_map)
     for key in mark:
         if key in BLOCK_CONTENT_KEYS and isinstance(mark[key], list):
-            out[key] = _comparable(mark[key], asset_map, key, blocked)
+            out[key] = _comparable(mark[key], asset_map, key)
     return out
 
 
 def _comparable_marks(marks, asset_map):
-    by_jcs = {_jcs(m): m for m in (_comparable_mark(m, asset_map, False) for m in marks)}
+    by_jcs = {_jcs(m): m for m in (_comparable_mark(m, asset_map) for m in marks)}
     return [by_jcs[k] for k in sorted(by_jcs)]
 
 
-def _comparable(value, asset_map, key=None, blocked=False):
+def _comparable(value, asset_map, key=None):
     """Section 4.3.1 items 1 to 4 over raw content, used ONLY to decide whether two marks
-    are equal. Both sides of that comparison go through here, so its key order is immaterial."""
+    are equal. Both sides of that comparison go through here, so its key order is immaterial.
+    None of those items applies beneath `attributes`, which is carried whole."""
     if isinstance(value, list):
         out = []
-        for el in (_comparable(v, asset_map, key, blocked) for v in value):
+        for el in (_comparable(v, asset_map, key) for v in value):
             prev = out[-1] if out else None
-            if (not blocked and key in BLOCK_CONTENT_KEYS and _is_plain_text(el) and _is_plain_text(prev)
+            if (key in BLOCK_CONTENT_KEYS and _is_plain_text(el) and _is_plain_text(prev)
                     and _jcs(prev.get("marks", [])) == _jcs(el.get("marks", []))):
                 prev["value"] += el["value"]
             else:
@@ -1266,18 +1270,19 @@ def _comparable(value, asset_map, key=None, blocked=False):
     for k, v in value.items():
         if _is_derived_field(value, k):
             continue
+        if k == CONTENT_BARRIER_KEY:
+            out[k] = v
+            continue
         if k == "marks" and value.get("type") == "text":
-            if isinstance(v, list) and blocked:
-                v = [_comparable_mark(m, asset_map, True) for m in v]
-            elif isinstance(v, list):
+            if isinstance(v, list):
                 v = _comparable_marks(v, asset_map)
                 if not v:
                     continue
             out[k] = v
             continue
-        out[k] = _comparable(v, asset_map, k, blocked or k == CONTENT_BARRIER_KEY)
+        out[k] = _comparable(v, asset_map, k)
     field = {"image": "src", "svg": "src", "signature": "image"}.get(value.get("type")) if isinstance(value.get("type"), str) else None
-    if field is not None and not blocked and isinstance(value.get(field), str):
+    if field is not None and isinstance(value.get(field), str):
         out[field] = _resolve_ref_for_comparison(value[field], value.get("external") is True, asset_map)
     return out
 
@@ -1327,8 +1332,8 @@ def _drop_absorbed_text_nodes(arr, asset_map=None):
 def _walk_content(value, visit, in_marks=False, in_array=False, parent_key=None, at=None, asset_map=None, blocked=False):
     """Raw-content walk reproducing every canon transform that changes which ids exist:
     adjacent merge-eligible text nodes with equal mark sets collapse, marks identical
-    within ONE TEXT NODE's array dedup outside `attributes`, and derived fields drop. The
-    last two are scoped like canon's: it normalizes `marks` under `case 'text'` alone (so a non-text node's
+    within ONE TEXT NODE's array dedup, and derived fields drop, none of it beneath
+    `attributes`. The last two are scoped like canon's: it normalizes `marks` under `case 'text'` alone (so a non-text node's
     duplicate marks genuinely survive), and a derived field carried on such a mark itself
     survives and its ids ARE relabelled. A mark's block-content arrays are block content."""
     if isinstance(value, list):
@@ -1344,7 +1349,7 @@ def _walk_content(value, visit, in_marks=False, in_array=False, parent_key=None,
         return
     visit(value, in_marks, in_array, parent_key, blocked)
     for key in sorted(value.keys()):
-        if at is None and _is_derived_field(value, key):
+        if _is_deleted(value, key, at, blocked):
             continue
         child = value[key]
         child_at = _member_at(value, key, at)
@@ -1352,7 +1357,7 @@ def _walk_content(value, visit, in_marks=False, in_array=False, parent_key=None,
         if is_marks and child_at == "array" and not blocked:
             seen, deduped = set(), []
             for mark in child:
-                k = _jcs(_comparable_mark(mark, asset_map, False))
+                k = _jcs(_comparable_mark(mark, asset_map))
                 if k not in seen:
                     seen.add(k)
                     deduped.append(mark)
@@ -2137,7 +2142,7 @@ def _asset_reference_findings(data, cd):
                     if isinstance(mk, dict) and mk.get("type") == "link":
                         check(mk.get("href"), False)
         for key, child in node.items():
-            if key != CONTENT_BARRIER_KEY and not (at is None and _is_derived_field(node, key)):
+            if key != CONTENT_BARRIER_KEY and not _is_deleted(node, key, at, False):
                 walk(child, _member_at(node, key, at))
 
     walk(content, None)
@@ -2297,30 +2302,10 @@ def _footnote_findings(data, cd):
             return value
         return None
 
-    def is_derived_field(node, key):
-        """Mirror of `isDerivedField` (canonicalize.ts) — 4.3.1 item 1 and 4.1a.
-
-        Deliberately keyed the same way the canonicalizer keys it, not approximately: canon
-        strips only under a TYPED node, `display` only on a `measurement`, and `tokens` only
-        on a `codeBlock`. An earlier version here erased `crdt`/`tokens` unconditionally and
-        keyed `display` on the enclosing PROPERTY name, which both over- and under-erased
-        against `canonicalContent`. Over-erasure is the harmful direction: it would let the
-        oracle CONFIRM a dangling expectation the reader raised for a different reason.
-        """
-        if not isinstance(node.get("type"), str):
-            return False
-        if key == "crdt":
-            return True
-        if key == "display":
-            return node["type"] == "measurement"
-        if key == "tokens":
-            return node["type"] == "codeBlock"
-        return False
-
-    def walk(node, in_marks, at=None):
+    def walk(node, in_marks, at=None, blocked=False):
         if isinstance(node, list):
             for x in node:
-                walk(x, in_marks, _element_at(at))
+                walk(x, in_marks, _element_at(at), blocked)
             return
         if not isinstance(node, dict):
             return
@@ -2344,9 +2329,9 @@ def _footnote_findings(data, cd):
             #
             # A derived field carried on a TEXT node's mark survives, so the erasure is keyed
             # on `at` and not on `in_marks`, which also fires for a non-text node's `marks`.
-            if at is None and is_derived_field(node, key):
+            if _is_deleted(node, key, at, blocked):
                 continue
-            walk(child, key == "marks" and isinstance(child, list), _member_at(node, key, at))
+            walk(child, key == "marks" and isinstance(child, list), _member_at(node, key, at), blocked or key == CONTENT_BARRIER_KEY)
 
     walk(content, False)
 

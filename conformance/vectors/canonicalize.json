@@ -1302,6 +1302,71 @@
         "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
       },
       "expectReject": true
+    },
+    {
+      "name": "attributes-derived-fields-kept",
+      "description": "Beneath `attributes`, an object shaped like a `measurement` keeps `display`, one shaped like a `codeBlock` keeps `tokens`, and a typed object keeps `crdt` (§4.3.1 item 1).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"id\":\"p\",\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"a\":{\"type\":\"measurement\",\"value\":1,\"display\":\"1 kg\"},\"b\":{\"type\":\"codeBlock\",\"tokens\":[1],\"children\":[]},\"c\":{\"type\":\"paragraph\",\"crdt\":{\"seq\":1},\"children\":[]}}},\"children\":[]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"a\":{\"display\":\"1 kg\",\"type\":\"measurement\",\"value\":1},\"b\":{\"children\":[],\"tokens\":[1],\"type\":\"codeBlock\"},\"c\":{\"children\":[],\"crdt\":{\"seq\":1},\"type\":\"paragraph\"}}},\"children\":[],\"id\":\"b0\",\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:523e19cac330f9e1680bf7e34ae36e13a2fa381a869c302f4180f99b700d1854"
+    },
+    {
+      "name": "attributes-typed-annotation-keeps-crdt",
+      "description": "The `semantic` annotation itself carries a `type` and a `crdt` field. It is beneath `attributes`, so the field is kept (§4.3.1 item 1).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"id\":\"p\",\"attributes\":{\"semantic\":{\"type\":\"vendor:note\",\"crdt\":{\"seq\":1}}},\"children\":[]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"attributes\":{\"semantic\":{\"crdt\":{\"seq\":1},\"type\":\"vendor:note\"}},\"children\":[],\"id\":\"b0\",\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:b8747dde93f6ad50066ad558f811b1f84b22d855cce9729d70386cd4bae9d735"
+    },
+    {
+      "name": "attributes-mark-content-crdt-kept",
+      "description": "A text node in a footnote mark's `content` beneath `attributes` keeps its `crdt` (§4.3.1 item 1).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"id\":\"p\",\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"note\":{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"presentation:footnote\",\"content\":[{\"type\":\"text\",\"value\":\"f\",\"crdt\":{\"seq\":1}}]}]}}},\"children\":[]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"note\":{\"marks\":[{\"content\":[{\"crdt\":{\"seq\":1},\"type\":\"text\",\"value\":\"f\"}],\"type\":\"presentation:footnote\"}],\"type\":\"text\",\"value\":\"x\"}}},\"children\":[],\"id\":\"b0\",\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:1d9885a0d890d8793ebdee83cdda23e5a300c8d00e6d82544d23e0c30f69ec4a"
+    },
+    {
+      "name": "reject-attributes-crdt-duplicates-block-id",
+      "description": "A `crdt` beneath `attributes` holds a paragraph whose id repeats a block's. The field is kept, so the id is a member of the shared namespace and a duplicate (§4.3.1 items 1 and 5).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"id\":\"p\",\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"m\":{\"type\":\"paragraph\",\"crdt\":{\"shadow\":{\"type\":\"paragraph\",\"id\":\"p\"}}}}},\"children\":[]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectReject": true
+    },
+    {
+      "name": "extension-data-derived-fields-stripped",
+      "description": "Typed objects in an extension block's own `data` lose `display`, `tokens` and `crdt` as a block does (§4.3.1 item 1).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"x:widget\",\"data\":{\"a\":{\"type\":\"measurement\",\"value\":1,\"display\":\"1 kg\"},\"b\":{\"type\":\"codeBlock\",\"tokens\":[1],\"children\":[]},\"c\":{\"type\":\"paragraph\",\"crdt\":{\"seq\":1},\"children\":[]}}}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"data\":{\"a\":{\"type\":\"measurement\",\"value\":1},\"b\":{\"children\":[],\"type\":\"codeBlock\"},\"c\":{\"children\":[],\"type\":\"paragraph\"}},\"type\":\"x:widget\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:d5849d844a3e6270367917be84ba0fece6a7ba1cac47ba14f09060e15432f278"
+    },
+    {
+      "name": "attributes-of-untyped-object-keeps-crdt",
+      "description": "An object with no `type` in an extension block's `data` carries `attributes`. A `crdt` on a typed object beneath it is kept (§4.3.1 item 1).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"x:widget\",\"data\":{\"m\":{\"attributes\":{\"semantic\":{\"type\":\"vendor:note\",\"crdt\":{\"seq\":1}}}}}}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"data\":{\"m\":{\"attributes\":{\"semantic\":{\"crdt\":{\"seq\":1},\"type\":\"vendor:note\"}}}},\"type\":\"x:widget\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:a8c4544a90a17c15c8b6f3229dafcbba55cdbc744fc09c0f11a9559b4ced3369"
     }
   ]
 }
