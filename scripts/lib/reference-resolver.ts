@@ -64,12 +64,8 @@
  * that drift rose when these tables started deciding which §5.4.2 row a position defect takes.
  * Beneath `attributes` the canonicalizer rewrites these fields and this module skips them (DD-025).
  *
- * EXTENSION-BLOCK INTERIORS ARE NOT OPAQUE HERE, unlike content-classifier.ts, which
- * deliberately stops at a registered extension block's boundary because it cannot know
- * that block's schema. Reference resolution has no such limit: the canonicalizer already
- * descends into extension interiors to resolve and relabel their anchors, so this module
- * must too, or an id defined (or a reference dangling) inside `academic:theorem` would be
- * invisible to a check the document ID depends on.
+ * Extension-block interiors are walked because the canonicalizer relabels ids in them. What is
+ * not reported inside one of an unrecognized type: State Machine §5.4.3, DD-027.
  */
 
 import {
@@ -83,6 +79,7 @@ import {
   MAX_CANONICALIZATION_DEPTH,
 } from './canonicalize.js';
 import { categoryOfAssetPath } from './asset-index.js';
+import { isUnrecognizedNamespaced, type ContentVocabulary } from './content-classifier.js';
 import { compareDigits } from './decimal-digits.js';
 
 /** Defect codes this resolver assigns (registered in conformance/errors.json). */
@@ -113,8 +110,7 @@ export interface ResolverFinding {
 }
 
 /**
- * What an id in the shared namespace NAMES, for §7.3's position rules. Three states, and
- * collapsing any pair loses or manufactures a finding:
+ * What an id in the shared namespace NAMES, for §7.3's position rules:
  *   - `anchor-mark` — defined by an `anchor` mark. §2.2: a named anchor already denotes a
  *     position, so a reference to it MUST NOT carry one. Nothing can be out of range.
  *   - `text-bearing` — a block whose children are text nodes (§3). `textLength` is its
@@ -123,8 +119,10 @@ export interface ResolverFinding {
  *     requires a character-offset anchor to target a text-bearing block, so a position
  *     here is INVALID rather than out of range — and offset 0, which no length bound
  *     would reject, is still invalid.
+ *   - `unrecognized` — a node that is, or sits within, a block or mark of an unrecognized
+ *     type. Whether a position fits it is not reported (State Machine §5.4.3).
  */
-export type AnchorTargetKind = 'anchor-mark' | 'text-bearing' | 'other';
+export type AnchorTargetKind = 'anchor-mark' | 'text-bearing' | 'other' | 'unrecognized';
 
 export interface AnchorTarget {
   kind: AnchorTargetKind;
@@ -153,6 +151,7 @@ export function classifyAnchorTarget(
   textBearingTypes: ReadonlySet<string>,
 ): (node: Record<string, unknown>, ctx: WalkContext) => AnchorTarget {
   return (node, ctx) => {
+    if (ctx.unrecognized) return { kind: 'unrecognized', textLength: 0 };
     if (ctx.inMarks) return { kind: 'anchor-mark', textLength: 0 };
     const children = node.children;
     if (
@@ -277,6 +276,7 @@ function checkAnchorPosition(pos: AnchorPosition, target: AnchorTarget | undefin
     }
   }
   if (target === undefined) return null; // unresolved: the dangling row owns it
+  if (target.kind === 'unrecognized') return null;
   if (target.kind === 'anchor-mark') {
     return { bad: 'invalid', detail: 'target names an `anchor` mark, which already denotes a position, so it MUST NOT carry one' };
   }
@@ -288,6 +288,11 @@ function checkAnchorPosition(pos: AnchorPosition, target: AnchorTarget | undefin
     return { bad: 'out-of-range', detail: `position ${max} exceeds the target block's text length (${target.textLength} code points)` };
   }
   return null;
+}
+
+/** `CollectOptions.isUnrecognized` for one vocabulary. */
+function recognizer(vocab: ContentVocabulary): (node: Record<string, unknown>, inMarks: boolean) => boolean {
+  return (node, inMarks) => isUnrecognizedNamespaced(node, inMarks, vocab);
 }
 
 /**
@@ -389,9 +394,10 @@ const POSITION_OUT_OF_RANGE_CODE: Record<ReferenceRowCode, string> = {
  * collapse exactly as §4.3.1 item 3 collapses them. Without that, this module would report
  * collisions and dangling references on documents `computeDocumentId` accepts.
  *
- * `textBearingTypes` is the derived vocabulary §3's text-bearing test needs; it is threaded
- * in rather than re-derived here so this module carries no schema read, and the classifier it
- * builds rides the id walk (see `classifyAnchorTarget`). `targets` is returned alongside the
+ * `vocab` is the derived vocabulary, for §3's text-bearing test and for telling which types
+ * are recognized; it is threaded in rather than re-derived here so this module carries no
+ * schema read. The classifier it builds rides the id walk (see `classifyAnchorTarget`).
+ * `targets` is returned alongside the
  * findings for the same reason the namespace is: the out-of-hash pass checks positions too and
  * must see the identical view of what each id names.
  *
@@ -408,7 +414,7 @@ const POSITION_OUT_OF_RANGE_CODE: Record<ReferenceRowCode, string> = {
  */
 export function resolveContentReferences(
   content: unknown,
-  textBearingTypes: ReadonlySet<string>,
+  vocab: ContentVocabulary,
   assetMap?: ReadonlyMap<string, string>,
 ): { findings: ResolverFinding[]; ids: ReadonlySet<string>; targets: ReadonlyMap<string, AnchorTarget> } {
   assertBoundedDepth(content, MAX_CANONICALIZATION_DEPTH);
@@ -422,7 +428,8 @@ export function resolveContentReferences(
   const { ids, duplicates, classified } = collectDefinedIds(content, {
     rawInput: true,
     assetMap,
-    classify: classifyAnchorTarget(textBearingTypes),
+    isUnrecognized: recognizer(vocab),
+    classify: classifyAnchorTarget(vocab.textBearingTypes),
   });
   const targets = classified as ReadonlyMap<string, AnchorTarget>;
 
@@ -466,7 +473,7 @@ export function resolveContentReferences(
   walkContentNodes(
     content,
     (node, ctx) => {
-      if (ctx.blocked || typeof node.type !== 'string') return; // State Machine §5.4.3
+      if (ctx.blocked || ctx.unrecognized || typeof node.type !== 'string') return; // State Machine §5.4.3
       for (const field of ctx.inMarks ? MARK_REFERENCE_FIELDS : BLOCK_REFERENCE_FIELDS) {
         if (node.type !== field.type) continue;
         const value = node[field.field];
@@ -478,7 +485,7 @@ export function resolveContentReferences(
         }
       }
     },
-    { rawInput: true, assetMap },
+    { rawInput: true, assetMap, isUnrecognized: recognizer(vocab) },
   );
 
   // The namespace is returned alongside the findings because the caller needs it for the
@@ -805,9 +812,11 @@ export interface SemanticNamespaces {
  */
 export interface FootnoteTargets {
   ids: ReadonlySet<string>;
-  /** marker value → how many `semantic:footnote` blocks carry it. */
+  /** marker value → how many `semantic:footnote` blocks carry it, less those in `uncounted`. */
   numbers: ReadonlyMap<number, number>;
   symbols: ReadonlyMap<string, number>;
+  /** Marker values of either kind carried inside an unrecognized block or mark. */
+  uncounted: ReadonlySet<number | string>;
 }
 
 /**
@@ -931,35 +940,37 @@ export function collectGlossaryIds(
  * A block contributes each key it carries, independently: a block with an `id` AND a
  * `number` is reachable by either, which is exactly what §4.5.2's precedence rule needs.
  *
- * KNOWN DIVERGENCE, deferred to B1b-3c (OQ-010). This walk descends into an unknown
- * NAMESPACED block's interior, which the content classifier treats as opaque — so a
- * `semantic:footnote`-shaped object inside a `vendor:widget` payload is counted as a target.
- * The descent is shared with `collectBibliographyIds`/`collectGlossaryIds` and with
- * `collectDefinedIds` (where it is right: canon hashes those bytes as content). What is new
- * here is MULTIPLICITY: for a flat id set over-collection can only SUPPRESS a finding, but a
- * count can MANUFACTURE one, which inverts the conservative direction the rest of this
- * codebase holds to. Pruning correctly needs the derived content vocabulary threaded into the
- * shared walk — B1b-3c's scope, since that phase is precisely about extension-block interiors
- * — and fixing only this arm would leave it inconsistent with its two siblings.
+ * A block inside an unrecognized block or mark resolves a marker but is not counted, so it
+ * cannot make one ambiguous (DD-027).
  */
-export function collectFootnoteTargets(content: unknown, assetMap?: ReadonlyMap<string, string>): FootnoteTargets {
+export function collectFootnoteTargets(
+  content: unknown,
+  vocab: ContentVocabulary,
+  assetMap?: ReadonlyMap<string, string>,
+): FootnoteTargets {
   const ids = new Set<string>();
   const numbers = new Map<number, number>();
   const symbols = new Map<string, number>();
+  const uncounted = new Set<number | string>();
 
   walkContentNodes(
     content,
     (node, ctx) => {
       if (ctx.blocked || ctx.inMarks || node.type !== 'semantic:footnote') return;
       if (typeof node.id === 'string') ids.add(node.id);
+      if (ctx.unrecognized) {
+        if (typeof node.number === 'number') uncounted.add(node.number);
+        if (typeof node.symbol === 'string') uncounted.add(node.symbol);
+        return;
+      }
       // Count every occurrence, including the first: the count IS the ambiguity test.
       if (typeof node.number === 'number') numbers.set(node.number, (numbers.get(node.number) ?? 0) + 1);
       if (typeof node.symbol === 'string') symbols.set(node.symbol, (symbols.get(node.symbol) ?? 0) + 1);
     },
-    { rawInput: true, assetMap },
+    { rawInput: true, assetMap, isUnrecognized: recognizer(vocab) },
   );
 
-  return { ids, numbers, symbols };
+  return { ids, numbers, symbols, uncounted };
 }
 
 /**
@@ -1005,12 +1016,12 @@ function resolveFootnoteMark(mark: Record<string, unknown>, targets: FootnoteTar
   if (typeof mark.number === 'number') {
     const n = targets.numbers.get(mark.number) ?? 0;
     if (n > 1) return 'ambiguous';
-    if (n === 1) return 'resolved';
+    if (n === 1 || targets.uncounted.has(mark.number)) return 'resolved';
   }
   if (typeof mark.symbol === 'string') {
     const n = targets.symbols.get(mark.symbol) ?? 0;
     if (n > 1) return 'ambiguous';
-    if (n === 1) return 'resolved';
+    if (n === 1 || targets.uncounted.has(mark.symbol)) return 'resolved';
   }
   return 'dangling';
 }
@@ -1018,6 +1029,7 @@ function resolveFootnoteMark(mark: Record<string, unknown>, targets: FootnoteTar
 export function resolveSemanticReferences(
   content: unknown,
   namespaces: SemanticNamespaces,
+  vocab: ContentVocabulary,
   assetMap?: ReadonlyMap<string, string>,
 ): ResolverFinding[] {
   const findings: ResolverFinding[] = [];
@@ -1031,7 +1043,7 @@ export function resolveSemanticReferences(
   walkContentNodes(
     content,
     (node, ctx) => {
-      if (ctx.blocked) return; // State Machine §5.4.3
+      if (ctx.blocked || ctx.unrecognized) return; // State Machine §5.4.3
       if (ctx.inMarks && node.type === 'citation' && Array.isArray(node.refs)) {
         node.refs.forEach((r, i) =>
           report(r, namespaces.bibliography, RESOLVER_CODE.CITATION_REFERENCE_DANGLING, 'citation', `citation.refs[${i}]`),
@@ -1063,7 +1075,7 @@ export function resolveSemanticReferences(
         }
       }
     },
-    { rawInput: true, assetMap },
+    { rawInput: true, assetMap, isUnrecognized: recognizer(vocab) },
   );
 
   return findings;

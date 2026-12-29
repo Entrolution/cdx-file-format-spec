@@ -771,6 +771,57 @@ const para = (id: string | undefined, text: string, marks?: unknown[]): unknown 
 });
 const linkPara = (href: string): unknown => para(undefined, 'see', [{ type: 'link', href }]);
 
+test('a position into an unrecognized block is reported only when it is malformed', () => {
+  const widget = { type: 'vendor:widget', id: 'w', children: [para('in', 'abc'), para(undefined, 'x', [{ type: 'anchor', id: 'spot' }])] };
+  for (const href of ['#w/0', '#in/99', '#spot/1']) {
+    assert.deepEqual([...codesFor(anchorDoc([widget, linkPara(href)]))], ['CDX-E-BLOCK-TYPE-UNKNOWN-NAMESPACED'], href);
+  }
+  for (const href of ['#w/3-1', '#in/x']) {
+    assert.ok(codesFor(anchorDoc([widget, linkPara(href)])).has('CDX-E-ANCHOR-POSITION-INVALID'), href);
+  }
+  const inner = { type: 'vendor:widget', children: [linkPara('#p/3-1'), linkPara('#p/x')] };
+  assert.deepEqual([...codesFor(anchorDoc([para('p', 'abc'), inner]))], ['CDX-E-BLOCK-TYPE-UNKNOWN-NAMESPACED'], 'carried inside one');
+});
+
+test('an unrecognized type is a namespaced one', () => {
+  const inside = (type: string): unknown => ({ type, variant: 'v', children: [linkPara('#gone')] });
+  assert.ok(codesFor(anchorDoc([inside('academic:theorem')])).has('CDX-E-ANCHOR-DANGLING'), 'a registered type');
+  assert.ok(codesFor(anchorDoc([inside('paragrph')])).has('CDX-E-ANCHOR-DANGLING'), 'a bare type');
+});
+
+test('a namespaced `type` makes an object an unrecognized block only where a block can sit', () => {
+  const node = { type: 'vendor:x', children: [linkPara('#gone')] };
+  const dangles = (root: unknown): boolean => codesFor(contentDoc(root)).has('CDX-E-ANCHOR-DANGLING');
+  const inBlock = (block: unknown): boolean => dangles({ version: '0.1', blocks: [block] });
+
+  assert.ok(!inBlock(node), 'blocks');
+  assert.ok(!inBlock({ type: 'blockquote', children: [node] }), 'children');
+  assert.ok(!inBlock({ type: 'academic:exercise-set', exercises: [node] }), 'exercises');
+  assert.ok(!inBlock({ type: 'forms:textInput', name: 'n', label: 'L', fallback: node }), 'fallback');
+
+  assert.ok(dangles({ version: '0.1', type: 'vendor:doc', blocks: [linkPara('#gone')] }), 'the content root');
+  assert.ok(inBlock({ type: 'semantic:bibliography', entries: [{ id: 'e', ...node }] }), 'a bibliography entry');
+  assert.ok(inBlock({ type: 'figure', subfigures: [node], children: [] }), 'a subfigure');
+  assert.ok(inBlock({ type: 'paragraph', extra: node, children: [] }), 'an unknown member');
+  assert.ok(inBlock({ type: 'paragraph', extra: [node], children: [] }), 'an item of an unknown array');
+  assert.ok(inBlock(para('p', 'x', [{ type: 'link', href: '#p', extra: { children: [node] } }])), 'data in a mark');
+});
+
+test('an id repeated inside an unrecognized block collides, with or without a document ID to compute', () => {
+  const doc = anchorDoc([para('p', 'x'), { type: 'vendor:widget', children: [para('p', 'y')] }]);
+  assert.ok(codesFor(doc).has('CDX-E-ID-COLLISION'));
+  const manifest = JSON.parse(doc[0].text as string) as Record<string, unknown>;
+  manifest.assets = { images: { index: 'assets/images/index.json', hash: 'sha256:' + '0'.repeat(64) } };
+  const unindexed = [{ name: 'manifest.json', text: JSON.stringify(manifest) }, ...doc.slice(1)];
+  assert.ok(codesFor(unindexed).has('CDX-E-ID-COLLISION'), 'no asset index');
+});
+
+test('a semantic:ref block takes an anchor to the whole block but not to a position in it', () => {
+  const ref = { type: 'semantic:ref', id: 'r', target: '#p1', children: [{ type: 'text', value: 'Section 3' }] };
+  assert.deepEqual([...codesFor(anchorDoc([para('p1', 'x'), ref, linkPara('#r')]))], []);
+  assert.deepEqual([...codesFor(anchorDoc([para('p1', 'x'), ref, linkPara('#r/2')]))], ['CDX-E-ANCHOR-POSITION-INVALID']);
+});
+
 test('an inverted range reports POSITION-INVALID', () => {
   const codes = codesFor(anchorDoc([para('p1', 'Hello, world!'), linkPara('#p1/10-5')]));
   assert.ok(codes.has('CDX-E-ANCHOR-POSITION-INVALID'), 'start not less than end is a structural defect');

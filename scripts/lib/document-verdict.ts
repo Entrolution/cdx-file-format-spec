@@ -635,7 +635,7 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
         // The asset map is passed so the walk merges adjacent text nodes exactly as canon
         // does; without it every packaged-asset href keys alike and the walk over-merges,
         // hiding a real id collision (see CollectOptions.assetMap).
-        const resolved = resolveContentReferences(c.value, vocab.textBearingTypes, trustedAssetMap);
+        const resolved = resolveContentReferences(c.value, vocab, trustedAssetMap);
         for (const f of resolved.findings) add(f.code);
         contentIds = resolved.ids;
         anchorTargets = resolved.targets;
@@ -663,9 +663,9 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
             : collectGlossaryIds(c.value, glossaryFile.value, glossaryFile.declared, trustedAssetMap),
           // No precedence and no `null` arm: §4.5.2 gives footnotes no side file, so the
           // namespace is purely in-document and always establishable.
-          footnotes: collectFootnoteTargets(c.value, trustedAssetMap),
+          footnotes: collectFootnoteTargets(c.value, vocab, trustedAssetMap),
         };
-        for (const f of resolveSemanticReferences(c.value, namespaces, trustedAssetMap)) add(f.code);
+        for (const f of resolveSemanticReferences(c.value, namespaces, vocab, trustedAssetMap)) add(f.code);
       } catch (err) {
         // Content nested deeper than the canonicalizer accepts: references and the id
         // namespace are both indeterminate. The nesting scan above has reported it.

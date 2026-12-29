@@ -56,6 +56,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 - **The content rules of Content Blocks §7.2 do not apply beneath `attributes`.** The structural checker reported an object there shaped like a `figcaption`. The reference reader did not.
 - **§4.3.1 item 5 now covers a text-shaped object beneath `attributes`.** Its `id` is outside the shared namespace. Both implementations already did this, so no document ID changes.
+- **A reader no longer resolves references inside a block or mark it does not recognize** (State Machine §5.4.3, DD-027). A broken link, footnote, citation or glossary reference there was reported although the block itself is ignored, and a footnote there could make one elsewhere look ambiguous. A definition inside such a block still resolves a reference from outside. A missing asset there is still reported. No document ID changes.
+- **A `semantic:ref` block is not a character-offset target** (Anchors and References §3, DD-028). The reference reader already behaved this way.
+- **Conformance suite `suiteVersion` 0.2.17 → 0.2.18** (patch position: added cases, pre-1.0). The document oracle now also fails a fixture whose only expected finding is an unknown block type if it finds anything else wrong.
 - **Two documents whose JSON-LD annotations name different blocks can share a document ID, and the specification now says so** (Semantic Extension §11, Security Model §5, DD-026). No behaviour changes.
 - **Conformance suite `suiteVersion` 0.2.16 → 0.2.17** (patch position: added cases, pre-1.0).
 - **References beneath `attributes` are not resolved.** State Machine §5.4.3 gains the rule. An annotation holding an object shaped like a `link` mark, a `semantic:ref` block or another reference was reported when its target was missing or its position invalid. Canonicalization of such a reference is unchanged, so no document ID changes.

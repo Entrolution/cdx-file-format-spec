@@ -1,0 +1,43 @@
+{
+  "description": "Two footnotes outside a `vendor:widget` block have the same number, and one inside it repeats that number. The mark that names it is ambiguous because of the two outside.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document"
+  ],
+  "clause": "State Machine sections 5.4.2, 5.4.3; Semantic Extension section 4.5.2",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:5a30b8e81fe31ac66d7acb60f5cc2136823d12f1afe6acef172b49cbe2d5f082\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"}}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"footnote\",\"number\":1}]}]},{\"type\":\"semantic:footnote\",\"number\":1,\"content\":\"n\"},{\"type\":\"semantic:footnote\",\"number\":1,\"content\":\"n\"},{\"type\":\"vendor:widget\",\"children\":[{\"type\":\"semantic:footnote\",\"number\":1,\"content\":\"n\"}]}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Ambiguous Footnote Beside Unrecognized Block\",\"creator\":\"A. Author\"}}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "WARNING",
+      "atMost": "WARNING"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-BLOCK-TYPE-UNKNOWN-NAMESPACED",
+        "atLeast": "IGNORE",
+        "atMost": "IGNORE"
+      },
+      {
+        "code": "CDX-E-FOOTNOTE-REFERENCE-AMBIGUOUS",
+        "atLeast": "WARNING",
+        "atMost": "WARNING"
+      }
+    ]
+  }
+}

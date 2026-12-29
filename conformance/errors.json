@@ -372,7 +372,7 @@
       "clause": "Document Hashing section 4.3.1 item 5; State Machine section 5.4.2",
       "disposition": "WARNING",
       "dispositionClause": "State Machine section 5.4.2 (Content that has no document ID, because an identifier or a reference in it spells a canonical name where Document Hashing section 4.3.1 item 5 forbids it — WARNING in draft/review).",
-      "note": "STATE-VARYING: WARNING in DRAFT/REVIEW, INTEGRITY-ERROR on FROZEN/PUBLISHED (State Machine section 5.4.2 note 3, as for CDX-E-DOCUMENT-ID-MISMATCH). Reported whether or not the document declares an id. A reference that resolves to nothing also draws its own dangling code, except beneath `attributes` (State Machine section 5.4.3). An id under `attributes` may spell a canonical name; only a reference to it is this defect. A canonicalization failure that has its own row is reported under that row's code instead, and may be the only one reported: canonicalization stops at the first defect it meets."
+      "note": "STATE-VARYING: WARNING in DRAFT/REVIEW, INTEGRITY-ERROR on FROZEN/PUBLISHED (State Machine section 5.4.2 note 3, as for CDX-E-DOCUMENT-ID-MISMATCH). Reported whether or not the document declares an id. A reference that resolves to nothing also draws its own dangling code, except where State Machine section 5.4.3 says that it is not resolved. An id under `attributes` may spell a canonical name; only a reference to it is this defect. A canonicalization failure that has its own row is reported under that row's code instead, and may be the only one reported: canonicalization stops at the first defect it meets."
     },
     "CDX-E-PART-NESTING-EXCEEDED": {
       "summary": "The `content` part or the Dublin Core part is nested more deeply than the reader's bound.",

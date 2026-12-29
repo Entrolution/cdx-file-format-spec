@@ -112,7 +112,7 @@ Character offsets address positions within the text content of a **text-bearing 
 2. Concatenate each text node's `value` string
 3. The result is the block's text content string
 
-A block-level element carries no inline text of its own: a `break` is a void block (Content Blocks section 4.14), not an inline child, and a container block whose children are other blocks (`list`, `listItem`, `blockquote`, `table`, and the like) has no text content of its own — its text lives in its text-bearing descendants. A character-offset anchor therefore MUST target a text-bearing block; to address text inside a container, anchor the leaf text-bearing block that holds it. This makes a block's text content well-defined for `contentHash` and offset purposes in every state.
+A block-level element carries no inline text of its own: a `break` is a void block (Content Blocks section 4.14), not an inline child, and a container block whose children are other blocks (`list`, `listItem`, `blockquote`, `table`, and the like) has no text content of its own — its text lives in its text-bearing descendants. A character-offset anchor therefore MUST target a text-bearing block; to address text inside a container, anchor the leaf text-bearing block that holds it. This makes a block's text content well-defined for `contentHash` and offset purposes in every state. A `semantic:ref` block (Semantic Extension section 7) is not a text-bearing block, although its `children` are text nodes.
 
 A **character** is one Unicode scalar value (code point) — not a UTF-16 code unit and not a grapheme cluster. Offsets are zero-based code-point indices into the text content. Ranges use half-open intervals: `start` is inclusive, `end` is exclusive.
 
@@ -233,7 +233,7 @@ Anchors MAY include an optional `contentHash` field (see section 2.3) containing
 
 Implementations SHOULD validate that anchor targets (block IDs, named anchor IDs) resolve to existing content at parse time.
 
-The target and position rules of section 7 do not apply to a reference carried beneath a block's `attributes` (State Machine section 5.4.3). An id defined there can still be the target of a reference elsewhere.
+The target and position rules of section 7 do not apply to a reference carried beneath a block's `attributes` (State Machine section 5.4.3). An id defined there can still be the target of a reference elsewhere. State Machine section 5.4.3 also states which of these rules a reader applies to a block or mark it does not recognize.
 
 Reference resolution MUST be **byte-exact and case-sensitive**: a target id resolves to a defined id only when the two strings are byte-for-byte identical. A resolver MUST NOT case-fold, Unicode-fold, or otherwise normalize a target before matching — `#Figure1` and `#figure1` are distinct ids, and a case-insensitive resolver would let one reference silently redirect to a different block than the author (and the document hash) committed to.
 
