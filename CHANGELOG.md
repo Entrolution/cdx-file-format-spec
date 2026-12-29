@@ -53,6 +53,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Template generation script
 
 ### Fixed
+- **References beneath `attributes` are not resolved.** State Machine §5.4.3 gains the rule. An annotation holding an object shaped like a `link` mark, a `semantic:ref` block or another reference was reported when its target was missing or its position invalid. Canonicalization of such a reference is unchanged, so no document ID changes.
+- **An object beneath `attributes` defines no footnote, term or bibliography entry.** Semantic Extension §11 says so. **A `footnote`, `citation` or `glossary` mark, or a `see`, that resolved only against one now dangles**, a WARNING in every state. A footnote-shaped object there no longer makes a real footnote's number ambiguous.
+- **Conformance suite `suiteVersion` 0.2.15 → 0.2.16** (patch position: added cases, pre-1.0).
 - **A text node's `id` that repeats another id is now covered by the suite.** §4.3.1 item 5 already says it is not compared for duplicates. No behaviour changes. `suiteVersion` 0.2.14 → 0.2.15 (patch position: added cases, pre-1.0).
 - **An unsafe path declared in the manifest is a REJECT.** State Machine §5.4.2 gains a row and §5.4.3 a rule. The reference reader already rejected an unsafe `content.path` or config-slot `{path, hash}` reference; any other unsafe path was at most a missing-part WARNING. **A document that declares such a path no longer loads.** `metadata.custom` paths and asset category `index` paths are outside the row. `conformance/errors.json` 0.16 → **0.17**: `CDX-E-MANIFEST-PATH-TRAVERSAL` cites the new row.
 - **Reader gaps.** A duplicate key in a presentation, security or config-slot part not named `.json` is now reported. A deeply nested config slot no longer crashes the reader. `validate:examples` now fails on a config-slot reference that declares a `hash` but binds nothing.

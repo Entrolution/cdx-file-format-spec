@@ -1021,6 +1021,36 @@ test('a non-NFC STRING inside a derived field beneath `attributes` IS reported',
   }
 });
 
+test('a reference defect reported in the body is not reported beneath `attributes`', () => {
+  const target = { type: 'paragraph', id: 'p', children: [{ type: 'text', value: 'abc' }] };
+  const marked = (mark: unknown) => ({ type: 'paragraph', children: [{ type: 'text', value: 'x', marks: [mark] }] });
+  for (const [code, node] of [
+    ['CDX-E-ANCHOR-DANGLING', marked({ type: 'link', href: '#gone' })],
+    ['CDX-E-ANCHOR-POSITION-OUT-OF-RANGE', marked({ type: 'link', href: '#p/99' })],
+    ['CDX-E-ANCHOR-POSITION-INVALID', marked({ type: 'link', href: '#p/3-1' })],
+    ['CDX-E-BLOCK-REFERENCE-DANGLING', { type: 'semantic:ref', target: '#gone' }],
+    ['CDX-E-BLOCK-REFERENCE-DANGLING', { type: 'academic:theorem', uses: ['#gone'] }],
+    ['CDX-E-CROSS-REFERENCE-DANGLING', marked({ type: 'academic:theorem-ref', target: '#gone' })],
+    ['CDX-E-CROSS-REFERENCE-DANGLING', marked({ type: 'academic:equation-ref', target: '#gone' })],
+    ['CDX-E-CROSS-REFERENCE-DANGLING', marked({ type: 'academic:algorithm-ref', target: '#gone' })],
+    ['CDX-E-CITATION-REFERENCE-DANGLING', marked({ type: 'citation', refs: ['gone'] })],
+    ['CDX-E-GLOSSARY-REFERENCE-DANGLING', marked({ type: 'glossary', ref: 'gone' })],
+    ['CDX-E-GLOSSARY-REFERENCE-DANGLING', { type: 'semantic:term', see: ['gone'] }],
+    ['CDX-E-FOOTNOTE-REFERENCE-DANGLING', marked({ type: 'footnote', number: 9 })],
+  ] as const) {
+    assert.ok(codesFor(anchorDoc([target, node])).has(code), `${code} in the body`);
+    const annotated = { type: 'paragraph', attributes: { semantic: { '@type': 'Q', n: [node] } }, children: [] };
+    assert.deepEqual([...codesFor(anchorDoc([target, annotated]))], [], `${code} beneath attributes`);
+  }
+});
+
+test('a body reference to an id beneath `attributes` is checked against it', () => {
+  const holder = { type: 'paragraph', attributes: { semantic: { '@type': 'Q', n: { type: 'paragraph', id: 'k', children: [{ type: 'text', value: 'abc' }] } } }, children: [] };
+  const link = (href: string) => ({ type: 'paragraph', children: [{ type: 'text', value: 'x', marks: [{ type: 'link', href }] }] });
+  assert.deepEqual([...codesFor(anchorDoc([holder, link('#k/3')]))], []);
+  assert.deepEqual([...codesFor(anchorDoc([holder, link('#k/4')]))], ['CDX-E-ANCHOR-POSITION-OUT-OF-RANGE']);
+});
+
 test('the number scan and canon agree on which fields are hashed', () => {
   const crdt = '{"n":1e400}';
   for (const [label, block, hashed] of [

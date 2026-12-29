@@ -2202,6 +2202,73 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
     expect: rejectOnly('CDX-E-PART-NUMBER-NON-REPRESENTABLE'),
   },
   {
+    name: 'positive-attributes-references-not-resolved',
+    description: 'An annotation beneath `attributes` holds an object shaped like each kind of reference. None has a target, or its position is not valid. A reference there is not resolved, so nothing is reported.',
+    layer: 'document',
+    requires: ['container', 'document'],
+    clause: 'State Machine section 5.4.3; Anchors and References section 7.1',
+    recipe: documentArchive(
+      manifestJson({ content: { path: 'content/document.json', hash: 'sha256:622ec3ed66865f3f6377a2bc699ad8244a6de276626f3af2930029e7da03171c' } }),
+      contentBody('{"version":"0.1","blocks":[{"type":"paragraph","id":"p","children":[{"type":"text","value":"abc"}]},{"type":"paragraph","attributes":{"semantic":{"@type":"Q","notes":[{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"link","href":"#gone"}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"link","href":"#p/99"}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"link","href":"#p/3-1"}]}]},{"type":"semantic:ref","target":"#gone"},{"type":"presentation:reference","target":"#gone"},{"type":"academic:proof","of":"#gone"},{"type":"academic:theorem","uses":["#gone"]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"academic:theorem-ref","target":"#gone"}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"academic:equation-ref","target":"#gone"}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"academic:algorithm-ref","target":"#gone"}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"citation","refs":["gone"]}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"glossary","ref":"gone"}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"footnote","number":9}]}]},{"type":"semantic:term","see":["gone"]}]}},"children":[]}]}', 'Attributes References'),
+    ),
+    expect: CLEAN,
+  },
+  {
+    name: 'positive-reference-to-id-beneath-attributes',
+    description: 'Two links in the body target `k`, the id of a paragraph-shaped object beneath `attributes`. The id is a member of the shared namespace, so both resolve, and the offset in the second is within the object\'s text.',
+    layer: 'document',
+    requires: ['container', 'document'],
+    clause: 'Anchors and References section 7.1; Document Hashing section 4.3.1 item 5',
+    recipe: documentArchive(
+      manifestJson({ content: { path: 'content/document.json', hash: 'sha256:48f7aa09d08602d54046dfd0c50d4b2543f673d8cbef8808b02085bb2c2312fe' } }),
+      contentBody('{"version":"0.1","blocks":[{"type":"paragraph","attributes":{"semantic":{"@type":"Q","notes":[{"type":"paragraph","id":"k","children":[{"type":"text","value":"abc"}]}]}},"children":[]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"link","href":"#k"}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"link","href":"#k/2"}]}]}]}', 'Reference To Attributes Id'),
+    ),
+    expect: CLEAN,
+  },
+  {
+    name: 'warn-document-id-uncomputable-attributes-reference',
+    description: 'An object beneath `attributes` shaped like a `semantic:ref` block targets `#b0`, and no block has that id. The reference is not resolved, but canonicalization still applies to it and it MUST NOT spell a canonical name.',
+    layer: 'document',
+    requires: ['container', 'document'],
+    clause: 'Document Hashing section 4.3.1 item 5; State Machine sections 5.4.2, 5.4.3',
+    recipe: documentArchive(
+      manifestJson({ content: { path: 'content/document.json', hash: 'sha256:110328d7f28a10a0f4c360af32c55b987e46390f3561c9205002e86135029c11' } }),
+      contentBody('{"version":"0.1","blocks":[{"type":"paragraph","children":[{"type":"text","value":"abc"}]},{"type":"paragraph","attributes":{"semantic":{"@type":"Q","notes":[{"type":"semantic:ref","target":"#b0"}]}},"children":[]}]}', 'Attributes Canonical Name Reference'),
+    ),
+    expect: warnOnly('CDX-E-DOCUMENT-ID-UNCOMPUTABLE'),
+  },
+  {
+    name: 'warn-definitions-only-beneath-attributes',
+    description: 'A `citation`, a `glossary` and a `footnote` mark name an entry, a term and a footnote that exist only as objects beneath `attributes`. Those objects are not blocks, so the references dangle.',
+    layer: 'document',
+    requires: ['container', 'document'],
+    clause: 'Semantic Extension section 11; State Machine section 5.4.2',
+    recipe: documentArchive(
+      manifestJson({ content: { path: 'content/document.json', hash: 'sha256:96d9aec8272113dd71f2806917a51e1e64803e37edbb4ed6f7dc34d493bb369c' } }),
+      contentBody('{"version":"0.1","blocks":[{"type":"paragraph","attributes":{"semantic":{"@type":"Q","notes":[{"type":"semantic:bibliography","entries":[{"id":"c1","type":"book"}]},{"type":"semantic:term","id":"t1"},{"type":"semantic:footnote","number":1,"children":[{"type":"paragraph","children":[{"type":"text","value":"n"}]}]}]}},"children":[]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"citation","refs":["c1"]}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"glossary","ref":"t1"}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"footnote","number":1}]}]}]}', 'Definitions Beneath Attributes'),
+    ),
+    expect: {
+      documentDisposition: { atLeast: 'WARNING', atMost: 'WARNING' },
+      findings: [
+        { code: 'CDX-E-CITATION-REFERENCE-DANGLING', atLeast: 'WARNING', atMost: 'WARNING' },
+        { code: 'CDX-E-GLOSSARY-REFERENCE-DANGLING', atLeast: 'WARNING', atMost: 'WARNING' },
+        { code: 'CDX-E-FOOTNOTE-REFERENCE-DANGLING', atLeast: 'WARNING', atMost: 'WARNING' },
+      ],
+    },
+  },
+  {
+    name: 'positive-attributes-footnote-not-counted',
+    description: 'A `semantic:footnote` block and an object beneath `attributes` shaped like one share a `number`. Only the block is a footnote, so the mark that carries the number is not ambiguous.',
+    layer: 'document',
+    requires: ['container', 'document'],
+    clause: 'Semantic Extension sections 4.5.2, 11',
+    recipe: documentArchive(
+      manifestJson({ content: { path: 'content/document.json', hash: 'sha256:e3ba8395b50ec9fba621c4fda235933321081591b516021210d2f0b62371a593' } }),
+      contentBody('{"version":"0.1","blocks":[{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"footnote","number":1}]}]},{"type":"semantic:footnote","number":1,"children":[{"type":"paragraph","children":[{"type":"text","value":"n"}]}]},{"type":"paragraph","attributes":{"semantic":{"@type":"Q","notes":[{"type":"semantic:footnote","number":1,"children":[{"type":"paragraph","children":[{"type":"text","value":"n"}]}]}]}},"children":[]}]}', 'Attributes Footnote'),
+    ),
+    expect: CLEAN,
+  },
+  {
     name: 'positive-attributes-id-spelling-canonical-name',
     description: 'Ids under `attributes` spell canonical names, on objects shaped like a text node and a `semantic:term` block among others, and nothing references them. Such an id is vocabulary data and may spell one. CLEAN.',
     layer: 'document',

@@ -1389,6 +1389,38 @@
       },
       "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"children\":[{\"id\":\"p\",\"type\":\"text\",\"value\":\"a\"},{\"id\":\"q\",\"marks\":[{\"id\":\"b1\",\"type\":\"anchor\"}],\"type\":\"text\",\"value\":\"b\"},{\"id\":\"p\",\"type\":\"text\",\"value\":\"c\"}],\"id\":\"b0\",\"type\":\"paragraph\"},{\"children\":[{\"marks\":[{\"href\":\"#b0\",\"type\":\"link\"}],\"type\":\"text\",\"value\":\"see\"}],\"type\":\"paragraph\"},{\"subfigures\":[{\"caption\":[{\"id\":\"s\",\"type\":\"text\",\"value\":\"d\"}],\"children\":[{\"display\":true,\"format\":\"latex\",\"type\":\"math\",\"value\":\"x\"}],\"id\":\"b2\"}],\"type\":\"figure\"},{\"id\":\"p\",\"type\":\"text\",\"value\":\"e\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
       "expectedId": "sha256:f9ca6bf8d7a6525a0d19a34c0118eae92af45e57e80012f8d09e0c91e8072371"
+    },
+    {
+      "name": "attributes-reference-relabeled-a",
+      "description": "One reference of each rewritten kind, beneath `attributes`, names the first of two blocks. Each is rewritten to that block's canonical name, and the offset on the link is kept (§4.3.1 item 5).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"id\":\"x\",\"children\":[{\"type\":\"text\",\"value\":\"Alice\"}]},{\"type\":\"paragraph\",\"id\":\"y\",\"children\":[{\"type\":\"text\",\"value\":\"Bob\"}]},{\"type\":\"paragraph\",\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"notes\":[{\"type\":\"academic:proof\",\"of\":\"#x\"},{\"type\":\"academic:theorem\",\"uses\":[\"#x\"]},{\"type\":\"semantic:ref\",\"target\":\"#x\"},{\"type\":\"presentation:reference\",\"target\":\"#x\"},{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"link\",\"href\":\"#x/2\"}]}]},{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"academic:theorem-ref\",\"target\":\"#x\"}]}]},{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"academic:equation-ref\",\"target\":\"#x\"}]}]},{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"academic:algorithm-ref\",\"target\":\"#x\"}]}]}]}},\"children\":[]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"children\":[{\"type\":\"text\",\"value\":\"Alice\"}],\"id\":\"b0\",\"type\":\"paragraph\"},{\"children\":[{\"type\":\"text\",\"value\":\"Bob\"}],\"id\":\"b1\",\"type\":\"paragraph\"},{\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"notes\":[{\"of\":\"#b0\",\"type\":\"academic:proof\"},{\"type\":\"academic:theorem\",\"uses\":[\"#b0\"]},{\"target\":\"#b0\",\"type\":\"semantic:ref\"},{\"target\":\"#b0\",\"type\":\"presentation:reference\"},{\"children\":[{\"marks\":[{\"href\":\"#b0/2\",\"type\":\"link\"}],\"type\":\"text\",\"value\":\"x\"}],\"type\":\"paragraph\"},{\"children\":[{\"marks\":[{\"target\":\"#b0\",\"type\":\"academic:theorem-ref\"}],\"type\":\"text\",\"value\":\"x\"}],\"type\":\"paragraph\"},{\"children\":[{\"marks\":[{\"target\":\"#b0\",\"type\":\"academic:equation-ref\"}],\"type\":\"text\",\"value\":\"x\"}],\"type\":\"paragraph\"},{\"children\":[{\"marks\":[{\"target\":\"#b0\",\"type\":\"academic:algorithm-ref\"}],\"type\":\"text\",\"value\":\"x\"}],\"type\":\"paragraph\"}]}},\"children\":[],\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:fcca18d435ca17d52966038e90fe5363555cb6d45da0ef6ddee236f9986d1ab4"
+    },
+    {
+      "name": "attributes-reference-relabeled-b",
+      "description": "The same document with the ids of the two blocks swapped, so the references name the second. Its document ID MUST differ from attributes-reference-relabeled-a (§4.3.1 item 5).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"id\":\"y\",\"children\":[{\"type\":\"text\",\"value\":\"Alice\"}]},{\"type\":\"paragraph\",\"id\":\"x\",\"children\":[{\"type\":\"text\",\"value\":\"Bob\"}]},{\"type\":\"paragraph\",\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"notes\":[{\"type\":\"academic:proof\",\"of\":\"#x\"},{\"type\":\"academic:theorem\",\"uses\":[\"#x\"]},{\"type\":\"semantic:ref\",\"target\":\"#x\"},{\"type\":\"presentation:reference\",\"target\":\"#x\"},{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"link\",\"href\":\"#x/2\"}]}]},{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"academic:theorem-ref\",\"target\":\"#x\"}]}]},{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"academic:equation-ref\",\"target\":\"#x\"}]}]},{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"academic:algorithm-ref\",\"target\":\"#x\"}]}]}]}},\"children\":[]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"children\":[{\"type\":\"text\",\"value\":\"Alice\"}],\"id\":\"b0\",\"type\":\"paragraph\"},{\"children\":[{\"type\":\"text\",\"value\":\"Bob\"}],\"id\":\"b1\",\"type\":\"paragraph\"},{\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"notes\":[{\"of\":\"#b1\",\"type\":\"academic:proof\"},{\"type\":\"academic:theorem\",\"uses\":[\"#b1\"]},{\"target\":\"#b1\",\"type\":\"semantic:ref\"},{\"target\":\"#b1\",\"type\":\"presentation:reference\"},{\"children\":[{\"marks\":[{\"href\":\"#b1/2\",\"type\":\"link\"}],\"type\":\"text\",\"value\":\"x\"}],\"type\":\"paragraph\"},{\"children\":[{\"marks\":[{\"target\":\"#b1\",\"type\":\"academic:theorem-ref\"}],\"type\":\"text\",\"value\":\"x\"}],\"type\":\"paragraph\"},{\"children\":[{\"marks\":[{\"target\":\"#b1\",\"type\":\"academic:equation-ref\"}],\"type\":\"text\",\"value\":\"x\"}],\"type\":\"paragraph\"},{\"children\":[{\"marks\":[{\"target\":\"#b1\",\"type\":\"academic:algorithm-ref\"}],\"type\":\"text\",\"value\":\"x\"}],\"type\":\"paragraph\"}]}},\"children\":[],\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:1eae8908dcf5db3062c2aa9267d39991650e453b3c2c6a498e81b6a1efdadfb0"
+    },
+    {
+      "name": "reject-attributes-reference-spelling-canonical-name",
+      "description": "A reference beneath `attributes` targets `#b0`, and no block has that id. It MUST NOT spell a canonical name (§4.3.1 item 5).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"abc\"}]},{\"type\":\"paragraph\",\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"notes\":[{\"type\":\"semantic:ref\",\"target\":\"#b0\"}]}},\"children\":[]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectReject": true
     }
   ]
 }

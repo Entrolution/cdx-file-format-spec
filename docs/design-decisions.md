@@ -593,6 +593,29 @@ This document records key design decisions made during the CDX format specificat
 
 ---
 
+## DD-025: References Beneath `attributes` Are Rewritten but Not Resolved
+
+**Decision**: A reader does not resolve a reference beneath `attributes` (State Machine section 5.4.3), and an object there defines no footnote, term or bibliography entry. Canonicalization still applies to such a reference (Document Hashing section 4.3.1 item 5).
+
+**The problem**: An annotation holding an object shaped like a `link` mark or a `semantic:ref` block was held to the reference rules. If its target did not exist the document had a dangling reference, which is an integrity error once frozen when the object is a `link` mark.
+
+**Alternatives Considered**:
+1. Keep resolving them
+2. Neither resolve nor rewrite them
+3. Rewrite them but do not resolve them (chosen)
+
+**Rationale**:
+- **`attributes` is closed to authored values** (Content Blocks section 3.1), and the rules in DD-024 already stop there.
+- **Alternative 2 lets two documents share an ID.** Swap the ids of two blocks, and an annotation left as authored names the other block while the canonical form stays the same.
+- **Rewriting requires the canonical-name prohibition.** Without it an authored `#b0` could not be told from a rewritten one.
+
+**Consequences**:
+- **A broken reference in an annotation is not reported.**
+- **A reference there that spells an unresolved canonical name still leaves the document without an ID.**
+- **Which ids there are in the shared namespace is unchanged** (Document Hashing section 4.3.1 item 5).
+
+---
+
 ## Open Questions
 
 ### OQ-001: Binary Variant

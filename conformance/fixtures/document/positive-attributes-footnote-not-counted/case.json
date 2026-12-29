@@ -1,0 +1,32 @@
+{
+  "description": "A `semantic:footnote` block and an object beneath `attributes` shaped like one share a `number`. Only the block is a footnote, so the mark that carries the number is not ambiguous.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document"
+  ],
+  "clause": "Semantic Extension sections 4.5.2, 11",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:e3ba8395b50ec9fba621c4fda235933321081591b516021210d2f0b62371a593\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"}}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"footnote\",\"number\":1}]}]},{\"type\":\"semantic:footnote\",\"number\":1,\"children\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"n\"}]}]},{\"type\":\"paragraph\",\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"notes\":[{\"type\":\"semantic:footnote\",\"number\":1,\"children\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"n\"}]}]}]}},\"children\":[]}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Attributes Footnote\",\"creator\":\"A. Author\"}}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "IGNORE",
+      "atMost": "IGNORE"
+    },
+    "findings": []
+  }
+}
