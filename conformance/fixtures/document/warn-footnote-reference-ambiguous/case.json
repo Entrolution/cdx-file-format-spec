@@ -3,7 +3,8 @@
   "layer": "document",
   "requires": [
     "container",
-    "document"
+    "document",
+    "ext:semantic"
   ],
   "clause": "Semantic Extension section 4.5.2, section 11",
   "recipe": {

@@ -162,5 +162,8 @@ jobs:
       - name: Check block-content positions
         run: npm run check:block-content-positions
 
+      - name: Check extension rules (reader against oracle)
+        run: npm run check:extension-rules
+
       - name: Generate template (self-validating)
         run: npm run generate:template -- --preset all --output "$RUNNER_TEMP/cdx-template"

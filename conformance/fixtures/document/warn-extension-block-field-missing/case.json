@@ -1,0 +1,39 @@
+{
+  "description": "An `academic:theorem` with no `variant`, which section 4.1 requires.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document",
+    "ext:academic"
+  ],
+  "clause": "Content Blocks sections 5 and 7.1; Academic Extension section 4.1; State Machine section 5.4.2",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:8333afe996a773ce9cb15aa9ebeb9bc18e0b86c262f8fad4d866576c2ee584ac\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"extensions\":[{\"id\":\"cdx.academic\",\"version\":\"0.1\",\"required\":false}]}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"academic:theorem\",\"children\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"Statement\"}]}]}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Theorem Without Variant\",\"creator\":\"A. Author\"}}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "WARNING",
+      "atMost": "WARNING"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-EXTENSION-BLOCK-MALFORMED",
+        "atLeast": "WARNING",
+        "atMost": "WARNING"
+      }
+    ]
+  }
+}

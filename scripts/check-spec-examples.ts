@@ -8,7 +8,8 @@
  * Every ```json fence under spec/ is classified into exactly one of:
  *
  *  1. A content-block root — its top-level `type` is in the content-block
- *     dispatch enum — validated against content.schema.json#/$defs/block.
+ *     dispatch enum — validated against content.schema.json#/$defs/block, or a
+ *     list with such a block in it, each element validated the same way.
  *  2. A complete document root, recognized by carrying ALL of a root schema's
  *     required top-level keys: a manifest, a Dublin Core file, or a signatures
  *     file. Validated against that schema. A partial excerpt necessarily lacks a
@@ -278,20 +279,25 @@ function main(): void {
       } catch {
         continue;
       }
-      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
-      const obj = parsed as Record<string, unknown>;
+      if (parsed === null || typeof parsed !== 'object') continue;
 
-      // Tier 1: content-block root.
-      if (typeof obj.type === 'string' && blockTypes.has(obj.type)) {
-        const blockType = obj.type;
-        attempted++;
-        perClass['block'] = (perClass['block'] ?? 0) + 1;
+      // Tier 1: content-block root, or a list of blocks.
+      const elements: unknown[] = Array.isArray(parsed) ? parsed : [parsed];
+      const typeOf = (el: unknown): unknown => (el as { type?: unknown } | null)?.type;
+      if (elements.some((el) => blockTypes.has(typeOf(el) as string))) {
         const validate = getValidator('content.schema.json', '#/$defs/block');
-        if (!validate(obj)) {
-          failures.push({ file: rel, line: block.line, classifiedAs: `block:${blockType}`, errors: formatErrors(validate) });
+        for (const el of elements) {
+          const label = Array.isArray(parsed) ? 'block-list' : 'block';
+          attempted++;
+          perClass[label] = (perClass[label] ?? 0) + 1;
+          if (!validate(el)) {
+            failures.push({ file: rel, line: block.line, classifiedAs: `block:${String(typeOf(el))}`, errors: formatErrors(validate) });
+          }
         }
         continue;
       }
+      if (Array.isArray(parsed)) continue;
+      const obj = parsed as Record<string, unknown>;
 
       // Tier 2: complete document root by required-key signature.
       const root = roots.find((r) => r.requiredKeys.length > 0 && r.requiredKeys.every((k) => k in obj) && (!r.guard || r.guard(obj)));

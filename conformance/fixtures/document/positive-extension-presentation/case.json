@@ -1,0 +1,33 @@
+{
+  "description": "Every presentation block and mark type with every field its schema defines, all well formed: a supporting reader reports nothing.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document",
+    "ext:presentation"
+  ],
+  "clause": "Content Blocks sections 5 and 5.1; Presentation Extension sections 7.3, 9.1 and 10.1",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:2131cde7ff86cf908e0867df622a62ad74822e07d9c18d00370b03dcaeccacbc\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"extensions\":[{\"id\":\"cdx.presentation\",\"version\":\"0.1\",\"required\":false}]}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"id\":\"p1\",\"children\":[{\"type\":\"text\",\"value\":\"sorting\",\"marks\":[{\"type\":\"presentation:index\",\"term\":\"algorithm\",\"subterm\":\"sorting\"}]},{\"type\":\"text\",\"value\":\"note\",\"marks\":[{\"type\":\"presentation:footnote\",\"id\":\"note1\",\"content\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"Carried on the mark.\"}]}]}]}]},{\"type\":\"presentation:reference\",\"target\":\"#p1\",\"format\":\"page {page}\"}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Presentation Blocks\",\"creator\":\"A. Author\"}}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "IGNORE",
+      "atMost": "IGNORE"
+    },
+    "findings": []
+  }
+}

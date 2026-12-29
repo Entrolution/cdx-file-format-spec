@@ -1,0 +1,39 @@
+{
+  "description": "A form field whose conditional validation has a `when` that names no field.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document",
+    "ext:forms"
+  ],
+  "clause": "Content Blocks sections 5 and 7.1; Forms Extension section 4.3; State Machine section 5.4.2",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:37a0f2fa31acc8ff18de6e672e4be9924b4cfac740bee52946ef64ffd030583c\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"extensions\":[{\"id\":\"cdx.forms\",\"version\":\"0.1\",\"required\":false}]}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"forms:form\",\"children\":[{\"type\":\"forms:textInput\",\"name\":\"email\",\"conditionalValidation\":{\"when\":{\"isEmpty\":true},\"then\":{\"required\":true}}}]}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Condition Without Field\",\"creator\":\"A. Author\"}}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "WARNING",
+      "atMost": "WARNING"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-EXTENSION-BLOCK-MALFORMED",
+        "atLeast": "WARNING",
+        "atMost": "WARNING"
+      }
+    ]
+  }
+}

@@ -104,7 +104,7 @@ The `forms:submit` block renders a submission button within a form.
 | `required` | boolean | No | Whether field is required. Defaults to `false`. |
 | `disabled` | boolean | No | Whether field is disabled. Defaults to `false`. |
 | `inputType` | string | No | Input type. One of: `text`, `email`, `password`, `tel`, `number`. Defaults to `"text"`. |
-| `maxLength` | integer | No | Maximum character length |
+| `maxLength` | integer | No | Maximum character length (minimum 1) |
 | `autocomplete` | string | No | Autocomplete hint |
 | `validation` | object | No | Validation rules (see section 4) |
 | `conditionalValidation` | object | No | Conditional validation rules (see section 4.3) |
@@ -130,8 +130,8 @@ The `forms:submit` block renders a submission button within a form.
 | `placeholder` | string | No | Placeholder text |
 | `required` | boolean | No | Whether field is required. Defaults to `false`. |
 | `disabled` | boolean | No | Whether field is disabled. Defaults to `false`. |
-| `rows` | integer | No | Number of visible text rows. Defaults to `4`. |
-| `maxLength` | integer | No | Maximum character length |
+| `rows` | integer | No | Number of visible text rows (minimum 1). Defaults to `4`. |
+| `maxLength` | integer | No | Maximum character length (minimum 1) |
 | `validation` | object | No | Validation rules (see section 4) |
 | `conditionalValidation` | object | No | Conditional validation rules (see section 4.3) |
 | `fallback` | object | No | Fallback block for non-forms viewers (see section 7) |
@@ -182,7 +182,7 @@ The `forms:submit` block renders a submission button within a form.
 | `label` | string | No | Display label |
 | `required` | boolean | No | Whether field is required. Defaults to `false`. |
 | `disabled` | boolean | No | Whether field is disabled. Defaults to `false`. |
-| `options` | array | Yes | Array of option objects (`{ "value": string, "label": string, "disabled"?: boolean }`) |
+| `options` | array | Yes | Non-empty array of option objects (`{ "value": string, "label": string, "disabled"?: boolean }`) |
 | `defaultValue` | string | No | Default selected value |
 | `validation` | object | No | Validation rules (see section 4) |
 | `conditionalValidation` | object | No | Conditional validation rules (see section 4.3) |
@@ -211,8 +211,8 @@ The `forms:submit` block renders a submission button within a form.
 | `label` | string | No | Display label |
 | `required` | boolean | No | Whether field is required. Defaults to `false`. |
 | `disabled` | boolean | No | Whether field is disabled. Defaults to `false`. |
-| `options` | array | Yes | Array of option objects (`{ "value": string, "label": string, "disabled"?: boolean }`) |
-| `defaultValue` | string | No | Default selected value |
+| `options` | array | Yes | Non-empty array of option objects (`{ "value": string, "label": string, "disabled"?: boolean }`) |
+| `defaultValue` | string \| string[] | No | Default selected value, or an array of values when `multiple` is `true` |
 | `searchable` | boolean | No | Enable search/filter functionality. Defaults to `false`. |
 | `multiple` | boolean | No | Allow multiple selections. Defaults to `false`. |
 | `validation` | object | No | Validation rules (see section 4) |
@@ -293,8 +293,8 @@ Only the last authenticates anything; the first three are rendered or captured r
 | Validator | Description |
 |-----------|-------------|
 | `required` | Field must have a value |
-| `minLength` | Minimum string length |
-| `maxLength` | Maximum string length |
+| `minLength` | Minimum string length (an integer, minimum 0) |
+| `maxLength` | Maximum string length (an integer, minimum 0) |
 | `min` | Minimum numeric value |
 | `max` | Maximum numeric value |
 | `pattern` | Regular expression match |

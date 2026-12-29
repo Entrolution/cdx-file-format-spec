@@ -19,14 +19,14 @@ method 0), then re-derives each part-layer anomaly independently:
   * the manifest-field checks (state enum, version shape, content reference,
     content hash) re-implement the §4/§5.4.2 rules in Python;
   * version/extension support re-encodes the reference's own support envelope
-    (spec 0.1; supported extensions = {cdx.security}), which is the definition of
+    (SUPPORTED_MAJOR, SUPPORTED_MINOR, SUPPORTED_EXTENSIONS), which is the definition of
     "unsupported".
 
 For a clean case (no findings) it confirms the archive is a readable ZIP whose
 manifest and referenced content part both parse as JSON and carry no duplicate key
 — so a "reject-everything" reader could not pass it.
 
-Usage: document_oracle.py check
+Usage: document_oracle.py check | classify | rules
 """
 
 import ast
@@ -51,10 +51,12 @@ SIG_EOCD = 0x06054B50
 MANIFEST_STATES = {"draft", "review", "frozen", "published"}
 VERSION_RE = re.compile(r"^\d+\.\d+$")
 # Independent re-encoding of the reference's support envelope (its declared
-# capabilities): spec 0.1, and the security extension only.
+# capabilities).
 SUPPORTED_MAJOR = 0
 SUPPORTED_MINOR = 1
-SUPPORTED_EXTENSIONS = {"cdx.security"}
+# Each extension with the highest major version supported.
+SUPPORTED_EXTENSIONS = {"cdx.security": 0, "cdx.semantic": 0, "cdx.academic": 0, "cdx.forms": 0,
+                        "cdx.legal": 0, "cdx.presentation": 0}
 # Digest lengths mirror canonicalize.ts KNOWN_ALGORITHMS, re-encoded here.
 HEX_LEN = {"sha256": 64, "sha384": 96, "sha512": 128, "sha3-256": 64, "sha3-512": 128, "blake3": 64}
 # The subset of the CDX algorithms the standard library can compute — the same set
@@ -448,12 +450,33 @@ def minor_unsupported(data, cd):
     return mm is not None and mm[0] == SUPPORTED_MAJOR and mm[1] > SUPPORTED_MINOR
 
 
+def _supported_extensions(m):
+    """The supported extensions, less any `m` declares at a later major version (extensions
+    overview, "Reader behavior on version skew")."""
+    out = set(SUPPORTED_EXTENSIONS)
+    exts = m.get("extensions") if m else None
+    for e in exts if isinstance(exts, list) else []:
+        if isinstance(e, dict) and isinstance(e.get("id"), str) and isinstance(e.get("version"), str):
+            major = e["version"].split(".")[0]
+            if re.fullmatch("[0-9]+", major) and int(major) > SUPPORTED_EXTENSIONS.get(e["id"], int(major)):
+                out.discard(e["id"])
+    return out
+
+
+def _unsupported_types(data, cd):
+    """The registered block and mark types a reader does not know in this document."""
+    supported = _supported_extensions(manifest_obj(data, cd))
+    owner = lambda t: "cdx." + (t.split(":")[0] if ":" in t else "semantic")
+    return frozenset(t for t in (*EXTENSION_BLOCK_RULES, *EXTENSION_MARK_RULES) if owner(t) not in supported)
+
+
 def _unsupported_extension(m, required):
     exts = m.get("extensions") if m else None
     if not isinstance(exts, list):
         return False
+    supported = _supported_extensions(m)
     for e in exts:
-        if isinstance(e, dict) and isinstance(e.get("id"), str) and e["id"] not in SUPPORTED_EXTENSIONS:
+        if isinstance(e, dict) and isinstance(e.get("id"), str) and e["id"] not in supported:
             # Fail-closed, matching the TS mapper: an entry is required unless
             # `required` is explicitly false (a missing/non-boolean value is required).
             is_required = e.get("required") is not False
@@ -495,6 +518,273 @@ def _content_value(data, cd):
         return None
 
 
+# --- the interior of a registered extension block or mark (Content Blocks section 5) ---
+# Transcribed from each extension's field tables and schema, not derived, like the vocabulary
+# above. An unrecognized field, a link's scheme and a string's date or email form are not
+# judged (DD-029).
+
+def _string(v):
+    return isinstance(v, str)
+
+
+def _boolean(v):
+    return isinstance(v, bool)
+
+
+def _number(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and (isinstance(v, int) or math.isfinite(v))
+
+
+def _integer(least=None):
+    """A JSON integer: `1.0` is one."""
+    return lambda v: (_number(v) and (isinstance(v, int) or v.is_integer())
+                      and (least is None or v >= least))
+
+
+ALLOWED_STRINGS = set()  # every string some rule below allows by name
+FIELD_NAMES = set()  # every field some rule below reads
+
+
+def _one_of(*allowed):
+    ALLOWED_STRINGS.update(allowed)
+    return lambda v: isinstance(v, str) and v in allowed
+
+
+def _either(*rules):
+    return lambda v: any(rule(v) for rule in rules)
+
+
+def _null(v):
+    return v is None
+
+
+def _true(v):
+    return v is True
+
+
+def _list_of(rule, least=0):
+    return lambda v: isinstance(v, list) and len(v) >= least and all(rule(x) for x in v)
+
+
+def _record(required, fields, also=None):
+    """An object holding every name in `required`, whose members named in `fields` obey them."""
+    FIELD_NAMES.update(required.split(), fields)
+    def check(v):
+        return (isinstance(v, dict) and all(name in v for name in required.split())
+                and all(rule(v[name]) for name, rule in fields.items() if name in v)
+                and (also is None or also(v)))
+    return check
+
+
+def _exactly_one(*names):
+    return lambda v: sum(name in v for name in names) == 1
+
+
+def _identifier(v):
+    return isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9._-]+", v) is not None
+
+
+def _anchor_uri(v):
+    """The id half of a Content Anchor URI; _uri_position has the other."""
+    return isinstance(v, str) and re.fullmatch(r"#[A-Za-z0-9._-]+(/.*)?", v, re.DOTALL) is not None
+
+
+def _node(v):
+    return isinstance(v, dict)
+
+
+def _node_of(t):
+    return lambda v: isinstance(v, dict) and v.get("type") == t
+
+
+_BLOCKS = _list_of(_node)
+_FOOTNOTE_SYMBOL = _one_of("asterisk", "dagger", "ddagger", "section", "parallel", "paragraph")
+_SOLUTION = _record("children", {
+    "visibility": _one_of("visible", "hidden", "spoiler", "instructor-only"),
+    "revealAfter": _string, "children": _BLOCKS,
+})
+_ALGORITHM_PARAMETER = _record("name", {"name": _string, "description": _string})
+_VALIDATION = _record("", {
+    **dict.fromkeys(("required", "email", "url", "containsUppercase", "containsLowercase",
+                     "containsDigit", "containsSpecial"), _boolean),
+    "minLength": _integer(0), "maxLength": _integer(0), "min": _number, "max": _number,
+    "pattern": _string, "matchesField": _string, "message": _string,
+})
+_FIELD = {
+    "name": _string, "label": _string, "placeholder": _string, "required": _boolean,
+    "disabled": _boolean, "validation": _VALIDATION, "fallback": _node,
+    "conditionalValidation": _record("when then", {
+        "when": _record("field", {"field": _string, "isEmpty": _true, "isNotEmpty": _true}),
+        "then": _VALIDATION,
+    }),
+}
+_OPTIONS = _list_of(_record("value label", {"value": _string, "label": _string, "disabled": _boolean}), 1)
+_CROSS_REFERENCE = _record("target", {"target": _anchor_uri, "format": _string})
+_PARTY = _either(_string, _record("", {"name": _string, "role": _string}))
+
+
+def _reference_target(v):
+    """Semantic Extension section 7.2: only `external: true` lets the target leave the document."""
+    return v.get("external") is True or _anchor_uri(v.get("target"))
+
+
+# Legal Extension section 3.2: the fields that make up each `form`.
+_CITATION_FIELDS = {"reporter": ("volume", "reporter", "page"), "code": ("title", "code", "section"),
+                    "other": ("text",)}
+_CITATION_FORM = _one_of(*_CITATION_FIELDS)
+
+
+def _citation_form(v):
+    return _CITATION_FORM(v.get("form")) and all(name in v for name in _CITATION_FIELDS[v["form"]])
+
+
+EXTENSION_BLOCK_RULES = {
+    "academic:abstract": _record("", {
+        "children": _BLOCKS, "keywords": _list_of(_string),
+        "sections": _list_of(_record("label children", {"label": _string, "children": _BLOCKS})),
+    }, _exactly_one("children", "sections")),
+    "academic:theorem": _record("variant children", {
+        "variant": _string, "number": _string, "numbering": _one_of("auto", "none"), "title": _string,
+        "uses": _list_of(_anchor_uri), "restate": _boolean, "children": _BLOCKS,
+    }),
+    "academic:proof": _record("children", {
+        "of": _anchor_uri, "title": _string, "qed": _one_of("symbol", "text", "none"), "children": _BLOCKS,
+        "method": _one_of("direct", "contradiction", "contrapositive", "induction", "strong-induction",
+                          "structural-induction", "cases", "construction", "counting", "probabilistic"),
+    }),
+    "academic:exercise": _record("children", {
+        "number": _string, "difficulty": _one_of("easy", "medium", "hard"), "children": _BLOCKS,
+        "hints": _BLOCKS, "solution": _SOLUTION,
+        "parts": _list_of(_record("label children", {
+            "label": _string, "children": _BLOCKS, "hints": _BLOCKS, "solution": _SOLUTION})),
+    }),
+    "academic:exercise-set": _record("exercises", {
+        "title": _string, "preamble": _BLOCKS, "exercises": _list_of(_node_of("academic:exercise")),
+    }),
+    "academic:equation-group": _record("lines", {
+        "environment": _one_of("align", "gather", "alignat", "split"),
+        "lines": _list_of(_record("value", {
+            "value": _string, "number": _either(_string, _null), "tag": _string, "id": _identifier,
+        }, lambda v: not ("number" in v and "tag" in v))),
+    }),
+    "academic:algorithm": _record("lines", {
+        "number": _string, "title": _string, "caption": _string, "lineNumbering": _boolean,
+        "startLine": _integer(1), "inputs": _list_of(_ALGORITHM_PARAMETER),
+        "outputs": _list_of(_ALGORITHM_PARAMETER),
+        "lines": _list_of(_record("content", {
+            "content": _string, "indent": _integer(0), "label": _string, "comment": _string})),
+    }),
+    "semantic:footnote": _record("", {
+        "number": _integer(1), "symbol": _FOOTNOTE_SYMBOL, "children": _BLOCKS, "content": _string,
+    }, lambda v: _exactly_one("number", "symbol")(v) and _exactly_one("children", "content")(v)),
+    "semantic:bibliography": _record("", {
+        "style": _string, "title": _string, "filter": _either(_string, _null),
+        "entries": _list_of(_record("id type", {
+            **dict.fromkeys(("id", "type", "title", "container-title", "DOI", "URL", "ISBN", "ISSN",
+                             "publisher", "publisher-place", "renderedText"), _string),
+            **dict.fromkeys(("page", "volume", "issue"), _either(_string, _number)),
+            "author": _list_of(_record("", {"family": _string, "given": _string, "literal": _string})),
+            "issued": _record("", {
+                "year": _integer(), "month": _integer(), "day": _integer(),
+                "date-parts": _list_of(_list_of(_either(_string, _number)))}),
+        })),
+    }),
+    "semantic:term": _record("term definition", {
+        "term": _string, "definition": _string, "see": _list_of(_string)}),
+    "semantic:ref": _record("target", {
+        "target": _string, "format": _string, "external": _boolean,
+        "children": _list_of(_node_of("text")),
+    }, _reference_target),
+    "semantic:glossary": _record("", {"title": _string, "sort": _string}),
+    "semantic:measurement": _record("value unit", {
+        "value": _number, "unit": _string,
+        "schema": _record("", {"@type": _one_of("QuantitativeValue"), "value": _number,
+                               "unitCode": _string, "unitText": _string}),
+    }),
+    "legal:caption": _record("court", {
+        "court": _string, "caseNumber": _string, "docket": _string, "judge": _string,
+        "parties": _record("", dict.fromkeys(("plaintiff", "defendant", "appellant", "appellee",
+                                              "petitioner", "respondent"), _PARTY)),
+    }),
+    "legal:signatureBlock": _record("role signer", {
+        "role": _one_of("counsel", "attorney", "party", "witness", "notary"), "date": _string,
+        "signer": _record("", dict.fromkeys(("name", "title", "barNumber", "firm", "address", "telephone",
+                                             "fax", "email"), _string)),
+    }),
+    "legal:tableOfAuthorities": _record("", {
+        "title": _string, "pageReferences": _boolean, "passimThreshold": _integer(1),
+        "categories": _list_of(_record("name key", {"name": _string, "key": _string, "format": _string})),
+    }),
+    "forms:form": _record("children", {
+        "action": _string, "method": _one_of("GET", "POST"), "encoding": _string, "children": _BLOCKS}),
+    "forms:textInput": _record("name", {
+        **_FIELD, "inputType": _one_of("text", "email", "password", "tel", "number"),
+        "maxLength": _integer(1), "autocomplete": _string}),
+    "forms:textArea": _record("name", {**_FIELD, "rows": _integer(1), "maxLength": _integer(1)}),
+    "forms:checkbox": _record("name", {**_FIELD, "defaultChecked": _boolean}),
+    "forms:radioGroup": _record("name options", {**_FIELD, "options": _OPTIONS, "defaultValue": _string}),
+    "forms:dropdown": _record("name options", {
+        **_FIELD, "options": _OPTIONS, "defaultValue": _either(_string, _list_of(_string)),
+        "searchable": _boolean, "multiple": _boolean}),
+    "forms:datePicker": _record("name", {
+        **_FIELD, "format": _string, "minDate": _string, "maxDate": _string, "includeTime": _boolean}),
+    "forms:signature": _record("name", {**_FIELD, "width": _integer(100), "height": _integer(50)}),
+    "forms:submit": _record("", {"label": _string}),
+    "presentation:reference": _record("target", {"target": _string, "format": _string}),
+}
+EXTENSION_MARK_RULES = {
+    "citation": _record("refs", {
+        "refs": _list_of(_string, 1), "suppressAuthor": _boolean,
+        **dict.fromkeys(("locator", "locatorType", "pages", "prefix", "suffix"), _string)}),
+    "footnote": _record("", {
+        "number": _integer(1), "symbol": _FOOTNOTE_SYMBOL, "id": _identifier,
+    }, _exactly_one("number", "symbol")),
+    "entity": _record("uri", {"uri": _string, "entityType": _string, "source": _string}),
+    "glossary": _record("ref", {"ref": _string}),
+    "academic:theorem-ref": _CROSS_REFERENCE,
+    "academic:equation-ref": _CROSS_REFERENCE,
+    "academic:algorithm-ref": _record("target", {
+        "target": _anchor_uri, "line": _string, "format": _string}),
+    "presentation:index": _record("term", {"term": _string, "subterm": _string}),
+    "presentation:footnote": _record("content", {"id": _identifier, "content": _BLOCKS}),
+    "legal:cite": _record("category form", dict.fromkeys((
+        "category", "form", "parties", "volume", "reporter", "page", "court", "year", "title", "code",
+        "section", "suffix", "text", "pinpoint", "shortForm", "format"), _string), _citation_form),
+}
+
+
+def _member(node, *path):
+    """The value at `path`, or None where any step is missing."""
+    for key in path:
+        node = node.get(key) if isinstance(node, dict) else None
+    return node
+
+
+def _items(value):
+    return value if isinstance(value, list) else []
+
+
+def _extension_block_lists(node):
+    """Every list of blocks an extension block or mark nests."""
+    t = node.get("type")
+    if t in ("academic:theorem", "academic:proof", "semantic:footnote", "semantic:ref", "forms:form"):
+        lists = [node.get("children")]
+    elif t == "academic:abstract":
+        lists = [node.get("children"), *(_member(s, "children") for s in _items(node.get("sections")))]
+    elif t == "academic:exercise":
+        lists = [_member(owner, *path) for owner in (node, *_items(node.get("parts")))
+                 for path in (("children",), ("hints",), ("solution", "children"))]
+    elif t == "academic:exercise-set":
+        lists = [node.get("preamble"), node.get("exercises")]
+    elif t == "presentation:footnote":
+        lists = [node.get("content")]
+    elif t in EXTENSION_BLOCK_RULES and t.startswith("forms:") and t != "forms:submit":
+        lists = [[node["fallback"]]] if isinstance(node.get("fallback"), dict) else []
+    else:
+        lists = []
+    return [blocks for blocks in lists if isinstance(blocks, list)]
+
+
 def _block_malformed(block, parent_type):
     """checkBlock re-derived: upward containment + figure/definitionItem cardinality."""
     t = block.get("type")
@@ -533,11 +823,14 @@ def _mark_malformed(t, mark):
     return t in STRING_MARKS  # a core string mark carried as an object is malformed
 
 
-def _classify_mark(m, out):
+def _classify_mark(m, out, depth, unsupported):
+    t = m.get("type") if isinstance(m, dict) else m
+    if isinstance(t, str) and t in unsupported and ":" not in t:
+        return  # ignored, never refused (Content Blocks section 5.1)
     if isinstance(m, str):
         if m in STRING_MARKS:
             return
-        if m in KNOWN_MARKS:
+        if m in KNOWN_MARKS and m not in unsupported:
             out.add("mark_malformed")
         elif NS_RE.fullmatch(m):
             out.add("mark_ns")
@@ -545,12 +838,16 @@ def _classify_mark(m, out):
             out.add("mark_bare")
         return
     if isinstance(m, dict):
-        t = m.get("type")
         if not isinstance(t, str):
             out.add("mark_bare")
-        elif t in KNOWN_MARKS:
+        elif t in KNOWN_MARKS and t not in unsupported:
             if _mark_malformed(t, m):
                 out.add("mark_malformed")
+            if t in EXTENSION_MARK_RULES:
+                if not EXTENSION_MARK_RULES[t](m):
+                    out.add("ext_mark_malformed")
+                for blocks in _extension_block_lists(m):
+                    _walk(blocks, t, out, depth, unsupported)
         elif NS_RE.fullmatch(t):
             out.add("mark_ns")
         else:
@@ -571,12 +868,11 @@ def _bad_container(node):
     )
 
 
-def _walk(elements, parent_type, out, depth):
-    # Mirror of content-classifier.ts `walk`: descend ONLY into CORE blocks. Unknown
-    # blocks are opaque (namespaced=IGNORE render-a-fallback, bare=REJECT) and a
-    # REGISTERED extension block (namespaced type in the known set) is recognized but
-    # its interior is extension-defined, so it is not descended either. Classify marks
-    # on the blocks that carry them, and bound the recursion depth.
+def _walk(elements, parent_type, out, depth, unsupported):
+    # Mirror of content-classifier.ts `walk`. Unknown blocks are opaque (namespaced=IGNORE
+    # render-a-fallback, bare=REJECT); a registered extension block is judged by its own
+    # rules and descended only where it nests blocks. Classify marks on the blocks that
+    # carry them, and bound the recursion depth.
     if depth > MAX_CONTENT_DEPTH:
         return
     for el in elements:
@@ -584,9 +880,13 @@ def _walk(elements, parent_type, out, depth):
             out.add("block_bare")  # non-object in a block position: fail closed
             continue
         t = el.get("type")
-        if isinstance(t, str) and t in BLOCK_TYPES:
+        if isinstance(t, str) and t in BLOCK_TYPES and t not in unsupported:
             if NS_RE.fullmatch(t):
-                continue  # registered extension block: recognized, opaque interior (deferred)
+                if not EXTENSION_BLOCK_RULES[t](el):
+                    out.add("ext_block_malformed")
+                for blocks in _extension_block_lists(el):
+                    _walk(blocks, t, out, depth + 1, unsupported)
+                continue
             bad_container = _bad_container(el) or (
                 isinstance(el.get("subfigures"), list)
                 and any((not isinstance(sf, dict)) or _bad_container(sf) for sf in el["subfigures"])
@@ -595,20 +895,20 @@ def _walk(elements, parent_type, out, depth):
                 out.add("block_malformed")
             if isinstance(el.get("marks"), list):
                 for m in el["marks"]:
-                    _classify_mark(m, out)
+                    _classify_mark(m, out, depth + 1, unsupported)
             if isinstance(el.get("children"), list):
-                _walk(el["children"], t, out, depth + 1)
+                _walk(el["children"], t, out, depth + 1, unsupported)
             if isinstance(el.get("caption"), list):
-                _walk(el["caption"], t, out, depth + 1)
+                _walk(el["caption"], t, out, depth + 1, unsupported)
             subs = el.get("subfigures")
             if isinstance(subs, list):
                 for sf in subs:
                     if not isinstance(sf, dict):
                         continue
                     if isinstance(sf.get("children"), list):
-                        _walk(sf["children"], t, out, depth + 1)
+                        _walk(sf["children"], t, out, depth + 1, unsupported)
                     if isinstance(sf.get("caption"), list):
-                        _walk(sf["caption"], t, out, depth + 1)
+                        _walk(sf["caption"], t, out, depth + 1, unsupported)
             continue
         if isinstance(t, str) and NS_RE.fullmatch(t):
             out.add("block_ns")  # opaque: not descended
@@ -616,12 +916,32 @@ def _walk(elements, parent_type, out, depth):
         out.add("block_bare")  # opaque: document is refused
 
 
+CLASSIFIER_CODES = {
+    "block_bare": "CDX-E-BLOCK-TYPE-UNKNOWN-BARE",
+    "block_ns": "CDX-E-BLOCK-TYPE-UNKNOWN-NAMESPACED",
+    "block_malformed": "CDX-E-BLOCK-MALFORMED",
+    "ext_block_malformed": "CDX-E-EXTENSION-BLOCK-MALFORMED",
+    "ext_mark_malformed": "CDX-E-EXTENSION-MARK-MALFORMED",
+    "mark_bare": "CDX-E-MARK-TYPE-UNKNOWN-BARE",
+    "mark_ns": "CDX-E-MARK-TYPE-UNKNOWN-NAMESPACED",
+    "mark_malformed": "CDX-E-MARK-MALFORMED",
+}
+
+
+def classify_blocks(lines):
+    """For each line, a JSON array of blocks, the sorted codes of the classes in it."""
+    for line in lines:
+        out = set()
+        _walk(json.loads(line), ROOT_DOCUMENT, out, 1, frozenset())
+        yield json.dumps(sorted(CLASSIFIER_CODES[c] for c in out))
+
+
 def classify_content(data, cd):
     """The set of classifier defect classes present in the content tree."""
     out = set()
     val = _content_value(data, cd)
     if isinstance(val, dict) and isinstance(val.get("blocks"), list):
-        _walk(val["blocks"], ROOT_DOCUMENT, out, 1)
+        _walk(val["blocks"], ROOT_DOCUMENT, out, 1, _unsupported_types(data, cd))
     return out
 
 
@@ -1158,6 +1478,8 @@ def part_missing_unbound(data, cd):
 # §4.3.1 item 5: arrays whose items carry a sub-block id though they have no block `type`,
 # arrays whose typed items are blocks, and the array whose items address a SEPARATE namespace.
 SUB_BLOCK_ID_ARRAYS = {"lines", "subfigures"}
+# Fields holding one block rather than an array of them.
+SINGLE_BLOCK_KEYS = {"fallback"}
 ID_ARRAYS = {"blocks", "caption", "children", "content", "exercises", "hints", "lines", "preamble", "subfigures"}
 _DATA_PAYLOAD_ID_ARRAYS = {"entries"}
 BLOCK_ARRAYS = ID_ARRAYS - SUB_BLOCK_ID_ARRAYS
@@ -1377,15 +1699,15 @@ def _walk_content(value, visit, in_marks=False, in_array=False, parent_key=None,
         _walk_content(child, visit, is_marks, False, key, child_at, asset_map, blocked or key == CONTENT_BARRIER_KEY)
 
 
-def _unjudged(content):
+def _unjudged(content, unsupported):
     """Identities of the objects that are, or sit within, a block or mark of an unrecognized
-    namespaced type (State Machine 5.4.3). A `type` makes an object a block only where a
+    namespaced type (State Machine 5.4.3), one in `unsupported` included. A `type` makes an object a block only where a
     block can sit, which the content root and an extension's own data are not."""
     out = set()
 
     def unknown(node, vocabulary):
         t = node.get("type")
-        return isinstance(t, str) and bool(NS_RE.fullmatch(t)) and t not in vocabulary
+        return isinstance(t, str) and bool(NS_RE.fullmatch(t)) and (t not in vocabulary or t in unsupported)
 
     def walk(node, role, at, within):
         """`role`: what an object here is, one of "block", "mark" or None."""
@@ -1404,7 +1726,7 @@ def _unjudged(content):
                 if isinstance(v, list):
                     holds = "mark" if k == "marks" else "block" if k in BLOCK_ARRAYS else None
                 else:
-                    holds = "block" if k == "fallback" else None
+                    holds = "block" if k in SINGLE_BLOCK_KEYS else None
                 if holds == "block" and child_at is not None:
                     holds = None
                 walk(v, holds, child_at, within)
@@ -1459,7 +1781,7 @@ def _content_reference_findings(data, cd):
     if duplicates:
         out.add("collision")
     defined = set(ids)
-    unjudged = _unjudged(content)
+    unjudged = _unjudged(content, _unsupported_types(data, cd))
 
     def visit(node, in_marks, in_array, parent_key, blocked):
         t = node.get("type")
@@ -1474,7 +1796,7 @@ def _content_reference_findings(data, cd):
         if spec is None:
             return
         field, many = spec
-        values = node.get(field) if many and isinstance(node.get(field), list) else [node.get(field)]
+        values = _items(node.get(field)) if many else [node.get(field)]
         for v in values:
             if _anchor_target(v) not in (None, *defined):
                 out.add("block")
@@ -1560,7 +1882,7 @@ def _object_position(anchor):
 TEXT_BEARING_TYPES = {"codeBlock", "definitionTerm", "figcaption", "heading", "paragraph"}
 
 
-def _anchor_targets(content):
+def _anchor_targets(content, unsupported):
     """id -> ('anchor-mark', 0) | ('text-bearing', code_point_length) | ('other', 0)
     | ('unjudged', 0).
 
@@ -1568,7 +1890,7 @@ def _anchor_targets(content):
     children, and only a block whose children ARE text nodes has text content of its own.
     """
     targets = {}
-    unjudged = _unjudged(content)
+    unjudged = _unjudged(content, unsupported)
 
     def visit(node, in_marks, in_array, parent_key, blocked):
         nid = _defined_id(node, in_marks, in_array, parent_key, blocked)
@@ -1633,8 +1955,8 @@ def _anchor_position_findings(data, cd):
     out = set()
     if content is None:
         return out
-    targets = _anchor_targets(content)
-    unjudged = _unjudged(content)
+    targets = _anchor_targets(content, _unsupported_types(data, cd))
+    unjudged = _unjudged(content, _unsupported_types(data, cd))
 
     def check(value, row):
         if not isinstance(value, str) or not value.startswith("#"):
@@ -1658,7 +1980,7 @@ def _anchor_position_findings(data, cd):
         if spec is None:
             return
         field, many = spec
-        values = node.get(field) if many and isinstance(node.get(field), list) else [node.get(field)]
+        values = _items(node.get(field)) if many else [node.get(field)]
         for v in values:
             check(v, "block")
 
@@ -1736,7 +2058,7 @@ def annotation_anchor_position_invalid(data, cd):
     content = _content_value(data, cd)
     if content is None:
         return False
-    targets = _anchor_targets(content)
+    targets = _anchor_targets(content, _unsupported_types(data, cd))
     cdm = cd_map(cd)
     for path in sorted(_annotation_paths(data, cd)):
         text = part_text(data, cdm, path)
@@ -2265,7 +2587,7 @@ def _semantic_reference_findings(data, cd):
     DECLARED-but-unloadable side file leaves its namespace indeterminate, so nothing in it
     is reported."""
     content = _content_value(data, cd)
-    if content is None:
+    if content is None or "cdx.semantic" not in _supported_extensions(manifest_obj(data, cd)):
         return set()
     bib_declared, bib_value = _config_value(data, cd, "semantic", "bibliography")
     gls_declared, gls_value = _config_value(data, cd, "semantic", "glossary")
@@ -2274,15 +2596,15 @@ def _semantic_reference_findings(data, cd):
     # side file is the single authoritative source and the in-document fallback is not
     # consulted; with no declaration, the in-document source IS the namespace. `None` means
     # indeterminate — declared but unloadable.
-    def walk_blocks(node, visit):
+    def walk_blocks(node, visit, at=None):
         if isinstance(node, list):
             for x in node:
-                walk_blocks(x, visit)
+                walk_blocks(x, visit, _element_at(at))
         elif isinstance(node, dict):
             visit(node)
             for k, x in node.items():
-                if k != CONTENT_BARRIER_KEY:
-                    walk_blocks(x, visit)
+                if k != CONTENT_BARRIER_KEY and not _is_deleted(node, k, at, False):
+                    walk_blocks(x, visit, _member_at(node, k, at))
 
     bib_ids = None if (bib_declared and bib_value is None) else set()
     if bib_ids is not None:
@@ -2308,12 +2630,12 @@ def _semantic_reference_findings(data, cd):
             walk_blocks(content, visit_term)
 
     out = set()
-    unjudged = _unjudged(content)
+    unjudged = _unjudged(content, _unsupported_types(data, cd))
 
-    def walk(node, in_marks):
+    def walk(node, in_marks, at=None):
         if isinstance(node, list):
             for x in node:
-                walk(x, in_marks)
+                walk(x, in_marks, _element_at(at))
             return
         if not isinstance(node, dict) or id(node) in unjudged:
             return
@@ -2327,8 +2649,8 @@ def _semantic_reference_findings(data, cd):
             if any(isinstance(s, str) and s not in gls_ids for s in node["see"]):
                 out.add("glossary")
         for key, child in node.items():
-            if key != CONTENT_BARRIER_KEY:
-                walk(child, key == "marks" and isinstance(child, list))
+            if key != CONTENT_BARRIER_KEY and not _is_deleted(node, key, at, False):
+                walk(child, key == "marks" and isinstance(child, list), _member_at(node, key, at))
 
     walk(content, False)
     return out
@@ -2354,7 +2676,7 @@ def _footnote_findings(data, cd):
     reader would report. Closing it means porting `mergeKeyOf`, which needs the asset map.
     """
     content = _content_value(data, cd)
-    if content is None:
+    if content is None or "cdx.semantic" not in _supported_extensions(manifest_obj(data, cd)):
         return set()
 
     ids = set()
@@ -2362,7 +2684,7 @@ def _footnote_findings(data, cd):
     symbols = {}
     uncounted = set()  # markers inside an unrecognized block or mark: they resolve, uncounted
     marks = []
-    unjudged = _unjudged(content)
+    unjudged = _unjudged(content, _unsupported_types(data, cd))
 
     def marker(value):
         """The marker key a JSON number contributes, or None.
@@ -2480,12 +2802,8 @@ CONFIRMERS = {
     "CDX-E-BLOCK-REFERENCE-POSITION-OUT-OF-RANGE": lambda data, cd: "out-of-range:block" in _anchor_position_findings(data, cd),
     "CDX-E-CROSS-REFERENCE-POSITION-OUT-OF-RANGE": lambda data, cd: "out-of-range:xref" in _anchor_position_findings(data, cd),
     "CDX-E-ANNOTATION-ANCHOR-POSITION-INVALID": annotation_anchor_position_invalid,
-    "CDX-E-BLOCK-TYPE-UNKNOWN-BARE": lambda data, cd: "block_bare" in classify_content(data, cd),
-    "CDX-E-BLOCK-TYPE-UNKNOWN-NAMESPACED": lambda data, cd: "block_ns" in classify_content(data, cd),
-    "CDX-E-BLOCK-MALFORMED": lambda data, cd: "block_malformed" in classify_content(data, cd),
-    "CDX-E-MARK-TYPE-UNKNOWN-BARE": lambda data, cd: "mark_bare" in classify_content(data, cd),
-    "CDX-E-MARK-TYPE-UNKNOWN-NAMESPACED": lambda data, cd: "mark_ns" in classify_content(data, cd),
-    "CDX-E-MARK-MALFORMED": lambda data, cd: "mark_malformed" in classify_content(data, cd),
+    **{code: (lambda data, cd, found=found: found in classify_content(data, cd))
+       for found, code in CLASSIFIER_CODES.items()},
     "CDX-E-PART-NUMBER-NON-REPRESENTABLE": content_has_non_representable_number,
     "CDX-E-CONTENT-PART-MISSING": content_part_missing,
     "CDX-E-CONTENT-PART-UNPARSEABLE": content_unparseable,
@@ -2710,9 +3028,10 @@ def check_case(name, codes, data):
     if "CDX-E-ASSET-HASH-MISMATCH" not in codes and asset_hash_mismatch(data, cd):
         failures.append("an asset does not match the hash its index declares, and the case does not expect "
                         "CDX-E-ASSET-HASH-MISMATCH")
-    # An unknown namespaced type leaves the document loadable, so all else must be clean.
-    if set(codes) <= set(IGNORED_TYPE_CLASSES):
-        err = confirm_clean(name, data, frozenset(IGNORED_TYPE_CLASSES[c] for c in codes))
+    # What a reader ignores leaves the document loadable, so all else must be clean.
+    ignored = set(codes) - {"CDX-E-EXTENSION-OPTIONAL-UNSUPPORTED"}
+    if ignored <= set(IGNORED_TYPE_CLASSES):
+        err = confirm_clean(name, data, frozenset(IGNORED_TYPE_CLASSES[c] for c in ignored))
         if err is not None:
             failures.append(err)
     return confirmed, failures
@@ -3086,6 +3405,19 @@ UNRECOGNIZED_POSITION_PROBES = (
     (_marked({"type": "link", "href": "#p1", "extra": {"children": [_UNKNOWN_NODE]}})[0], False),
 )
 
+# (content blocks, function that must not report, finding). Each has a member the reference
+# reader does not read as a reference.
+UNREAD_REFERENCE_PROBES = (
+    ([{"type": "academic:theorem", "variant": "lemma", "uses": "#gone", "children": []}],
+     _content_reference_findings, "a dangling `uses`"),
+    ([{"type": "academic:theorem", "variant": "lemma", "uses": "#gone/2-1", "children": []}],
+     _anchor_position_findings, "a position in `uses`"),
+    ([{"type": "paragraph", "children": [], "crdt": {"x": _marked({"type": "citation", "refs": ["gone"]})}}],
+     _semantic_reference_findings, "a citation in deleted `crdt` state"),
+    ([{"type": "paragraph", "children": [], "crdt": {"x": {"type": "semantic:term", "see": ["gone"]}}}],
+     _semantic_reference_findings, "a `see` in deleted `crdt` state"),
+)
+
 # (fixture whose category index is absent or unusable, function that must not report, finding)
 INDETERMINATE_ASSET_PROBES = (
     ("warn-asset-index-missing", lambda data, cd: _asset_reference_findings(data, cd), "a dangling asset reference"),
@@ -3120,6 +3452,8 @@ CASE_PROBES = (
      ["CDX-E-MARK-TYPE-UNKNOWN-NAMESPACED"], 1, "content.hash does not match"),
     ("ignore-block-type-unknown-namespaced", {"content/document.json": _altered},
      ["CDX-E-BLOCK-TYPE-UNKNOWN-NAMESPACED"], 1, "content.hash does not match"),
+    ("ignore-optional-extension-unknown", {"content/document.json": _altered},
+     ["CDX-E-EXTENSION-OPTIONAL-UNSUPPORTED"], 1, "content.hash does not match"),
     ("ignore-references-inside-unrecognized-mark", {"content/document.json": _unknown_block_and_mark},
      ["CDX-E-BLOCK-TYPE-UNKNOWN-NAMESPACED"], 1, "classifier finding(s): ['mark_ns']"),
     ("ignore-references-inside-unrecognized-mark", {"content/document.json": _unknown_block_and_mark},
@@ -3233,6 +3567,21 @@ def selftest():
                                  {"type": "vendor:x", "children": [{"type": "semantic:footnote", "symbol": symbol}]}])
             if "dangling" not in _footnote_findings(data, parse_cd(data)):
                 failures.append(f"a footnote whose symbol is {symbol!r} resolved a mark by number")
+        for blocks, reports, finding in UNREAD_REFERENCE_PROBES:
+            data = _with_blocks(blocks)
+            if reports(data, parse_cd(data)):
+                failures.append(f"{finding} was reported")
+        hidden = {"type": "paragraph", "crdt": {"x": {"type": "semantic:term", "id": "t"}},
+                  "children": _marked({"type": "glossary", "ref": "t"})[0]["children"]}
+        data = _with_blocks([hidden])
+        # The probe archive declares a glossary file, which would be the only source of terms.
+        with mock.patch.dict(globals(), _config_value=lambda *_: (False, None)):
+            if _semantic_reference_findings(data, parse_cd(data)) != {"glossary"}:
+                failures.append("a glossary mark resolved against a term in deleted `crdt` state")
+            del hidden["crdt"]
+            data = _with_blocks([{"type": "semantic:term", "id": "t"}, hidden])
+            if _semantic_reference_findings(data, parse_cd(data)):
+                failures.append("a glossary mark did not resolve against a term in the content")
         for fixture, reports, finding in INDETERMINATE_ASSET_PROBES:
             data = edited(fixture, {})
             if data is None:
@@ -3309,7 +3658,15 @@ def selftest():
 def main():
     if len(sys.argv) >= 2 and sys.argv[1] == "check":
         sys.exit(selftest() or check())
-    print("usage: document_oracle.py check", file=sys.stderr)
+    if len(sys.argv) >= 2 and sys.argv[1] == "classify":
+        for codes in classify_blocks(sys.stdin):
+            print(codes)
+        return
+    if len(sys.argv) >= 2 and sys.argv[1] == "rules":
+        print(json.dumps({"types": sorted([*EXTENSION_BLOCK_RULES, *EXTENSION_MARK_RULES]),
+                          "strings": sorted(ALLOWED_STRINGS), "fields": sorted(FIELD_NAMES)}))
+        return
+    print("usage: document_oracle.py check | classify | rules", file=sys.stderr)
     sys.exit(2)
 
 

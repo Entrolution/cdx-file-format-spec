@@ -168,7 +168,7 @@ The `legal:tableOfAuthorities` block generates an auto-indexed table of all cite
 | `title` | string | No | Section title (default: "Table of Authorities") |
 | `categories` | array | No | Category configuration (see below) |
 | `pageReferences` | boolean | No | Include page references (default: true) |
-| `passimThreshold` | integer | No | Number of references before showing "passim" instead of page list |
+| `passimThreshold` | integer | No | Number of references before showing "passim" instead of page list (minimum 1) |
 
 ### 4.4 Category Configuration
 

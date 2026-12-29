@@ -1016,11 +1016,13 @@ Example:
 }
 ```
 
+A reader that supports the extension defining a registered block type checks each such block against its definition, and checks a block nested inside it like any other block. To a reader that does not support the extension, the block is an unknown namespaced block (State Machine section 5.4).
+
 ### 5.1 Extension Mark Types
 
 Extensions MAY define additional mark types for use within text nodes. An extension mark that is not registered in the core schema MUST use a namespace prefix (e.g., `myorg:flag`), exactly as extension block types do (section 5). The schema validates marks with an open escape: a recognized mark is checked strictly against its definition; an unrecognized **namespaced** mark passes unchecked (open-world forward compatibility); and an unrecognized **bare**, non-namespaced mark is rejected as malformed — which keeps a misspelled core mark (such as `itlaic`) from being silently accepted as an unknown mark. A reader's disposition for each case is given in the State Machine (section 5.4).
 
-A few registered marks carry a namespaced identifier of their own (for example `legal:cite`); these belong to the known set and are validated strictly, not treated as unknown.
+A few registered marks carry a namespaced identifier of their own (for example `legal:cite`); these belong to the known set and are validated strictly, not treated as unknown. This applies to a reader that supports the extension defining the mark. To any other reader the mark is an unknown namespaced mark. The semantic extension's `citation`, `footnote`, `entity` and `glossary` marks carry no prefix, and a reader that does not support that extension ignores them in the same way; it MUST NOT reject them as unknown bare marks.
 
 Extension marks:
 - MUST use a namespace prefix unless registered in the core schema

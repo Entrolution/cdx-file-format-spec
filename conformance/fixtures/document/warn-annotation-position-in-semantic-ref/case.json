@@ -3,7 +3,8 @@
   "layer": "document",
   "requires": [
     "container",
-    "document"
+    "document",
+    "ext:semantic"
   ],
   "clause": "Anchors and References section 3; State Machine section 5.4.2",
   "recipe": {

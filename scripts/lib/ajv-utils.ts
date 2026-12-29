@@ -10,7 +10,7 @@ import { parseStrictJson } from './canonicalize.js';
 
 const schemasDir = path.join(__dirname, '..', '..', 'schemas');
 
-export function createAjv(): Ajv2020 {
+export function createAjv({ allErrors = true }: { allErrors?: boolean } = {}): Ajv2020 {
   const ajv = new Ajv2020({
     // strict:false relaxes the strictTypes/strictRequired idioms a few schemas
     // legitimately use (e.g. `required` naming a property defined only in a
@@ -23,7 +23,7 @@ export function createAjv(): Ajv2020 {
     // error, so a typo'd format name cannot pass unchecked.
     strict: false,
     strictSchema: true,
-    allErrors: true,
+    allErrors,
   });
   addFormats(ajv);
   return ajv;

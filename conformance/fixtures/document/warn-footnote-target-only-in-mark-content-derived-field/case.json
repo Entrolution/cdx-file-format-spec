@@ -3,7 +3,8 @@
   "layer": "document",
   "requires": [
     "container",
-    "document"
+    "document",
+    "ext:semantic"
   ],
   "clause": "Document Hashing section 4.3.1 items 1, 4; Semantic Extension section 4.5.2",
   "recipe": {

@@ -493,7 +493,7 @@ This renders as: H₂SO₄
 | `title` | string | No | Algorithm name |
 | `caption` | string | No | Description caption |
 | `lineNumbering` | boolean | No | Show line numbers (default: `true`) |
-| `startLine` | integer | No | Starting line number (default: 1) |
+| `startLine` | integer | No | Starting line number (minimum 1, default: 1) |
 | `lines` | array | Yes | Pseudocode lines |
 | `inputs` | array | No | Input parameters |
 | `outputs` | array | No | Output description |
@@ -505,7 +505,7 @@ Each line in the `lines` array:
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `content` | string | Yes | Line content (may include LaTeX for math/formatting) |
-| `indent` | integer | No | Indentation level (default: 0) |
+| `indent` | integer | No | Indentation level (minimum 0, default: 0) |
 | `label` | string | No | Label for line references |
 | `comment` | string | No | Inline comment |
 
@@ -773,7 +773,7 @@ Displayed numbers are therefore author-stored, in signed content, exactly when a
           { "type": "text", "value": "A function " },
           { "type": "text", "value": "u", "marks": [{ "type": "math", "format": "latex", "source": "u" }] },
           { "type": "text", "value": " is " },
-          { "type": "text", "value": "harmonic", "marks": [{ "type": "strong" }] },
+          { "type": "text", "value": "harmonic", "marks": ["bold"] },
           { "type": "text", "value": " if " },
           { "type": "text", "value": "\\Delta u = 0", "marks": [{ "type": "math", "format": "latex", "source": "\\Delta u = 0" }] },
           { "type": "text", "value": "." }

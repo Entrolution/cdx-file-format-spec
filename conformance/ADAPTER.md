@@ -258,18 +258,12 @@ timestamping, extensions.
 
 - **`core` is mandatory.** Every adapter declares it; it is the baseline every
   CDX reader implements. A report without `core` is rejected.
-- A vector may carry `requires: [key, …]`. If you declare every required
-  capability, the vector runs. If not:
-  - **Vector cases (Level 0)** are **skipped** — reported explicitly, counted on
-    their own, never a silent pass.
-  - **Document-fixture cases (Level 1+)** are *not* skipped for a missing
-    **extension**: they take the specification's own degradation path as an
-    alternate expectation — a *required* extension you do not support MUST make
-    the document REJECT, an *optional* one MUST be IGNORED (State Machine §5.4.2,
-    the unsupported-required-extension and unsupported-optional-extension rows;
-    Extensions README, forward-compatibility). This tests the degradation path
-    instead of leaving a hole. (Fixtures arrive later; the rule is stated here so
-    the contract is complete.)
+- A vector or a fixture may carry `requires: [key, …]`. If you declare every
+  required capability, the case runs. If not, it is **skipped** — reported
+  explicitly, counted on its own, never a silent pass.
+- What a reader does with an extension it does **not** support has cases of its
+  own: an unsupported required extension, an unsupported optional one, and an
+  unknown namespaced block or mark (State Machine §5.4.2).
 - **Experimental constructs** (e.g. ML-DSA-65, blockchain anchors) are a
   normative exclusion, not a capability: no case depends on one.
 

@@ -1,0 +1,39 @@
+{
+  "description": "A misspelled block type in the `content` a `presentation:footnote` mark carries.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document",
+    "ext:presentation"
+  ],
+  "clause": "Content Blocks sections 5 and 5.1; Presentation Extension section 10.1; State Machine section 5.4.2",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:bd641ecf39e1ca08583587d79cff8a44530327337d1142d26d2dda34c1d0ee9d\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"extensions\":[{\"id\":\"cdx.presentation\",\"version\":\"0.1\",\"required\":false}]}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"note\",\"marks\":[{\"type\":\"presentation:footnote\",\"content\":[{\"type\":\"paragrph\",\"children\":[{\"type\":\"text\",\"value\":\"x\"}]}]}]}]}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Bare Type In A Mark\",\"creator\":\"A. Author\"}}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "REJECT",
+      "atMost": "REJECT"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-BLOCK-TYPE-UNKNOWN-BARE",
+        "atLeast": "REJECT",
+        "atMost": "REJECT"
+      }
+    ]
+  }
+}

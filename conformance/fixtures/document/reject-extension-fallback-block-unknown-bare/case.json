@@ -1,0 +1,39 @@
+{
+  "description": "A misspelled block type as the `fallback` of a form field, which is a single block and not a list.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document",
+    "ext:forms"
+  ],
+  "clause": "Content Blocks section 5; Forms Extension section 7; State Machine section 5.4.2",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:5e08143375fe006b3e2ee28408f2d944513fae1c0143eca3e6a142c37e7a4d4f\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"extensions\":[{\"id\":\"cdx.forms\",\"version\":\"0.1\",\"required\":false}]}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"forms:form\",\"children\":[{\"type\":\"forms:textInput\",\"name\":\"email\",\"fallback\":{\"type\":\"paragrph\",\"children\":[{\"type\":\"text\",\"value\":\"x\"}]}}]}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Bare Type In A Fallback\",\"creator\":\"A. Author\"}}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "REJECT",
+      "atMost": "REJECT"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-BLOCK-TYPE-UNKNOWN-BARE",
+        "atLeast": "REJECT",
+        "atMost": "REJECT"
+      }
+    ]
+  }
+}

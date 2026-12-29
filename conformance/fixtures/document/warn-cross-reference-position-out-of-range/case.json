@@ -3,7 +3,8 @@
   "layer": "document",
   "requires": [
     "container",
-    "document"
+    "document",
+    "ext:academic"
   ],
   "clause": "Anchors and References sections 3, 7.3, 11; State Machine section 5.4.2",
   "recipe": {

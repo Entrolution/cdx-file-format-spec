@@ -1,0 +1,33 @@
+{
+  "description": "Every academic block and mark type with every field its tables define, all well formed: a supporting reader reports nothing. `startLine` is written `5.0`, which JSON Schema counts as an integer.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document",
+    "ext:academic"
+  ],
+  "clause": "Content Blocks sections 5 and 5.1; Academic Extension sections 3 to 9",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:3f97d91bc45544f71f6bbd67a7d3ca9161f194880418056b30135ee9e21e81e4\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"extensions\":[{\"id\":\"cdx.academic\",\"version\":\"0.1\",\"required\":false}]}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"academic:abstract\",\"children\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"We study convergence.\"}]}],\"keywords\":[\"series\",\"convergence\"]},{\"type\":\"academic:abstract\",\"sections\":[{\"label\":\"Background\",\"children\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"Known results.\"}]}]}]},{\"type\":\"academic:theorem\",\"id\":\"def1\",\"variant\":\"definition\",\"restate\":true,\"children\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"A series converges when its partial sums do.\"}]}]},{\"type\":\"academic:theorem\",\"id\":\"thm1\",\"variant\":\"axiom\",\"number\":\"2.1\",\"numbering\":\"none\",\"title\":\"Ratio Test\",\"uses\":[\"#def1\"],\"children\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"If the ratio is below one, the series converges.\"}]}]},{\"type\":\"academic:proof\",\"of\":\"#thm1\",\"title\":\"Proof\",\"method\":\"strong-induction\",\"qed\":\"text\",\"children\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"By induction.\"}]}]},{\"type\":\"academic:exercise\",\"id\":\"ex1\",\"number\":\"1.1\",\"difficulty\":\"hard\",\"children\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"Show that the series converges.\"}]}],\"parts\":[{\"label\":\"a\",\"children\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"Bound the terms.\"}]}],\"hints\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"Compare with a geometric series.\"}]}],\"solution\":{\"visibility\":\"instructor-only\",\"revealAfter\":\"2025-03-15T00:00:00Z\",\"children\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"Use the ratio test.\"}]}]}}],\"hints\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"Start with part a.\"}]}],\"solution\":{\"visibility\":\"instructor-only\",\"revealAfter\":\"2025-03-15T00:00:00Z\",\"children\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"Combine the parts.\"}]}]}},{\"type\":\"academic:exercise-set\",\"id\":\"set1\",\"title\":\"Exercises\",\"preamble\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"Assume all terms are positive.\"}]}],\"exercises\":[{\"type\":\"academic:exercise\",\"id\":\"ex2\",\"number\":\"1.1\",\"difficulty\":\"hard\",\"children\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"Show that the series converges.\"}]}],\"parts\":[{\"label\":\"a\",\"children\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"Bound the terms.\"}]}],\"hints\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"Compare with a geometric series.\"}]}],\"solution\":{\"visibility\":\"instructor-only\",\"revealAfter\":\"2025-03-15T00:00:00Z\",\"children\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"Use the ratio test.\"}]}]}}],\"hints\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"Start with part a.\"}]}],\"solution\":{\"visibility\":\"instructor-only\",\"revealAfter\":\"2025-03-15T00:00:00Z\",\"children\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"Combine the parts.\"}]}]}}]},{\"type\":\"academic:equation-group\",\"id\":\"eqs\",\"environment\":\"alignat\",\"lines\":[{\"value\":\"a = b\",\"number\":\"3\",\"id\":\"eq1\"},{\"value\":\"b = c\",\"number\":null},{\"value\":\"c = d\",\"tag\":\"*\"}]},{\"type\":\"academic:algorithm\",\"id\":\"alg1\",\"number\":\"1\",\"title\":\"Sum\",\"caption\":\"Partial sums\",\"lineNumbering\":false,\"startLine\":5.0,\"lines\":[{\"content\":\"s = 0\",\"indent\":0,\"label\":\"init\",\"comment\":\"start\"}],\"inputs\":[{\"name\":\"a\",\"description\":\"terms\"}],\"outputs\":[{\"name\":\"s\",\"description\":\"the sum\"}]},{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"2.1\",\"marks\":[{\"type\":\"academic:theorem-ref\",\"target\":\"#thm1\",\"format\":\"{variant} {number}\"}]},{\"type\":\"text\",\"value\":\"3\",\"marks\":[{\"type\":\"academic:equation-ref\",\"target\":\"#eq1\",\"format\":\"({number})\"}]},{\"type\":\"text\",\"value\":\"line 5\",\"marks\":[{\"type\":\"academic:algorithm-ref\",\"target\":\"#alg1\",\"line\":\"init\",\"format\":\"line {line}\"}]}]}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Academic Blocks\",\"creator\":\"A. Author\"}}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "IGNORE",
+      "atMost": "IGNORE"
+    },
+    "findings": []
+  }
+}

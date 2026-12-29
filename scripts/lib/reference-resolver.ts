@@ -1003,10 +1003,7 @@ function resolveFootnoteMark(mark: Record<string, unknown>, targets: FootnoteTar
   // structurally malformed mark of a known type (§4.5.1 requires "either `number` or
   // `symbol`"), which §5.4.2's malformed-block/mark row disposes of at WARNING in
   // draft/review and INTEGRITY-ERROR when frozen. Reporting it as dangling would file it
-  // under the extension-cross-reference row instead, whose WARNING holds in EVERY state —
-  // pre-empting an escalation that CDX-E-MARK-MALFORMED's own note says is only deferred to
-  // B3. Nothing reports it today (extension-mark field validation is part of that deferral),
-  // and nothing did before this arm existed, so no verdict regresses.
+  // under the extension-cross-reference row instead, whose WARNING holds in EVERY state.
   const hasKey =
     typeof mark.id === 'string' || typeof mark.number === 'number' || typeof mark.symbol === 'string';
   if (!hasKey) return 'keyless';

@@ -1230,8 +1230,11 @@ export const ID_ARRAYS: ReadonlySet<string> = new Set([...BLOCK_CONTENT_KEYS, 'e
  */
 const DATA_PAYLOAD_ID_ARRAYS: ReadonlySet<string> = new Set(['entries']);
 
-/** Fields holding one block rather than an array of them (Forms Extension §7). */
-const SINGLE_BLOCK_KEYS: ReadonlySet<string> = new Set(['fallback']);
+/**
+ * Fields holding one block rather than an array of them (Forms Extension §7).
+ * Checked by scripts/check-block-content-positions.ts.
+ */
+export const SINGLE_BLOCK_KEYS: ReadonlySet<string> = new Set(['fallback']);
 
 /**
  * True iff an object here is a block, given that it is not beneath `attributes`. Its `type`

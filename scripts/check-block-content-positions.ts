@@ -18,7 +18,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { BLOCK_CONTENT_KEYS, CONTENT_BARRIER_KEY, ID_ARRAYS, SUB_BLOCK_ID_ARRAYS } from './lib/canonicalize.js';
+import { BLOCK_CONTENT_KEYS, CONTENT_BARRIER_KEY, ID_ARRAYS, SINGLE_BLOCK_KEYS, SUB_BLOCK_ID_ARRAYS } from './lib/canonicalize.js';
 import { createAjv, loadSchema } from './lib/ajv-utils.js';
 
 // Resolved from this file rather than from the cwd, so the gate reads the same schemas
@@ -61,6 +61,8 @@ interface Positions {
   text: Map<string, Set<string>>;
   /** Likewise, for arrays of blocks that exclude a text node. */
   blockOnly: Map<string, Set<string>>;
+  /** Likewise, for a key holding one block. */
+  single: Map<string, Set<string>>;
 }
 
 /** Reference resolution over a set of schemas. */
@@ -159,8 +161,9 @@ class SchemaGraph {
     return validate({ type: 'text', value: 'a' }) === true && validate({ type: 'not-a-block', value: 'a' }) !== true;
   }
 
-  /** What the array `node` declares holds, or null if it declares no array of block content. */
+  /** Whether `node` declares one block, or an array and what that holds; null if neither. */
   holds(node: unknown): keyof Positions | null {
+    if (isNode(node) && this.isBlock(node)) return 'single';
     const elements = [...this.elements(node)];
     if (elements.some((el) => this.admitsText(el))) return 'text';
     if (elements.some((el) => this.isBlock(el))) return 'blockOnly';
@@ -194,7 +197,7 @@ class SchemaGraph {
     return (['anyOf', 'oneOf'] as const).some((k) => Array.isArray(node[k]) && (node[k] as unknown[]).every(closed));
   }
 
-  /** Whether an array of block content can sit at any depth beneath `node`. */
+  /** Whether block content can sit at any depth beneath `node`. */
   containsBlocks(node: unknown, seen = new Set<Node>()): boolean {
     for (const arm of this.closure(node)) {
       if (seen.has(arm)) continue;
@@ -213,7 +216,7 @@ class SchemaGraph {
 
 function derivePositions(schemas: Schemas): Positions {
   const graph = new SchemaGraph(schemas);
-  const found: Positions = { text: new Map(), blockOnly: new Map() };
+  const found: Positions = { text: new Map(), blockOnly: new Map(), single: new Map() };
 
   const record = (key: string, raw: unknown, where: string): void => {
     const held = graph.holds(raw);
@@ -254,7 +257,7 @@ function barrierDefect(schemas: Schemas, key: string, contentKeys: Iterable<stri
   const declared = ((base?.properties ?? {}) as Node)[key];
   if (declared === undefined) return 'is not a declared property of content.schema.json $defs/blockBase';
   if (!graph.isClosed(declared)) return 'is not declared as a closed object, so content could sit beneath it';
-  if (graph.containsBlocks(declared)) return 'declares an array of blocks beneath it, which it would hide from both rules';
+  if (graph.containsBlocks(declared)) return 'declares block content beneath it, which it would hide from both rules';
   const names = new Set([...graph.closure(declared)].flatMap((a) => Object.keys((a.properties ?? {}) as Node)));
   const content = sorted(contentKeys).filter((k) => names.has(k));
   return content.length > 0 ? `declares content key(s) ${content.join(', ')}, which it would hide from both rules` : null;
@@ -265,6 +268,7 @@ interface Transcription {
   keys: ReadonlySet<string>;
   idArrays: ReadonlySet<string>;
   subBlocks: ReadonlySet<string>;
+  singles: ReadonlySet<string>;
   barrier: string;
 }
 
@@ -302,6 +306,9 @@ function gateProblems(schemas: Schemas, transcriptions: Transcription[], derived
     problems.push(...compare(`${t.label} SUB_BLOCK_ID_ARRAYS`, t.subBlocks, new Set(SUB_BLOCK_KEYS),
       '§4.3.1 item 5 names these, so an untyped item\'s id would not be relabeled',
       '§4.3.1 item 5 does not name these, so an untyped item\'s id would be relabeled'));
+    problems.push(...compare(`${t.label} SINGLE_BLOCK_KEYS`, t.singles, new Set(derived.single.keys()),
+      'the schema declares one block here, so what an unrecognized one contains would be judged',
+      'no schema declares one block here, so data would be taken for a block'));
     const defect = barrierDefect(schemas, t.barrier, text);
     if (defect !== null) problems.push(`${t.label} CONTENT_BARRIER_KEY \`${t.barrier}\` ${defect}`);
   }
@@ -320,6 +327,8 @@ function oracleTranscription(): Transcription {
   if (idArrays === null) throw new Error('document_oracle.py: ID_ARRAYS not found — did it move or get renamed?');
   const subBlocks = /^SUB_BLOCK_ID_ARRAYS = \{([^}]*)\}/m.exec(src);
   if (subBlocks === null) throw new Error('document_oracle.py: SUB_BLOCK_ID_ARRAYS not found — did it move or get renamed?');
+  const singles = /^SINGLE_BLOCK_KEYS = \{([^}]*)\}/m.exec(src);
+  if (singles === null) throw new Error('document_oracle.py: SINGLE_BLOCK_KEYS not found — did it move or get renamed?');
   const barrier = /^CONTENT_BARRIER_KEY = "([^"]+)"/m.exec(src);
   if (barrier === null) throw new Error('document_oracle.py: CONTENT_BARRIER_KEY not found — did it move or get renamed?');
   const names = (list: string): Set<string> => new Set([...list.matchAll(/"([^"]+)"/g)].map((g) => g[1]));
@@ -328,6 +337,7 @@ function oracleTranscription(): Transcription {
     keys: names(keys[1]),
     idArrays: names(idArrays[1]),
     subBlocks: names(subBlocks[1]),
+    singles: names(singles[1]),
     barrier: barrier[1],
   };
 }
@@ -345,8 +355,8 @@ function selfTest(published: Schemas, derived: Positions, compared: Transcriptio
     edit((file) => copy.get(`${file}.schema.json`)!.$defs as Record<string, any>);
     return copy;
   };
-  const both = (keys: Iterable<string>, barrier = 'attributes', idArrays: Iterable<string> = idKeys, subBlocks: Iterable<string> = SUB_BLOCK_KEYS): Transcription[] =>
-    ['reference', 'oracle'].map((label) => ({ label, keys: new Set(keys), idArrays: new Set(idArrays), subBlocks: new Set(subBlocks), barrier }));
+  const both = (keys: Iterable<string>, barrier = 'attributes', idArrays: Iterable<string> = idKeys, subBlocks: Iterable<string> = SUB_BLOCK_KEYS, singles: Iterable<string> = [...derived.single.keys()]): Transcription[] =>
+    ['reference', 'oracle'].map((label) => ({ label, keys: new Set(keys), idArrays: new Set(idArrays), subBlocks: new Set(subBlocks), singles: new Set(singles), barrier }));
   const expectReports = (label: string, problems: string[], ...fragments: string[]): void => {
     for (const fragment of fragments) {
       if (!problems.some((p) => p.includes(fragment))) {
@@ -376,12 +386,17 @@ function selfTest(published: Schemas, derived: Positions, compared: Transcriptio
     zzParagraphs: array({ $ref: '#/$defs/paragraph' }),
     zzNotText: array({ allOf: [block, { not: { properties: { type: { const: 'text' } } } }] }),
   };
+  const singleShapes: Record<string, unknown> = {
+    zzSingle: block,
+    zzSingleAlias: { $ref: '#/$defs/zzAliasDef' },
+    zzSingleParagraph: { $ref: '#/$defs/paragraph' },
+  };
   const controls: Record<string, unknown> = {
     zzStrings: array(string),
     zzClosed: array(object({ value: string }, { additionalProperties: false })),
     zzFreeType: array(object({ type: string, value: string })),
     zzOpen: array({ type: 'object' }),
-    zzSingle: block,
+    zzObject: object({ value: string }),
   };
   // A position declared one level down, under each keyword the walk descends through.
   const beneath = (k: string): Node => object({ [`zzBeneath_${k}`]: array(block) });
@@ -403,7 +418,7 @@ function selfTest(published: Schemas, derived: Positions, compared: Transcriptio
       zzHolders: object(holders),
       zzUnnamed: { patternProperties: { '^zz': array(block) }, unevaluatedProperties: array(block) },
     });
-    Object.assign(content.paragraph.allOf[1].properties, textShapes, blockOnlyShapes, controls);
+    Object.assign(content.paragraph.allOf[1].properties, textShapes, blockOnlyShapes, singleShapes, controls);
     content.paragraph.allOf.push({
       if: { properties: { zzIf: array(block) } },
       then: { properties: { zzThen: array(block) } },
@@ -420,8 +435,11 @@ function selfTest(published: Schemas, derived: Positions, compared: Transcriptio
   for (const key of Object.keys(blockOnlyShapes)) {
     if (seen.text.has(key) || !seen.blockOnly.has(key)) failures.push(`derivation: ${key} admits only non-text blocks and was not derived as block-only`);
   }
+  for (const key of Object.keys(singleShapes)) {
+    if (seen.text.has(key) || seen.blockOnly.has(key) || !seen.single.has(key)) failures.push(`derivation: ${key} holds one block and was not derived as such`);
+  }
   for (const key of Object.keys(controls)) {
-    if (seen.text.has(key) || seen.blockOnly.has(key)) failures.push(`derivation: ${key} is not an array of blocks and was derived as one`);
+    if (seen.text.has(key) || seen.blockOnly.has(key) || seen.single.has(key)) failures.push(`derivation: ${key} holds no block and was derived as if it did`);
   }
 
   const unusable: [string, unknown, string][] = [
@@ -446,7 +464,7 @@ function selfTest(published: Schemas, derived: Positions, compared: Transcriptio
   // --- comparison: the transcriptions agree with each other throughout ---
   const positions = (text: string[], blockOnly: string[] = [...BLOCK_ONLY_KEYS]): Positions => {
     const at = (keys: string[]): Map<string, Set<string>> => new Map(keys.map((k) => [k, new Set(['self-test'])]));
-    return { text: at(text), blockOnly: at(blockOnly) };
+    return { text: at(text), blockOnly: at(blockOnly), single: derived.single };
   };
   const all = [...TEXT_KEYS];
   for (const key of all) {
@@ -476,6 +494,10 @@ function selfTest(published: Schemas, derived: Positions, compared: Transcriptio
   }
   expectReports('both sub-block sets with a stray key', gateProblems(published, both(all, 'attributes', idKeys, [...SUB_BLOCK_KEYS, 'zz']), positions(all)),
     'reference SUB_BLOCK_ID_ARRAYS: EXTRA zz', 'oracle SUB_BLOCK_ID_ARRAYS: EXTRA zz');
+  expectReports('both single-block sets empty', gateProblems(published, both(all, 'attributes', idKeys, SUB_BLOCK_KEYS, []), derived),
+    'reference SINGLE_BLOCK_KEYS: MISSING fallback', 'oracle SINGLE_BLOCK_KEYS: MISSING fallback');
+  expectReports('both single-block sets with a stray key', gateProblems(published, both(all, 'attributes', idKeys, SUB_BLOCK_KEYS, ['fallback', 'zz']), derived),
+    'reference SINGLE_BLOCK_KEYS: EXTRA zz', 'oracle SINGLE_BLOCK_KEYS: EXTRA zz');
   for (const [file, key] of [['academic', 'lines'], ['content', 'subfigures']] as const) {
     const rename = (node: unknown): void => {
       if (node === null || typeof node !== 'object') return;
@@ -517,8 +539,10 @@ function selfTest(published: Schemas, derived: Positions, compared: Transcriptio
   }
   for (const [label, items] of [['blocks', block], ['textless blocks', { $ref: '#/$defs/horizontalRule' }]] as const) {
     expectReports(`attributes with an array of ${label} nested in a property`,
-      attributes((c) => { c.blockAttributes.properties.zz = object({ children: array(items) }); }), 'declares an array of blocks beneath it');
+      attributes((c) => { c.blockAttributes.properties.zz = object({ children: array(items) }); }), 'declares block content beneath it');
   }
+  expectReports('attributes with one block nested in a property',
+    attributes((c) => { c.blockAttributes.properties.zz = object({ zz: block }); }), 'declares block content beneath it');
   const holding = mutate((defs) => { defs('content').blockAttributes.properties.children = string; });
   expectReports('attributes declaring a content key', gateProblems(holding, both(all), derived), 'declares content key(s) children');
 
@@ -532,13 +556,13 @@ function main(): void {
   );
   const derived = derivePositions(schemas);
   const transcriptions = [
-    { label: REFERENCE_LABEL, keys: BLOCK_CONTENT_KEYS, idArrays: ID_ARRAYS, subBlocks: SUB_BLOCK_ID_ARRAYS, barrier: CONTENT_BARRIER_KEY },
+    { label: REFERENCE_LABEL, keys: BLOCK_CONTENT_KEYS, idArrays: ID_ARRAYS, subBlocks: SUB_BLOCK_ID_ARRAYS, singles: SINGLE_BLOCK_KEYS, barrier: CONTENT_BARRIER_KEY },
     oracleTranscription(),
   ];
   const problems = gateProblems(schemas, transcriptions, derived);
 
   const show = (print: (line: string) => void): void => {
-    for (const [title, positions] of [['admit a text node', derived.text], ['blocks only', derived.blockOnly]] as const) {
+    for (const [title, positions] of [['admit a text node', derived.text], ['blocks only', derived.blockOnly], ['one block', derived.single]] as const) {
       print(`  ${title}:`);
       for (const key of sorted(positions.keys())) print(`    ${key.padEnd(10)} <- ${sorted(positions.get(key)!).join(', ')}`);
     }
