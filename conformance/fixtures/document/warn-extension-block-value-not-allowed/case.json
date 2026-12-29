@@ -1,0 +1,39 @@
+{
+  "description": "An `academic:proof` whose `method` is not one of the methods section 5.2 lists.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document",
+    "ext:academic"
+  ],
+  "clause": "Content Blocks sections 5 and 7.1; Academic Extension section 5.2; State Machine section 5.4.2",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:75963607605a8ad4c6bbbcb179c85ab5af8055ca2bf65539f6d2b071ec45700b\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"extensions\":[{\"id\":\"cdx.academic\",\"version\":\"0.1\",\"required\":false}]}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"academic:proof\",\"method\":\"obvious\",\"children\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"Clear.\"}]}]}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Unlisted Proof Method\",\"creator\":\"A. Author\"}}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "WARNING",
+      "atMost": "WARNING"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-EXTENSION-BLOCK-MALFORMED",
+        "atLeast": "WARNING",
+        "atMost": "WARNING"
+      }
+    ]
+  }
+}

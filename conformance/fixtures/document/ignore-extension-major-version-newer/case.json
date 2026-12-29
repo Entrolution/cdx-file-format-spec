@@ -1,0 +1,43 @@
+{
+  "description": "Two optional extensions are declared at a newer major version than any this suite describes, so a reader treats both as unsupported: the theorem is an unknown block whose contents are not read, and the citations and the footnote mark are ignored.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document"
+  ],
+  "clause": "Extensions overview, \"Reader behavior on version skew\"; State Machine section 5.4.2",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:73e33a852f95f7e46038613c08d2c958361e96e75b75463cb2da9d50b4f2ee88\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"extensions\":[{\"id\":\"cdx.academic\",\"version\":\"1.0\",\"required\":false},{\"id\":\"cdx.semantic\",\"version\":\"1.0\",\"required\":false}]}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"one\",\"marks\":[{\"type\":\"citation\",\"refs\":{\"key\":\"gone\"}}]},{\"type\":\"text\",\"value\":\"two\",\"marks\":[{\"type\":\"citation\",\"refs\":[\"gone\"]}]},{\"type\":\"text\",\"value\":\"three\",\"marks\":[{\"type\":\"footnote\",\"number\":9}]},{\"type\":\"text\",\"value\":\"four\",\"marks\":[\"footnote\"]}]},{\"type\":\"academic:theorem\",\"kind\":\"lemma\",\"children\":[{\"type\":\"statement\",\"children\":[{\"type\":\"text\",\"value\":\"see\",\"marks\":[{\"type\":\"link\",\"href\":\"#gone\"}]}]}]}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Extension Versions\",\"creator\":\"A. Author\"}}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "IGNORE",
+      "atMost": "IGNORE"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-EXTENSION-OPTIONAL-UNSUPPORTED",
+        "atLeast": "IGNORE",
+        "atMost": "IGNORE"
+      },
+      {
+        "code": "CDX-E-BLOCK-TYPE-UNKNOWN-NAMESPACED",
+        "atLeast": "IGNORE",
+        "atMost": "IGNORE"
+      }
+    ]
+  }
+}

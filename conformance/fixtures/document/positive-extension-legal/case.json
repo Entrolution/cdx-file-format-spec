@@ -1,0 +1,33 @@
+{
+  "description": "Every legal block type, and a `legal:cite` in each of its forms, with every field their tables define, all well formed: a supporting reader reports nothing.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document",
+    "ext:legal"
+  ],
+  "clause": "Content Blocks sections 5 and 5.1; Legal Extension sections 3, 4 and 6",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:bb3a792028f08ab4b23f6918d24903c1f620175286314f8e12ed55a0a58a05a4\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"extensions\":[{\"id\":\"cdx.legal\",\"version\":\"0.1\",\"required\":true}]}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"legal:caption\",\"court\":\"Supreme Court\",\"caseNumber\":\"85-198\",\"parties\":{\"plaintiff\":\"Celotex Corp.\",\"defendant\":\"Catrett\",\"appellant\":\"A\",\"appellee\":\"B\",\"petitioner\":\"C\",\"respondent\":\"D\"},\"docket\":\"1\",\"judge\":\"J. Doe\"},{\"type\":\"legal:caption\",\"court\":\"Court of Appeals\",\"parties\":{\"plaintiff\":{\"name\":\"Celotex Corp.\",\"role\":\"Plaintiff\"},\"defendant\":{\"name\":\"Catrett\",\"role\":\"Defendant\"},\"appellant\":{\"name\":\"A\",\"role\":\"Appellant\"},\"appellee\":{\"name\":\"B\",\"role\":\"Appellee\"},\"petitioner\":{\"name\":\"C\",\"role\":\"Petitioner\"},\"respondent\":{\"name\":\"D\",\"role\":\"Respondent\"}}},{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"Celotex\",\"marks\":[{\"type\":\"legal:cite\",\"category\":\"cases\",\"form\":\"reporter\",\"parties\":\"Celotex Corp. v. Catrett\",\"volume\":\"477\",\"reporter\":\"U.S.\",\"page\":\"317\",\"court\":\"D.C. Cir.\",\"year\":\"1986\",\"pinpoint\":\"323\",\"shortForm\":\"Celotex\",\"format\":\"bluebook\"}]},{\"type\":\"text\",\"value\":\"section 2000e\",\"marks\":[{\"type\":\"legal:cite\",\"category\":\"statutes\",\"form\":\"code\",\"title\":\"42\",\"code\":\"U.S.C.\",\"section\":\"2000e\",\"suffix\":\"et seq.\"}]},{\"type\":\"text\",\"value\":\"treatise\",\"marks\":[{\"type\":\"legal:cite\",\"category\":\"other\",\"form\":\"other\",\"text\":\"Wright on Procedure\"}]}]},{\"type\":\"legal:tableOfAuthorities\",\"id\":\"toa\",\"title\":\"Table of Authorities\",\"categories\":[{\"name\":\"Cases\",\"key\":\"cases\",\"format\":\"bluebook\"},{\"name\":\"Statutes\",\"key\":\"statutes\"},{\"name\":\"Other\",\"key\":\"other\"}],\"pageReferences\":true,\"passimThreshold\":1},{\"type\":\"legal:signatureBlock\",\"role\":\"counsel\",\"signer\":{\"name\":\"Ada Smith\",\"title\":\"Partner\",\"barNumber\":\"1\",\"firm\":\"Smith LLP\",\"address\":\"1 Main St\",\"telephone\":\"1\",\"fax\":\"2\",\"email\":\"ada@example.com\"},\"date\":\"2025-01-15\"}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Legal Blocks\",\"creator\":\"A. Author\"}}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "IGNORE",
+      "atMost": "IGNORE"
+    },
+    "findings": []
+  }
+}

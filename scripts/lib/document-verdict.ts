@@ -87,8 +87,7 @@
  * Still deferred: the declared-MIME-mismatch row (§5.4.2 row for 05 §11.1, which needs
  * magic-byte sniffing), asset `size` against actual bytes (05 §11.1 item 4, no §5.4.2 row),
  * the manifest/file presentation `type` agreement (04 §13.3, likewise no row), and 04 §13.5's
- * precise-layout coverage gap. Full per-type schema validation of CORE blocks (a `heading`
- * with no `level`) and the INTERIORS of registered extension blocks and marks are B1b-3c-1b.
+ * precise-layout coverage gap.
  * Every FROZEN/PUBLISHED INTEGRITY-ERROR escalation is B3.
  * The disposition VALUES are authoritative in errors.json, never invented here.
  */
@@ -121,7 +120,7 @@ import {
 } from './reference-resolver.js';
 import { verifyAssetIndexes } from './asset-index.js';
 import { resolveVerdict, type LayerVerdict, type VerdictFinding } from './verdict.js';
-import { classifyContent, checkContentRoot, type ContentVocabulary } from './content-classifier.js';
+import { classifyContent, supportedVocabulary, checkContentRoot, type ContentVocabulary } from './content-classifier.js';
 import type { ArchiveResult } from './zip-reader.js';
 
 /** Document-layer defect codes this mapper assigns (registered in errors.json). */
@@ -233,29 +232,44 @@ export type DocumentVerdict = LayerVerdict;
 
 /**
  * The reader's support envelope: the single major version it implements, the
- * highest minor version it fully understands, and the set of extension ids it
- * supports. A real reader parameterizes the version/extension degradation rows off
+ * highest minor version it fully understands, and the extension ids it supports, each
+ * with the highest major version of it. A real reader parameterizes the version/extension degradation rows off
  * exactly this; the reference adapter derives it from its declared capabilities.
  */
 export interface ReaderSupport {
   major: number;
   minor: number;
-  extensions: ReadonlySet<string>;
+  extensions: ReadonlyMap<string, number>;
+}
+
+/**
+ * The extensions this reader supports for a document: its own, less any the manifest declares
+ * at a later major version (extensions overview, "Reader behavior on version skew").
+ */
+function supportedExtensions(declared: unknown, support: ReaderSupport): ReadonlySet<string> {
+  const out = new Set(support.extensions.keys());
+  for (const ext of Array.isArray(declared) ? declared : []) {
+    if (!isPlainObject(ext) || typeof ext.id !== 'string' || typeof ext.version !== 'string') continue;
+    const major = /^(\d+)(?:\.|$)/.exec(ext.version);
+    const highest = support.extensions.get(ext.id);
+    if (major !== null && highest !== undefined && Number(major[1]) > highest) out.delete(ext.id);
+  }
+  return out;
 }
 
 /**
  * Compute the document-layer verdict for an archive whose container layer has
  * already been read. `archive.entries` is the central-directory entry set;
  * `bytes` is the raw archive so parts can be decompressed in memory on demand.
- * `support` is the reader's version/extension support envelope; `vocab` is the
- * recognized block/mark vocabulary the content classifier compares against
- * (content-classifier.ts, derived from content.schema.json).
+ * `support` is the reader's version/extension support envelope; `registered` is the
+ * block/mark vocabulary of content.schema.json (content-classifier.ts), narrowed here to the
+ * extensions the reader supports.
  *
  * Container-layer findings are NOT re-mapped here — the caller composes the two
  * verdicts (max over both), so a container REJECT blocks the document regardless of
  * the part-layer read. This function reports only the part-layer findings it detects.
  */
-export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: ReaderSupport, vocab: ContentVocabulary): DocumentVerdict {
+export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: ReaderSupport, registered: ContentVocabulary): DocumentVerdict {
   const codes: string[] = [];
   const add = (code: string): void => {
     codes.push(code);
@@ -342,10 +356,12 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
   // treated as required, so a malformed entry cannot silently downgrade an
   // unsupported namespace from REJECT to IGNORE. (Malformed extension entries are
   // otherwise not a Tier-1 row; the classification only governs the support rows.)
+  const supported = supportedExtensions(manifest.extensions, support);
+  const vocab = supportedVocabulary(registered, supported);
   const extensions = manifest.extensions;
   if (Array.isArray(extensions)) {
     for (const ext of extensions) {
-      if (isPlainObject(ext) && typeof ext.id === 'string' && !support.extensions.has(ext.id)) {
+      if (isPlainObject(ext) && typeof ext.id === 'string' && !supported.has(ext.id)) {
         add(ext.required === false ? CODE.EXTENSION_OPTIONAL_UNSUPPORTED : CODE.EXTENSION_REQUIRED_UNSUPPORTED);
       }
     }
@@ -654,18 +670,20 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
         // external side file when the manifest declares one, the in-document
         // `semantic:bibliography` entries / `semantic:term` blocks otherwise. `declared` is
         // therefore passed through, never inferred from whether a value happened to load.
-        const namespaces: SemanticNamespaces = {
-          bibliography: bibliographyFile.declared && bibliographyFile.value === undefined
-            ? null
-            : collectBibliographyIds(c.value, bibliographyFile.value, bibliographyFile.declared, trustedAssetMap),
-          glossary: glossaryFile.declared && glossaryFile.value === undefined
-            ? null
-            : collectGlossaryIds(c.value, glossaryFile.value, glossaryFile.declared, trustedAssetMap),
-          // No precedence and no `null` arm: §4.5.2 gives footnotes no side file, so the
-          // namespace is purely in-document and always establishable.
-          footnotes: collectFootnoteTargets(c.value, vocab, trustedAssetMap),
-        };
-        for (const f of resolveSemanticReferences(c.value, namespaces, vocab, trustedAssetMap)) add(f.code);
+        if (supported.has('cdx.semantic')) {
+          const namespaces: SemanticNamespaces = {
+            bibliography: bibliographyFile.declared && bibliographyFile.value === undefined
+              ? null
+              : collectBibliographyIds(c.value, bibliographyFile.value, bibliographyFile.declared, trustedAssetMap),
+            glossary: glossaryFile.declared && glossaryFile.value === undefined
+              ? null
+              : collectGlossaryIds(c.value, glossaryFile.value, glossaryFile.declared, trustedAssetMap),
+            // No precedence and no `null` arm: §4.5.2 gives footnotes no side file, so the
+            // namespace is purely in-document and always establishable.
+            footnotes: collectFootnoteTargets(c.value, vocab, trustedAssetMap),
+          };
+          for (const f of resolveSemanticReferences(c.value, namespaces, vocab, trustedAssetMap)) add(f.code);
+        }
       } catch (err) {
         // Content nested deeper than the canonicalizer accepts: references and the id
         // namespace are both indeterminate. The nesting scan above has reported it.

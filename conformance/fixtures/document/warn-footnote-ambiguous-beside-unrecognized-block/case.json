@@ -3,7 +3,8 @@
   "layer": "document",
   "requires": [
     "container",
-    "document"
+    "document",
+    "ext:semantic"
   ],
   "clause": "State Machine sections 5.4.2, 5.4.3; Semantic Extension section 4.5.2",
   "recipe": {

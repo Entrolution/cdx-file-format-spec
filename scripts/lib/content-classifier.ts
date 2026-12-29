@@ -20,12 +20,9 @@
  *     valid signature per §5.3 and lands in B3; this classifier delivers only the
  *     state-invariant unknown-type rows and the draft/review malformation column.
  *
- * WHAT "KNOWN" MEANS. A type is known iff it is in the reader's recognized set —
- * the core block/mark vocabulary PLUS the registered namespaced identifiers
- * (`academic:theorem`, `legal:cite`, …). A registered namespaced type is validated
- * strictly, never treated as an unknown namespaced extension (Content Blocks §5.1
- * line 1019). The vocabulary is derived from content.schema.json (the single source
- * of the recognized sets) and passed in as a PARAMETER — this module holds no
+ * WHAT "KNOWN" MEANS. A type is known iff it is in the vocabulary passed in, which
+ * `supportedVocabulary` narrows to the extensions the reader supports. The vocabulary is
+ * derived from content.schema.json and passed as a PARAMETER — this module holds no
  * schema-derived module state, mirroring structural-constraints.ts.
  *
  * WHAT "NAMESPACED" MEANS. A type is namespaced iff it matches the schema's
@@ -38,20 +35,11 @@
  * content.schema.json concludes: such a value satisfies neither a known-type branch
  * nor the open-escape pattern.
  *
- * OPAQUE INTERIORS. The walk interprets ONLY a CORE block's interior. An unknown
- * namespaced block is IGNORE — "render a fallback" (§5.4.2) — so a non-supporting
- * reader does not parse its children as CDX; classifying (and maybe rejecting) that
- * interior would contradict the IGNORE disposition and break interop with an extension
- * that reuses `children` for its own non-CDX structure. An unknown bare block already
- * REJECTs, so its interior is moot. A REGISTERED extension block (a namespaced type in
- * the known set, e.g. academic:theorem) is recognized — not an unknown-type defect —
- * but its interior is defined by its extension schema, not core content.schema.json:
- * the core classifier cannot know which of an extension's fields hold blocks/marks
- * (academic:exercise-set nests content in `exercises[]`, not `children`), and
- * descending generically would misread a typed non-block (a codeBlock `tokens[]`
- * highlightToken has a `type`). So the walk descends past NONE of these — only a core
- * block's interior is interpreted; extension interiors are left to full
- * extension-content validation (which loads the extension schemas), deferred to B1b-3.
+ * INTERIORS. The walk interprets the interior of a CORE block, and of an extension block or
+ * mark whose extension the reader supports (Content Blocks §5; `extension-content.ts` says
+ * where each nests its blocks). An unknown namespaced block is IGNORE, "render a fallback"
+ * (§5.4.2), so its interior is not read as CDX; an unknown bare block already REJECTs. The
+ * walk never descends generically: a codeBlock `tokens[]` entry has a `type` and is no block.
  *
  * SCOPE (B1b-2). Type classification of every block and mark, plus:
  *   - "malformed known BLOCK" = a CORE block violating the structural constraints
@@ -65,12 +53,9 @@
  *     the three CORE structured marks (`link`, `anchor`, `math`) missing a required
  *     field, a core string mark (bold/italic/…) used as an object, or a structured
  *     mark used as a bare string.
- * The interiors of registered EXTENSION BLOCKS (academic:*, forms:*, semantic:*
- * blocks, legal:* blocks, presentation:reference), and the internal field validation
- * of the registered EXTENSION structured MARKS (`citation`, `footnote`, `entity`,
- * `glossary`, `academic:*-ref`, `presentation:*`, `legal:cite`) — whose structures
- * live in their extension schemas — are deferred; those types are in the known set, so
- * they are neither rejected nor ignored here. Other content structural rules structural-constraints.ts
+ *   - "malformed EXTENSION block or mark" = one its extension's schema refuses for a required
+ *     field, a value's type or an allowed value (DD-029).
+ * Other content structural rules structural-constraints.ts
  * already implements for the content part — notably anchor-range (`checkAnchors`,
  * `start < end`) — are NOT applied here; a dangling/invalid content anchor belongs to
  * the reference-resolver row, which owns anchor POSITION validity from B1b-3c-1a.
@@ -80,13 +65,12 @@
  * is a sibling of `classifyContent`, not part of it — the envelope is checked even when
  * the type walk cannot run, which is the whole point, since a non-array `blocks` is
  * exactly what silences that walk. NFC normalization of content strings now lives in
- * canonicalize.ts as a stored-byte pre-scan, not here. Still out of this module: full
- * per-type content-schema validation (a `heading` with no `level`), and the interiors of
- * registered extension blocks and marks (B1b-3c-1b). The disposition VALUES for the codes
+ * canonicalize.ts as a stored-byte pre-scan, not here. The disposition VALUES for the codes
  * below are authoritative in conformance/errors.json.
  */
 
 import { loadSchema } from './ajv-utils.js';
+import { deriveExtensionTypes, nestedBlocks, type ExtensionType } from './extension-content.js';
 import { MAX_CANONICALIZATION_DEPTH } from './canonicalize.js';
 import {
   type Finding,
@@ -101,9 +85,11 @@ export const CLASSIFIER_CODE = {
   BLOCK_TYPE_UNKNOWN_BARE: 'CDX-E-BLOCK-TYPE-UNKNOWN-BARE',
   BLOCK_TYPE_UNKNOWN_NAMESPACED: 'CDX-E-BLOCK-TYPE-UNKNOWN-NAMESPACED',
   BLOCK_MALFORMED: 'CDX-E-BLOCK-MALFORMED',
+  EXTENSION_BLOCK_MALFORMED: 'CDX-E-EXTENSION-BLOCK-MALFORMED',
   MARK_TYPE_UNKNOWN_BARE: 'CDX-E-MARK-TYPE-UNKNOWN-BARE',
   MARK_TYPE_UNKNOWN_NAMESPACED: 'CDX-E-MARK-TYPE-UNKNOWN-NAMESPACED',
   MARK_MALFORMED: 'CDX-E-MARK-MALFORMED',
+  EXTENSION_MARK_MALFORMED: 'CDX-E-EXTENSION-MARK-MALFORMED',
   CONTENT_ROOT_MALFORMED: 'CDX-E-CONTENT-ROOT-MALFORMED',
 } as const;
 
@@ -130,6 +116,37 @@ export interface ContentVocabulary {
    * `{type, id, children: []}` and differ only in `type`.
    */
   textBearingTypes: ReadonlySet<string>;
+  /** The registered extension block types whose interior the reader judges. */
+  extensionBlocks: ReadonlyMap<string, ExtensionType>;
+  /** The registered extension marks whose interior the reader judges, prefixed or not. */
+  extensionMarks: ReadonlyMap<string, ExtensionType>;
+  /** Unprefixed marks of extensions the reader does not support, ignored in any form. */
+  ignoredMarks: ReadonlySet<string>;
+}
+
+/** The core marks that are objects; isMalformedKnownMark has an arm for each. */
+const CORE_STRUCTURED_MARKS = new Set(['link', 'anchor', 'math']);
+
+/**
+ * The vocabulary of a reader that supports only these extensions (Content Blocks §5). A
+ * prefixed type of any other becomes an unknown namespaced one; an unprefixed mark stays
+ * known, because an unknown bare mark would REJECT, and is ignored.
+ */
+export function supportedVocabulary(vocab: ContentVocabulary, extensions: ReadonlySet<string>): ContentVocabulary {
+  const supported = (types: ReadonlyMap<string, ExtensionType>): ReadonlyMap<string, ExtensionType> =>
+    new Map([...types].filter(([, t]) => extensions.has(t.extension)));
+  const extensionBlocks = supported(vocab.extensionBlocks);
+  const extensionMarks = supported(vocab.extensionMarks);
+  const known = (types: ReadonlySet<string>, kept: ReadonlyMap<string, ExtensionType>): ReadonlySet<string> =>
+    new Set([...types].filter((t) => !NAMESPACED_TYPE.test(t) || kept.has(t)));
+  return {
+    ...vocab,
+    blockTypes: known(vocab.blockTypes, extensionBlocks),
+    knownMarks: known(vocab.knownMarks, extensionMarks),
+    extensionBlocks,
+    extensionMarks,
+    ignoredMarks: new Set([...vocab.extensionMarks.keys()].filter((t) => !NAMESPACED_TYPE.test(t) && !extensionMarks.has(t))),
+  };
 }
 
 /**
@@ -266,18 +283,28 @@ export function deriveContentVocabulary(): ContentVocabulary {
   if (!blockList?.length || !markList?.length || !stringList?.length || !textBearingList.length) {
     throw new Error('content-classifier: could not derive the block/mark vocabulary from content.schema.json');
   }
+  const { blocks: extensionBlocks, marks: extensionMarks } = deriveExtensionTypes(schema);
+  // A registered type with no derived rule would be known and never judged.
+  const missing = [
+    ...blockList.filter((t) => NAMESPACED_TYPE.test(t) && !extensionBlocks.has(t)),
+    ...markList.filter((t) => !stringList.includes(t) && !CORE_STRUCTURED_MARKS.has(t) && !extensionMarks.has(t)),
+  ];
+  if (missing.length > 0) throw new Error(`content-classifier: no extension schema for ${missing.join(', ')}`);
   return {
     blockTypes: new Set(blockList),
     knownMarks: new Set(markList),
     stringMarks: new Set(stringList),
     textBearingTypes: new Set(textBearingList),
+    extensionBlocks,
+    extensionMarks,
+    ignoredMarks: new Set(),
   };
 }
 
 /**
  * True iff a mark of a KNOWN type is structurally malformed for that type. Covers
- * the core vocabulary content.schema.json defines directly; the registered
- * extension structured marks are not field-validated here (see the module scope).
+ * the core vocabulary content.schema.json defines directly; `ExtensionType.defect` covers the
+ * extension marks.
  */
 function isMalformedKnownMark(type: string, mark: Record<string, unknown>, stringMarks: ReadonlySet<string>): boolean {
   switch (type) {
@@ -289,8 +316,7 @@ function isMalformedKnownMark(type: string, mark: Record<string, unknown>, strin
       return typeof mark.format !== 'string' || typeof mark.source !== 'string'; // mathMark requires format + source
     default:
       // A core string mark (bold, italic, …) is valid only as a bare string, so an
-      // object carrying its type is malformed. Other registered structured marks
-      // (citation, footnote, legal:cite, …) are not field-validated in this slice.
+      // object carrying its type is malformed.
       return stringMarks.has(type);
   }
 }
@@ -363,12 +389,27 @@ export function classifyContent(value: unknown, vocab: ContentVocabulary): Class
     out.push({ code, where, detail });
   };
 
+  // --- the interior of a supported extension's block or mark (§5) -------------
+  const judgeExtension = (
+    node: Record<string, unknown>,
+    type: string,
+    extension: ExtensionType,
+    code: string,
+    where: string,
+    depth: number,
+  ): void => {
+    const defect = extension.defect(node);
+    if (defect !== null) push(code, where, `'${type}':${defect}`);
+    for (const { elements, where: at } of nestedBlocks(node, extension)) walk(elements, type, `${where}${at}`, depth);
+  };
+
   // --- mark-type classification (§5.1) ---------------------------------------
   // A mark is a bare string (a core string mark or an unknown namespaced string)
-  // or a typed object (a structured mark or an unknown namespaced object).
-  const classifyMark = (m: unknown, where: string): void => {
+  // or a typed object (a structured mark or an unknown namespaced object). `depth` is that of
+  // any block the mark carries.
+  const classifyMark = (m: unknown, where: string, depth: number): void => {
     if (typeof m === 'string') {
-      if (stringMarks.has(m)) return; // a valid core string mark
+      if (stringMarks.has(m) || vocab.ignoredMarks.has(m)) return;
       if (knownMarks.has(m)) {
         push(CLASSIFIER_CODE.MARK_MALFORMED, where, `known mark '${m}' used as a bare string`);
         return;
@@ -390,6 +431,8 @@ export function classifyContent(value: unknown, vocab: ContentVocabulary): Class
         if (isMalformedKnownMark(type, m, stringMarks)) {
           push(CLASSIFIER_CODE.MARK_MALFORMED, where, `structurally malformed '${type}' mark`);
         }
+        const extension = vocab.extensionMarks.get(type);
+        if (extension) judgeExtension(m, type, extension, CLASSIFIER_CODE.EXTENSION_MARK_MALFORMED, where, depth);
         return;
       }
       if (isUnrecognizedNamespaced(m, true, vocab)) {
@@ -405,29 +448,15 @@ export function classifyContent(value: unknown, vocab: ContentVocabulary): Class
 
   // --- content-tree walk -----------------------------------------------------
   // A single position-aware walk over the block tree. It descends ONLY through the
-  // node-bearing arrays content.schema.json defines (`children`, `subfigures[]`'s
-  // `children`, and the rich-text `caption` arrays), never into `marks`, `tokens`,
-  // `attributes`, `signer`, … — so a typed non-block (e.g. a codeBlock `tokens[]`
+  // node-bearing positions the schemas define (for a core block `children`, `subfigures[]`'s
+  // `children`, and the rich-text `caption` arrays), never into `tokens`, `attributes`,
+  // `signer`, … — so a typed non-block (e.g. a codeBlock `tokens[]`
   // highlightToken whose `type` is "keyword") is never misread as a bare block.
   //
-  // Crucially, it descends ONLY INTO KNOWN BLOCKS. An unknown namespaced block is
-  // IGNORE — "render a fallback" (§5.4.2) — so a non-supporting reader does not
-  // interpret its interior as CDX content; validating (and possibly rejecting) that
-  // interior would contradict the IGNORE disposition and break interop with an
-  // extension that reuses `children` for its own non-CDX structure. An unknown bare
-  // block already REJECTs the document, so its interior is moot. Thus only a
-  // recognized block's interior is interpreted. Marks are classified on the known
-  // blocks that carry them (text nodes), which the walk reaches through the same
-  // descent, so no separate whole-tree mark pass (which would reach into opaque
-  // extension interiors) is needed.
+  // A mark is classified on the text node that carries it, so no separate whole-tree mark pass
+  // (which would reach into opaque interiors) is needed.
   //
-  // A registered EXTENSION block (a namespaced type IN the known set, e.g.
-  // academic:theorem) is likewise not descended: it is recognized (so not an
-  // unknown-type defect), but its interior is defined by its own extension schema,
-  // not core content.schema.json — the core classifier cannot know which of an
-  // extension's fields hold blocks/marks. Only a CORE block's interior is interpreted.
-  //
-  // `parentType` is the nearest enclosing recognized block, so checkBlock's
+  // `parentType` is the nearest enclosing recognized block or mark, so checkBlock's
   // upward-containment rule sees the right parent. `depth` bounds the recursion:
   // JSON.parse (part-loader.ts) accepts arbitrarily deep content, so an unbounded
   // recursive walk is a native-stack-overflow DoS — the same hazard canonicalize.ts
@@ -436,7 +465,7 @@ export function classifyContent(value: unknown, vocab: ContentVocabulary): Class
   // further classified in this slice. Its rejection as a resource-limit violation is
   // NOT enforced here — it arrives with the hashing / resource-bound work (§5.3;
   // B1b-3). The residual (a bare block nested past the bound escaping classification)
-  // needs 256 levels of nested core blocks, orders of magnitude beyond real content.
+  // needs 256 levels of nested blocks, orders of magnitude beyond real content.
   const walk = (elements: unknown[], parentType: string, where: string, depth: number): void => {
     if (depth > MAX_CANONICALIZATION_DEPTH) return; // recursion bound (see above)
     elements.forEach((el, i) => {
@@ -449,15 +478,10 @@ export function classifyContent(value: unknown, vocab: ContentVocabulary): Class
       }
       const type = el.type;
       if (typeof type === 'string' && blockTypes.has(type)) {
-        if (NAMESPACED_TYPE.test(type)) {
-          // Registered EXTENSION block (academic:*, forms:*, semantic:* blocks, …):
-          // recognized, so NOT an unknown-type defect — but its interior is defined by
-          // its extension schema, not core content.schema.json, and the core classifier
-          // cannot know which of its fields are block/mark positions (e.g.
-          // academic:exercise-set nests content in `exercises[]`, not `children`).
-          // Recognized and left opaque; full extension-content validation (which reaches
-          // these interiors with the extension schemas loaded) is deferred to B1b-3.
-          return; // recognized; no finding, no descent
+        const extension = vocab.extensionBlocks.get(type);
+        if (extension) {
+          judgeExtension(el, type, extension, CLASSIFIER_CODE.EXTENSION_BLOCK_MALFORMED, w, depth + 1);
+          return;
         }
         // CORE known block: interpret its interior with the core content model. Check
         // the structural constraints JSON Schema cannot express, plus a container-shape
@@ -481,7 +505,7 @@ export function classifyContent(value: unknown, vocab: ContentVocabulary): Class
           push(CLASSIFIER_CODE.BLOCK_MALFORMED, w, detail);
         }
         // Classify the marks this block carries (marks belong to text nodes).
-        if (Array.isArray(el.marks)) el.marks.forEach((m, j) => classifyMark(m, `${w}.marks[${j}]`));
+        if (Array.isArray(el.marks)) el.marks.forEach((m, j) => classifyMark(m, `${w}.marks[${j}]`, depth + 1));
         // Descend into the CORE block's interpreted child content only.
         if (Array.isArray(el.children)) walk(el.children, type, `${w}.children`, depth + 1);
         if (Array.isArray(el.caption)) walk(el.caption, type, `${w}.caption`, depth + 1); // figure/subfigure rich caption (text nodes)

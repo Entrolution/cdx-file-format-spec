@@ -38,7 +38,7 @@ import { execFileSync } from 'child_process';
 import { buildZip, type ZipEntryRecipe } from './lib/zip-writer.js';
 import { readArchive } from './lib/zip-reader.js';
 import { documentVerdict, type ReaderSupport } from './lib/document-verdict.js';
-import { deriveContentVocabulary } from './lib/content-classifier.js';
+import { classifyContent, deriveContentVocabulary } from './lib/content-classifier.js';
 import { collectConfigFileReferences, scanConfigFileReferences } from './lib/manifest-projection.js';
 import { canonicalContent, collectDefinedIds, collectStoredTextViolations, firstNonRepresentableNumber, MAX_CANONICALIZATION_DEPTH } from './lib/canonicalize.js';
 
@@ -57,13 +57,14 @@ function test(name: string, fn: () => void): void {
 }
 
 const VOCAB = deriveContentVocabulary();
-const SUPPORT: ReaderSupport = { major: 0, minor: 1, extensions: new Set<string>() };
+const EXTENSIONS = ['cdx.semantic', 'cdx.academic', 'cdx.forms', 'cdx.legal', 'cdx.presentation'];
+const SUPPORT: ReaderSupport = { major: 0, minor: 1, extensions: new Map(EXTENSIONS.map((e) => [e, 0])) };
 
 /** Codes the document mapper reports for an archive assembled from these entries. */
-function codesFor(entries: ZipEntryRecipe[]): Set<string> {
+function codesFor(entries: ZipEntryRecipe[], support = SUPPORT): Set<string> {
   const bytes = buildZip({ entries });
   const archive = readArchive(bytes);
-  return new Set(documentVerdict(bytes, archive, SUPPORT, VOCAB).findings.map((f) => f.code));
+  return new Set(documentVerdict(bytes, archive, support, VOCAB).findings.map((f) => f.code));
 }
 
 const DC = '{"version":"1.1","terms":{"title":"T","creator":"A. Author"}}';
@@ -400,7 +401,7 @@ test('a hash-bound part this reader cannot decode is NOT reported missing', () =
         `  { name: 'metadata/dublin-core.json', text: ${JSON.stringify(DC)} },\n` +
         `  { name: 'presentation/p.json', text: '{"version":"0.1","type":"paginated","pages":[]}', method: 'zstd' },\n` +
         `] });\n` +
-        `const v = documentVerdict(bytes, readArchive(bytes), { major: 0, minor: 1, extensions: new Set() }, deriveContentVocabulary());\n` +
+        `const v = documentVerdict(bytes, readArchive(bytes), { major: 0, minor: 1, extensions: new Map() }, deriveContentVocabulary());\n` +
         `console.log(JSON.stringify(v.findings.map(f => f.code)));\n`,
     );
     const out = execFileSync('npx', ['tsx', '--require', preload, script], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
@@ -644,9 +645,7 @@ test('footnote: a mark with NO resolution key is not reported as dangling', () =
   // §4.5.1 requires either `number` or `symbol`, so a mark with neither (and no `id`) is a
   // structurally malformed mark — §5.4.2's malformed row, WARNING in draft/review and
   // INTEGRITY-ERROR when frozen. Reporting it as a dangling cross-reference would file it
-  // under a row whose WARNING holds in every state, pre-empting an escalation
-  // CDX-E-MARK-MALFORMED's note says is only deferred. Nothing reports it today; that is the
-  // deferral, not this arm's business.
+  // under a row whose WARNING holds in every state.
   const codes = footnoteCodes(fnMark({}, [{ number: 1 }]));
   assert.ok(!codes.has('CDX-E-FOOTNOTE-REFERENCE-DANGLING'), 'a keyless mark is malformed, not dangling');
   assert.ok(!codes.has('CDX-E-FOOTNOTE-REFERENCE-AMBIGUOUS'));
@@ -805,6 +804,112 @@ test('a namespaced `type` makes an object an unrecognized block only where a blo
   assert.ok(inBlock({ type: 'paragraph', extra: node, children: [] }), 'an unknown member');
   assert.ok(inBlock({ type: 'paragraph', extra: [node], children: [] }), 'an item of an unknown array');
   assert.ok(inBlock(para('p', 'x', [{ type: 'link', href: '#p', extra: { children: [node] } }])), 'data in a mark');
+});
+
+// --- the interiors of extension blocks and marks (Content Blocks §5) ---------
+// What a supporting reader must report is in the fixtures. These are what it must not.
+
+const without = (extension: string): ReaderSupport => ({ ...SUPPORT, extensions: new Map(EXTENSIONS.filter((e) => e !== extension).map((e) => [e, 0])) });
+const BARE = { type: 'paragrph', children: [] };
+
+test('a reader judges nothing inside a block or mark of an extension it does not support', () => {
+  const blocks: Array<[string, unknown]> = [
+    ['cdx.academic', { type: 'academic:theorem', children: [BARE, linkPara('#gone')] }],
+    ['cdx.semantic', { type: 'semantic:footnote', children: [BARE] }],
+    ['cdx.forms', { type: 'forms:textInput', fallback: BARE }],
+    ['cdx.legal', { type: 'legal:caption' }],
+    ['cdx.presentation', { type: 'presentation:reference' }],
+  ];
+  for (const [extension, block] of blocks) {
+    assert.ok(codesFor(anchorDoc([block])).has('CDX-E-EXTENSION-BLOCK-MALFORMED'), `${extension} supported`);
+    assert.deepEqual([...codesFor(anchorDoc([block]), without(extension))], ['CDX-E-BLOCK-TYPE-UNKNOWN-NAMESPACED'], extension);
+  }
+  for (const [extension, type] of [['cdx.academic', 'academic:theorem-ref'], ['cdx.legal', 'legal:cite'], ['cdx.presentation', 'presentation:footnote']]) {
+    const doc = anchorDoc([para(undefined, 'x', [{ type, id: 'a b', content: [BARE] }])]);
+    assert.ok(codesFor(doc).has('CDX-E-EXTENSION-MARK-MALFORMED'), `${extension} supported`);
+    assert.deepEqual([...codesFor(doc, without(extension))], ['CDX-E-MARK-TYPE-UNKNOWN-NAMESPACED'], extension);
+  }
+});
+
+test('the unprefixed semantic marks are not judged, or rejected, without the semantic extension', () => {
+  const marks = [{ type: 'citation', refs: ['gone'] }, { type: 'glossary', ref: 'gone' }, { type: 'footnote', number: 9 }, { type: 'entity', uri: 'https://example.com/' }];
+  const broken = marks.map(({ type }) => ({ type }));
+  const strings = marks.map(({ type }) => type);
+  assert.equal(codesFor(anchorDoc([para(undefined, 'x', marks)])).size, 3, 'each reference dangles where it is supported');
+  assert.deepEqual([...codesFor(anchorDoc([para(undefined, 'x', broken)]))], ['CDX-E-EXTENSION-MARK-MALFORMED']);
+  assert.deepEqual([...codesFor(anchorDoc([para(undefined, 'x', strings)]))], ['CDX-E-MARK-MALFORMED']);
+  for (const m of [marks, broken, strings]) assert.deepEqual([...codesFor(anchorDoc([para(undefined, 'x', m)]), without('cdx.semantic'))], []);
+});
+
+test('semantic references inside a block of an unsupported extension are not judged', () => {
+  const inside = [
+    para(undefined, 'x', [{ type: 'citation', refs: ['gone'] }, { type: 'glossary', ref: 'gone' }, { type: 'footnote', number: 9 }]),
+    { type: 'semantic:footnote', number: 1, content: 'inner' },
+  ];
+  const doc = anchorDoc([
+    para(undefined, 'x', [{ type: 'footnote', number: 1 }]),
+    { type: 'semantic:footnote', number: 1, content: 'outer' },
+    { type: 'academic:theorem', variant: 'lemma', children: inside },
+  ]);
+  assert.equal(codesFor(doc).size, 4, 'three dangle and one is ambiguous where academic is supported');
+  assert.deepEqual([...codesFor(doc, without('cdx.academic'))], ['CDX-E-BLOCK-TYPE-UNKNOWN-NAMESPACED']);
+});
+
+test('an extension is judged by its rules up to the major version the reader supports', () => {
+  const codes = (version: unknown): string[] => {
+    const doc = anchorDoc([{ type: 'academic:theorem', children: [], sketch: 1 }]);
+    const manifest = JSON.parse(doc[0].text as string) as Record<string, unknown>;
+    manifest.extensions = [{ id: 'cdx.academic', version, required: false }];
+    doc[0] = { name: 'manifest.json', text: JSON.stringify(manifest) };
+    return [...codesFor(doc)].sort();
+  };
+  for (const version of ['0.1', '0.9', '0', 'x', '', 1]) assert.deepEqual(codes(version), ['CDX-E-EXTENSION-BLOCK-MALFORMED'], String(version));
+  for (const version of ['1.0', '10.0', '1', '1.0.0']) {
+    assert.deepEqual(codes(version), ['CDX-E-BLOCK-TYPE-UNKNOWN-NAMESPACED', 'CDX-E-EXTENSION-OPTIONAL-UNSUPPORTED'], version);
+  }
+});
+
+test('an extension block is reported for its first defect, however many it has', () => {
+  // Work that grows with the number of defects is a denial-of-service hazard on untrusted content.
+  const detail = (entries: number): string[] =>
+    classifyContent({ blocks: [{ type: 'semantic:bibliography', entries: Array.from({ length: entries }, () => ({})) }] }, VOCAB).map((f) => f.detail);
+  assert.equal(detail(1).length, 1);
+  assert.deepEqual(detail(50), detail(1));
+});
+
+test('a supported extension\'s fields are not judged beyond presence, type and allowed values', () => {
+  const quiet: Array<[string, unknown]> = [
+    ['an unrecognized field', { type: 'academic:theorem', variant: 'lemma', children: [], sketch: { type: 'paragrph' } }],
+    ['an unrecognized inner field', { type: 'academic:algorithm', lines: [{ content: 'x', colour: 1 }] }],
+    ['a date', { type: 'legal:signatureBlock', role: 'party', signer: { email: 'none' }, date: 'soon' }],
+    ['a link scheme', { type: 'forms:form', action: 'javascript:void(0)', children: [] }],
+    ['the position in a target', { type: 'academic:proof', of: '#p/0', children: [] }],
+  ];
+  for (const [label, block] of quiet) {
+    assert.deepEqual([...codesFor(anchorDoc([para('p', 'abc'), block]))], [], label);
+  }
+  assert.deepEqual([...codesFor(anchorDoc([para('p', 'abc'), { type: 'academic:proof', of: '#p/x', children: [] }]))], ['CDX-E-ANCHOR-POSITION-INVALID']);
+});
+
+test('a defect in a nested block is reported for that block alone', () => {
+  const exercise = { type: 'academic:exercise' };
+  const found = classifyContent({ blocks: [{ type: 'academic:exercise-set', exercises: [exercise] }] }, VOCAB);
+  assert.deepEqual(found.map((f) => [f.code, f.where]), [['CDX-E-EXTENSION-BLOCK-MALFORMED', 'blocks[0].exercises[0]']]);
+});
+
+test('extension blocks nested to the canonicalization bound are walked without overflowing', () => {
+  const nested = (levels: number, wrap: (inner: unknown) => unknown): unknown => {
+    let block: unknown = BARE;
+    for (let i = 0; i < levels; i++) block = wrap(block);
+    return { blocks: [block] };
+  };
+  for (const wrap of [
+    (inner: unknown): unknown => ({ type: 'academic:proof', children: [inner] }),
+    (inner: unknown): unknown => ({ type: 'text', value: 'x', marks: [{ type: 'presentation:footnote', content: [inner] }] }),
+  ]) {
+    assert.equal(classifyContent(nested(MAX_CANONICALIZATION_DEPTH - 1, wrap), VOCAB).filter((f) => f.code === 'CDX-E-BLOCK-TYPE-UNKNOWN-BARE').length, 1);
+    assert.deepEqual(classifyContent(nested(MAX_CANONICALIZATION_DEPTH * 20, wrap), VOCAB).filter((f) => f.code === 'CDX-E-BLOCK-TYPE-UNKNOWN-BARE'), []);
+  }
 });
 
 test('an id repeated inside an unrecognized block collides, with or without a document ID to compute', () => {

@@ -101,7 +101,7 @@ A consumer that does expand JSON-LD MUST NOT dereference a remote `@context` fro
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `type` | string | Yes | Always `"citation"` |
-| `refs` | array | Yes | Bibliography entry IDs to cite |
+| `refs` | array | Yes | Bibliography entry IDs to cite (at least one) |
 | `locator` | string | No | Page, chapter, section, or other location reference (CSL-compatible) |
 | `locatorType` | string | No | Type of locator (CSL-compatible, open vocabulary). Defaults to `"page"` if omitted. Recommended values: `page`, `chapter`, `section`, `paragraph`, `line`, `verse`, `volume`, `issue`, `part`, `book`, `figure`, `table`, `note`, `opus`, `sub-verbo`. Any other CSL or custom value is preserved and treated as opaque, not rejected (open-world principle, Content Blocks section 5.1). |
 | `prefix` | string | No | Text to display before the citation (e.g., "see", "cf.") |
@@ -139,7 +139,7 @@ Location: `semantic/bibliography.json`
 }
 ```
 
-Entries follow CSL JSON, so any CSL field is permitted — including `ISSN`, `publisher-place`, an `issued` object with `day` (alongside `month`/`year`), and author objects that use `literal` for organizational names.
+Entries follow CSL JSON, so any CSL field is permitted — including `ISSN`, `publisher-place`, an `issued` object with `day` (alongside `month`/`year`), and author objects that use `literal` for organizational names. An entry's `id` MUST be a string.
 
 ### 4.3 Citation Styles
 
@@ -235,7 +235,7 @@ Use a footnote mark on text to create a footnote reference:
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `type` | string | Yes | Always `"footnote"` |
-| `number` | integer | No | Sequential footnote number (required if `symbol` not used) |
+| `number` | integer | No | Sequential footnote number, minimum 1 (required if `symbol` not used) |
 | `symbol` | string | No | Symbol-based footnote marker (required if `number` not used) |
 | `id` | string | No | Unique footnote identifier for cross-referencing |
 
@@ -305,7 +305,7 @@ Footnote content is stored as a block, typically at the end of a section or docu
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `type` | string | Yes | Always `"semantic:footnote"` |
-| `number` | integer | Conditional | Footnote number (must match mark). Required unless `symbol` is provided. |
+| `number` | integer | Conditional | Footnote number, minimum 1 (must match mark). Required unless `symbol` is provided. |
 | `symbol` | string | Conditional | Symbol-based footnote marker (must match mark). Required unless `number` is provided. |
 | `id` | string | No | Unique identifier (must match mark if present) |
 | `children` | array | Conditional | Footnote content (paragraph blocks); required unless `content` is provided (see below) |

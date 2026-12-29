@@ -676,6 +676,31 @@ This document records key design decisions made during the CDX format specificat
 
 ---
 
+## DD-029: A Reader Checks the Extensions It Supports
+
+**Decision**: A reader checks a registered extension block or mark against its definition only if it supports the extension (Content Blocks sections 5 and 5.1). The conformance suite checks required fields, value types, allowed values and nested blocks.
+
+**The problem**: Content Blocks (section 5.1) said a registered extension mark is validated strictly, and the content schema said the same of a known block type. The Legal Extension (section 2) said a reader without the extension ignores its blocks as unknown. The reference reader followed neither: it recognized the type and never looked inside, so a misspelled block type in a theorem went unreported.
+
+**Alternatives Considered**:
+1. Every reader checks every registered type
+2. Only a reader that supports the extension checks its types (chosen)
+
+**Rationale**:
+- **An extension is optional.** Alternative 1 would oblige every reader to implement every registered extension's rules.
+
+**What the suite does not check**:
+- **An unrecognized field.** A reader ignores additions from a later minor version (Extensions overview, "Reader behavior on version skew").
+- **A link's scheme.** That is a rule for renderers (Renderer Safety section 2.1).
+- **The position in an anchor.** It is checked with every other anchor position (Anchors and References section 7.3).
+- **The form of a date or email string.** JSON Schema does not require a validator to enforce `format`.
+
+**Consequences**:
+- **A conformance case that depends on an extension requires that extension's capability.** An adapter that does not declare it skips the case.
+- **An extension declared at a later major version is an unsupported one** (Extensions overview, "Reader behavior on version skew"), so its blocks and marks are not checked.
+
+---
+
 ## Open Questions
 
 ### OQ-001: Binary Variant

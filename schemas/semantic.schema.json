@@ -190,7 +190,7 @@
               "type": "array",
               "items": {
                 "type": "array",
-                "items": { "type": "integer" }
+                "items": { "type": ["string", "number"] }
               }
             }
           }
@@ -200,15 +200,15 @@
           "description": "Journal, book, or proceedings title"
         },
         "volume": {
-          "type": ["string", "integer"],
+          "type": ["string", "number"],
           "description": "Volume number"
         },
         "issue": {
-          "type": ["string", "integer"],
+          "type": ["string", "number"],
           "description": "Issue number"
         },
         "page": {
-          "type": "string",
+          "type": ["string", "number"],
           "description": "Page range"
         },
         "DOI": {

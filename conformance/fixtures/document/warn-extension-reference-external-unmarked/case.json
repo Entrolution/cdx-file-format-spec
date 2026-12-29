@@ -1,0 +1,39 @@
+{
+  "description": "A `semantic:ref` to a web address without `external: true`, which section 7.2 calls a malformed internal reference.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document",
+    "ext:semantic"
+  ],
+  "clause": "Content Blocks sections 5 and 7.1; Semantic Extension section 7.2; State Machine section 5.4.2",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:2edfe917b0d171fe8d659c67b594668eeb7389a162dcf785187fa1ef4e4bfd4e\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"extensions\":[{\"id\":\"cdx.semantic\",\"version\":\"0.1\",\"required\":false}]}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"semantic:ref\",\"target\":\"https://example.com/\",\"children\":[{\"type\":\"text\",\"value\":\"elsewhere\"}]}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Unmarked External Reference\",\"creator\":\"A. Author\"}}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "WARNING",
+      "atMost": "WARNING"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-EXTENSION-BLOCK-MALFORMED",
+        "atLeast": "WARNING",
+        "atMost": "WARNING"
+      }
+    ]
+  }
+}

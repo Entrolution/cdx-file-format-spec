@@ -86,6 +86,9 @@ function nestDeep(depth: number, leaf: unknown): unknown {
  *     manifest/part-layer dispositions (backs the Level-1 document fixtures).
  *   - `ext:security` — the security-extension functions (manifest projection,
  *     JWS protected header / signing input, JWK thumbprint, multibase key).
+ *   - `ext:semantic`, `ext:academic`, `ext:forms`, `ext:legal`, `ext:presentation` — the
+ *     interiors of those extensions' blocks and marks (extension-content.ts), and the semantic
+ *     references. Rendering them is out of this adapter's scope.
  *   - `provenance` — cdx-bmt-1 block-Merkle and RFC 3161 timestamp binding.
  *   - the optional hash algorithms the platform can compute.
  * BLAKE3 is deliberately absent: the identifier is recognised but the digest is
@@ -101,6 +104,7 @@ function nestDeep(depth: number, leaf: unknown): unknown {
  */
 const CAPABILITIES = [
   'core', 'container', 'document', 'ext:security', 'provenance',
+  'ext:semantic', 'ext:academic', 'ext:forms', 'ext:legal', 'ext:presentation',
   'hash:sha-384', 'hash:sha-512', 'hash:sha3-256', 'hash:sha3-512',
   ...(canDecompress(METHOD_ZSTD) ? ['compression:zstd'] : []),
 ];
@@ -116,7 +120,7 @@ const CAP_SET = new Set(CAPABILITIES);
 const READER_SUPPORT = {
   major: 0,
   minor: 1,
-  extensions: new Set(CAPABILITIES.filter((c) => c.startsWith('ext:')).map((c) => 'cdx.' + c.slice(4))),
+  extensions: new Map(CAPABILITIES.filter((c) => c.startsWith('ext:')).map((c) => ['cdx.' + c.slice(4), 0])),
 };
 
 /**

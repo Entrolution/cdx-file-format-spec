@@ -1,0 +1,32 @@
+{
+  "description": "The unprefixed marks of the semantic extension, each well formed and resolvable. A reader that supports the extension accepts them, and any other ignores them; neither refuses them as unknown bare marks.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document"
+  ],
+  "clause": "Content Blocks section 5.1",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:b925ad21956ad1f7b22d3abf34e64d9809c003a8f50d94d7978e231047d88dcb\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"}}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"claim\",\"marks\":[{\"type\":\"citation\",\"refs\":[\"smith2020\"]}]},{\"type\":\"text\",\"value\":\"one\",\"marks\":[{\"type\":\"footnote\",\"number\":1}]},{\"type\":\"text\",\"value\":\"Paris\",\"marks\":[{\"type\":\"entity\",\"uri\":\"https://www.wikidata.org/entity/Q90\"}]},{\"type\":\"text\",\"value\":\"entropy\",\"marks\":[{\"type\":\"glossary\",\"ref\":\"entropy\"}]}]},{\"type\":\"semantic:footnote\",\"number\":1,\"content\":\"A note.\"},{\"type\":\"semantic:bibliography\",\"entries\":[{\"id\":\"smith2020\",\"type\":\"book\"}]},{\"type\":\"semantic:term\",\"id\":\"entropy\",\"term\":\"Entropy\",\"definition\":\"A measure of disorder.\"}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Extension Versions\",\"creator\":\"A. Author\"}}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "IGNORE",
+      "atMost": "IGNORE"
+    },
+    "findings": []
+  }
+}

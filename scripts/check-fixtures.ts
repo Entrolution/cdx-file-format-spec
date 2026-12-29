@@ -23,6 +23,8 @@
  *      malformation is actually present in the committed bytes.
  *   8. Independent document oracle: document_oracle.py does the same for the part layer,
  *      and its selftest proves its clean-case guards refuse what they check for.
+ *   9. Extension scoping: a fixture whose expectation the reader misses without an extension
+ *      requires that extension, so an adapter that does not declare it skips the case.
  *
  * Plus one unnumbered check between 3 and 4: every authored disposition interval is
  * well-formed (atLeast <= atMost), which the case schema does not constrain.
@@ -37,9 +39,10 @@ import { createAjv } from './lib/ajv-utils.js';
 import { FIXTURE_CORPUS, caseJson } from './lib/fixture-corpus.js';
 import { buildZip } from './lib/zip-writer.js';
 import { readArchive, crcMatches, CODE } from './lib/zip-reader.js';
-import { CODE as DOC_CODE } from './lib/document-verdict.js';
+import { CODE as DOC_CODE, documentVerdict } from './lib/document-verdict.js';
 import { ASSET_CODE } from './lib/asset-index.js';
-import { CLASSIFIER_CODE } from './lib/content-classifier.js';
+import { CLASSIFIER_CODE, deriveContentVocabulary } from './lib/content-classifier.js';
+import { evaluate } from './lib/conformance-suite.js';
 import { isRegisteredCode } from './lib/error-codes.js';
 import { isWellFormedInterval } from './lib/disposition.js';
 
@@ -403,6 +406,36 @@ try {
   if (e.stdout) process.stdout.write(e.stdout.replace(/^/gm, '  '));
   if (e.stderr) process.stdout.write(e.stderr.replace(/^/gm, '  '));
   fail(`document_oracle.py check failed${e.message ? `: ${e.message}` : ''}`);
+}
+
+// 9. Extension scoping.
+console.log('\nExtension scoping:');
+{
+  const vocabulary = deriveContentVocabulary();
+  const extensions = [...new Set([...vocabulary.extensionBlocks.values(), ...vocabulary.extensionMarks.values()].map((t) => t.extension))].sort();
+  const cases = FIXTURE_CORPUS.filter((c) => c.layer === 'document');
+  /** Why the reader misses a fixture's expectation with these extensions, or null. */
+  const miss = (c: (typeof cases)[number], supported: string[]): string | null => {
+    const bytes = buildZip(c.recipe);
+    const support = { major: 0, minor: 1, extensions: new Map(['cdx.security', ...supported].map((e) => [e, 0] as const)) };
+    const values = documentVerdict(bytes, readArchive(bytes), support, vocabulary) as unknown as Record<string, unknown>;
+    const report = { capabilities: ['core'], results: [{ kind: c.layer, name: c.name, outcome: 'value', values }] };
+    const [verdict] = evaluate([{ kind: c.layer, vectors: [{ name: c.name, expect: c.expect }] }] as never, report as never).cases;
+    return verdict.status === 'pass' ? null : (verdict.detail ?? verdict.status);
+  };
+  const met = cases.filter((c) => {
+    const why = miss(c, extensions);
+    if (why !== null) fail(`${c.name} fails with every extension supported: ${why}`);
+    return why === null;
+  });
+  for (const extension of extensions) {
+    const capability = `ext:${extension.slice('cdx.'.length)}`;
+    const missed = met.filter((c) => miss(c, extensions.filter((e) => e !== extension)) !== null);
+    const unscoped = missed.filter((c) => !(c.requires ?? []).includes(capability));
+    if (missed.length === 0) fail(`no fixture depends on ${extension}, so nothing here was tested`);
+    else if (unscoped.length > 0) fail(`must require ${capability}: ${unscoped.map((c) => c.name).join(', ')}`);
+    else ok(`${missed.length} fixture(s) depend on ${extension}, each requiring ${capability}`);
+  }
 }
 
 if (failures > 0) {
