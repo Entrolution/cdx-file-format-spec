@@ -17,7 +17,7 @@ import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { getValidator, ruleFor } from './lib/part-schema.js';
-import { CONFIG_SLOTS } from './lib/config-slots.js';
+import { scanConfigFileReferences } from './lib/manifest-projection.js';
 import { parseStrictJson, KNOWN_ALGORITHMS } from './lib/canonicalize.js';
 
 const examplesDir = path.join(__dirname, '..', 'examples');
@@ -147,26 +147,13 @@ for (const exampleName of exampleDirs) {
     // Extension config file references ({path, hash}) — bound by the manifest
     // projection, so a declared hash must match the referenced file, the same
     // invariant content/presentation hold.
-    for (const slot of Object.keys(CONFIG_SLOTS)) {
-      const collectRefs = (v: unknown, label: string): void => {
-        // Recurse into array elements too: a {path, hash} reference nested inside an
-        // array (e.g. a slot holding a list of referenced files) is bound by the
-        // manifest projection exactly like one nested inside an object, and the
-        // projector (lib/canonicalize.ts canon) already recurses arrays — mirror it
-        // so an array-nested reference cannot go hash-unverified.
-        if (Array.isArray(v)) {
-          v.forEach((el, i) => collectRefs(el, `${label}[${i}]`));
-          return;
-        }
-        if (!v || typeof v !== 'object') return;
-        const o = v as Record<string, unknown>;
-        if (typeof o.path === 'string' && typeof o.hash === 'string') {
-          hashRefs.push([`${label}.hash`, o.path, o.hash]);
-          return;
-        }
-        for (const k of Object.keys(o)) collectRefs(o[k], `${label}.${k}`);
-      };
-      collectRefs(manifest[slot], slot);
+    const config = scanConfigFileReferences(manifest);
+    for (const [rel, hashes] of config.byPath) {
+      for (const hash of hashes) hashRefs.push(['config slot reference', rel, hash]);
+    }
+    for (const defect of config.defects) {
+      console.log(`  ✗ manifest ${defect.at} (${'path' in defect ? defect.path : 'hash binds nothing'}): ${defect.kind}`);
+      hasErrors = true;
     }
     for (const [label, rel, declared] of hashRefs) {
       if (!fs.existsSync(path.join(examplePath, rel))) {

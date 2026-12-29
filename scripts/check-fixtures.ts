@@ -342,10 +342,12 @@ console.log('\nFixture hash coherence:');
   // pinned by name and reported separately rather than folded into the total. Every one today is
   // a reference whose target the archive deliberately omits — there are no bytes to hash.
   const EXPECTED_DECLINED = [
+    'reject-access-control-path-traversal:security.accessControl (target absent)',
     'reject-asset-index-path-divergent:assets.images (target absent)',
     'reject-content-part-missing:content (target absent)',
     'reject-content-path-traversal:content (target absent)',
     'reject-config-path-traversal:semantic.glossary (target absent)', // declares ../glossary.json; no entry matches
+    'reject-presentation-path-traversal:presentation[0] (target absent)',
     'warn-asset-index-missing:assets.images (target absent)',
     'warn-asset-index-missing-marks-not-compared:assets.embeds (target absent)',
     'warn-config-part-missing:semantic.bibliography (target absent)',

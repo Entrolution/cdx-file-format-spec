@@ -19,6 +19,7 @@ import * as path from 'path';
 import { CLOSED_SCHEMAS } from './kat/schema-closure-vectors.js';
 import { standaloneSchemas, dependentSchemas } from './lib/schema-registry.js';
 import { CONFIG_SLOTS } from './lib/config-slots.js';
+import { manifestPaths } from './lib/manifest-projection.js';
 import { loadSchema, createAjv } from './lib/ajv-utils.js';
 
 import { errorVocabulary, unregisteredCodes } from './lib/error-codes.js';
@@ -97,6 +98,58 @@ console.log('\nConfig-slot coverage:');
     if (!bareObjectSlots.includes(slot)) fail(`CONFIG_SLOTS declares "${slot}", which is not a bare {type:object} manifest slot`);
   }
   if (failures === before) pass(`config slots {${declaredSlots.join(', ')}} match the manifest's bare object slots`);
+}
+
+// --- 3b. the unsafe-path rule names every schema-constrained manifest path ---
+console.log('\nManifest-path coverage:');
+{
+  type Node = Record<string, unknown>;
+  const RELATIVE_PATH_REF = 'https://cdx.dev/schemas/anchor.schema.json#/$defs/relativePath';
+  const found: string[] = [];
+  const collect = (node: Node, root: Node, at: string, seen: string[]): void => {
+    const ref = node.$ref;
+    if (ref === RELATIVE_PATH_REF) found.push(at);
+    else if (typeof ref === 'string' && ref.startsWith('#/$defs/') && !seen.includes(ref)) {
+      collect((root.$defs as Record<string, Node>)[ref.slice('#/$defs/'.length)], root, at, [...seen, ref]);
+    }
+    for (const key of ['anyOf', 'oneOf', 'allOf']) {
+      for (const branch of (node[key] as Node[] | undefined) ?? []) collect(branch, root, at, seen);
+    }
+    for (const [key, child] of Object.entries((node.properties as Record<string, Node> | undefined) ?? {})) {
+      collect(child, root, at === '' ? key : `${at}.${key}`, seen);
+    }
+    if (typeof node.items === 'object') collect(node.items as Node, root, `${at}[]`, seen);
+    if (typeof node.additionalProperties === 'object') collect(node.additionalProperties as Node, root, `${at}.*`, seen);
+  };
+  const manifest = loadSchema('manifest.schema.json') as Node;
+  collect(manifest, manifest, '', []);
+  for (const [slot, { schema, ref }] of Object.entries(CONFIG_SLOTS)) {
+    const root = loadSchema(schema) as Node;
+    collect(ref === undefined ? root : { $ref: ref }, root, slot, []);
+  }
+
+  /** The value at `at`, wrapped in the members around it. */
+  const around = (at: string, value: unknown): unknown => {
+    const m = /^([^.[]+)(\[\])?\.?(.*)$/.exec(at);
+    if (m === null) return value;
+    const inner = around(m[3], value);
+    return { [m[1]]: m[2] === undefined ? inner : [inner] };
+  };
+  const OWN_CHECK = ['content.path']; // validateManifestCore
+  const hasOwnRow = (at: string): boolean => /^assets\.[^.]+\.index$/.test(at); // Asset Embedding section 3.1
+  const row = fs.readFileSync(path.join(__dirname, '..', 'spec', 'core', '07-state-machine.md'), 'utf8')
+    .split('\n').find((line) => line.startsWith('| An unsafe path declared in the manifest.')) ?? '';
+  const before = failures;
+  for (const known of ['presentation[].path', 'collaboration.comments', 'security.signatures', 'semantic.glossary.path', 'assets.images.index', ...OWN_CHECK]) {
+    if (!found.includes(known)) fail(`the schema walk no longer finds ${known}, so this check has gone blind`);
+  }
+  for (const at of found.filter((p) => !hasOwnRow(p))) {
+    if (!row.includes(`\`${at}\``)) fail(`${at} is a relativePath in the schemas but State Machine section 5.4.2's unsafe-path row does not name it`);
+    if (!OWN_CHECK.includes(at) && !manifestPaths(around(at, 'x') as Node).includes('x')) {
+      fail(`${at} is a relativePath in the schemas but manifestPaths does not collect it`);
+    }
+  }
+  if (failures === before) pass(`${found.length} schema-constrained manifest path(s) are covered by the unsafe-path rule or their own`);
 }
 
 // --- 4. every gate npm script runs in the CI workflow ----------------------

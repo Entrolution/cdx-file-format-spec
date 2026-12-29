@@ -39,7 +39,7 @@ import { buildZip, type ZipEntryRecipe } from './lib/zip-writer.js';
 import { readArchive } from './lib/zip-reader.js';
 import { documentVerdict, type ReaderSupport } from './lib/document-verdict.js';
 import { deriveContentVocabulary } from './lib/content-classifier.js';
-import { collectConfigFileReferences } from './lib/manifest-projection.js';
+import { collectConfigFileReferences, scanConfigFileReferences } from './lib/manifest-projection.js';
 import { canonicalContent, collectDefinedIds, collectStoredTextViolations, firstNonRepresentableNumber, MAX_CANONICALIZATION_DEPTH } from './lib/canonicalize.js';
 
 let passed = 0;
@@ -1579,6 +1579,84 @@ for (const invalid of ['../x.json', 'a/../../x.json', '/x.json', 'C:/x.json', '.
     );
   });
 }
+
+for (const [label, declare] of [
+  ['presentation[].path', (p) => ({ presentation: [{ type: 'paginated', path: p, hash: WRONG_HASH }] })],
+  ['metadata.dublinCore', (p) => ({ metadata: { dublinCore: p } })],
+  ['metadata.jsonld', (p) => ({ metadata: { dublinCore: 'metadata/dublin-core.json', jsonld: p } })],
+  ['provenance', (p) => ({ provenance: p })],
+  ['phantoms.clusters', (p) => ({ phantoms: { clusters: p } })],
+  ['collaboration.comments', (p) => ({ collaboration: { comments: p } })],
+  ['collaboration.changes', (p) => ({ collaboration: { changes: p } })],
+  ['security.signatures', (p) => ({ security: { signatures: p } })],
+  ['security.encryption', (p) => ({ security: { encryption: p } })],
+  ['a later presentation[] entry', (p) => ({ presentation: [{ type: 'paginated', path: CONFIG_PATH, hash: CONFIG_FILE_HASH }, { type: 'paginated', path: p, hash: WRONG_HASH }] })],
+  ['semantic.bibliography.path', (p) => ({ semantic: { bibliography: { path: p } } })],
+  ['semantic.glossary.path', (p) => ({ semantic: { glossary: { path: p } } })],
+  ['academic.numbering.path', (p) => ({ academic: { numbering: { path: p } } })],
+  ['security.accessControl.path', (p) => ({ security: { accessControl: { path: p, hash: WRONG_HASH } } })],
+] as Array<[string, (path: string) => Record<string, unknown>]>) {
+  test(`unsafe path: ${label} REJECTs, and is not also called missing`, () => {
+    for (const unsafe of ['../x.json', 'a/../../x.json', '/x.json', './x.json', 'a//x.json', 'a b.json', '']) {
+      assert.deepEqual(configCodes(declare(unsafe)), ['CDX-E-MANIFEST-PATH-TRAVERSAL'], unsafe);
+    }
+    assert.ok(!configCodes(declare('gone/x.json')).includes('CDX-E-MANIFEST-PATH-TRAVERSAL'));
+  });
+
+  test(`duplicate keys: the part ${label} declares is swept whatever its name`, () => {
+    const entries = [...configDoc(declare('parts/x.dat')), { name: 'parts/x.dat', text: '{"a":1,"a":2}' }];
+    assert.ok(codesFor(entries).has('CDX-E-PART-DUPLICATE-KEYS'));
+  });
+}
+
+test('unsafe path: the rest of the document is still checked', () => {
+  const presentation = [{ type: 'paginated', path: '../x.json', hash: WRONG_HASH }, { type: 'paginated', path: 'gone/x.json', hash: WRONG_HASH }];
+  assert.deepEqual(configCodes({ presentation }), ['CDX-E-MANIFEST-PATH-TRAVERSAL', 'CDX-E-PART-MISSING-BOUND']);
+  const files = [{ path: '../x.json', hash: WRONG_HASH }, { path: CONFIG_PATH, hash: WRONG_HASH }];
+  assert.deepEqual(configCodes({ legal: { files } }), ['CDX-E-CONFIG-FILE-HASH-MISMATCH', 'CDX-E-MANIFEST-PATH-TRAVERSAL']);
+});
+
+test('unsafe path: an unsafe Dublin Core path leaves the document ID unjudged', () => {
+  assert.ok(configCodes({ id: WRONG_HASH }).includes('CDX-E-DOCUMENT-ID-MISMATCH'));
+  assert.deepEqual(configCodes({ id: WRONG_HASH, metadata: { dublinCore: '../dc.json' } }), ['CDX-E-MANIFEST-PATH-TRAVERSAL']);
+});
+
+test('unsafe path: metadata.custom and an asset index are outside the rule', () => {
+  const metadata = { dublinCore: 'metadata/dublin-core.json', custom: { notes: '../x.json' } };
+  assert.deepEqual(configCodes({ metadata }), ['CDX-E-PART-MISSING-UNBOUND']);
+  const images = { count: 0, totalSize: 0, index: 'assets/./images/index.json', hash: WRONG_HASH };
+  assert.deepEqual(configCodes({ assets: { images } }), ['CDX-E-PART-MISSING-BOUND']);
+});
+
+for (const [label, slots] of [
+  ['a bound config side file', { legal: { files: [{ path: 'parts/x.dat', hash: WRONG_HASH }] } }],
+  ['a nested config side file', { semantic: { files: { extra: { path: 'parts/x.dat', hash: WRONG_HASH } } } }],
+] as Array<[string, Record<string, unknown>]>) {
+  test(`duplicate keys: ${label} is swept whatever its name`, () => {
+    const entries = [...configDoc(slots), { name: 'parts/x.dat', text: '{"a":1,"a":2}' }];
+    assert.ok(codesFor(entries).has('CDX-E-PART-DUPLICATE-KEYS'));
+  });
+}
+
+test('config slot: a defect names the slot member that holds it', () => {
+  const { defects } = scanConfigFileReferences({ legal: { files: [{ inner: { hash: 'x' } }] }, semantic: { glossary: { path: '../x', hash: CONFIG_FILE_HASH } } });
+  assert.deepEqual(defects, [
+    { at: 'semantic.glossary', kind: 'invalid-path', path: '../x' },
+    { at: 'legal.files', kind: 'unbound' },
+  ]);
+});
+
+test('config slot: a deeply nested slot is read to the bottom', () => {
+  const depth = 20000;
+  const nest = (leaf: string): string => '['.repeat(depth) + leaf + ']'.repeat(depth);
+  const deep = (leaf: unknown): string[] => {
+    const [manifestEntry, ...rest] = configDoc({ semantic: '@' });
+    const text = (manifestEntry.text ?? '').replace('"@"', nest(JSON.stringify(leaf)));
+    return [...codesFor([{ name: 'manifest.json', text }, ...rest])];
+  };
+  assert.deepEqual(deep({ path: CONFIG_PATH, hash: CONFIG_FILE_HASH }), []);
+  assert.deepEqual(deep({ path: CONFIG_PATH, hash: WRONG_HASH }), ['CDX-E-CONFIG-FILE-HASH-MISMATCH']);
+});
 
 test('config slot: conflicting hashes are not a mismatch while one of them matches', () => {
   const pair = [{ path: CONFIG_PATH, hash: WRONG_HASH }, { path: CONFIG_PATH, hash: CONFIG_FILE_HASH }];

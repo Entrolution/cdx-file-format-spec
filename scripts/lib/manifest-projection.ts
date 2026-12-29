@@ -77,6 +77,12 @@ const VERSION_PATTERN = /^\d+\.\d+$/;
 const PRESENTATION_TYPES = new Set(['paginated', 'continuous', 'responsive', 'precise']);
 /** Zip-Slip-safe archive-relative path (mirrors anchor.schema relativePath). */
 const RELATIVE_PATH = /^(?!\.\.?(?:\/|$))(?!.*\/\.\.?(?:\/|$))[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/;
+
+/** Whether `path` has the archive-relative form of anchor.schema.json `relativePath`. */
+export function isArchiveRelativePath(path: string): boolean {
+  return RELATIVE_PATH.test(path);
+}
+
 /** Per-kind required-signer value patterns (mirror anchor.schema requiredSigner). */
 const REQUIRED_SIGNER_PATTERNS: Record<string, RegExp> = {
   did: /^did:(key|jwk|web):[A-Za-z0-9._:%-]+$/,
@@ -151,14 +157,44 @@ export function isFileReference(v: unknown): v is { path: string; hash: string }
   );
 }
 
+const memberOf = (v: unknown, key: string): unknown => (isPlainObject(v) ? v[key] : undefined);
+
+/**
+ * The manifest paths State Machine §5.4.2's unsafe-path row names, except `content` and the
+ * config-slot references, which `validateManifestCore` and `scanConfigFileReferences` check.
+ * `check-enumeration-coverage.ts` pins the list to the schemas.
+ */
+export function manifestPaths(manifest: Record<string, unknown>): string[] {
+  const presentation = Array.isArray(manifest.presentation) ? manifest.presentation : [];
+  return [
+    memberOf(manifest.metadata, 'dublinCore'),
+    memberOf(manifest.metadata, 'jsonld'),
+    manifest.provenance,
+    memberOf(manifest.collaboration, 'comments'),
+    memberOf(manifest.collaboration, 'changes'),
+    memberOf(manifest.phantoms, 'clusters'),
+    memberOf(manifest.security, 'signatures'),
+    memberOf(manifest.security, 'encryption'),
+    memberOf(memberOf(manifest.security, 'accessControl'), 'path'),
+    memberOf(memberOf(manifest.semantic, 'bibliography'), 'path'),
+    memberOf(memberOf(manifest.semantic, 'glossary'), 'path'),
+    memberOf(memberOf(manifest.academic, 'numbering'), 'path'),
+    ...presentation.map((entry) => memberOf(entry, 'path')),
+  ].filter((ref): ref is string => typeof ref === 'string');
+}
+
 /** A config-slot declaration that yields no usable hash binding. */
-export type ConfigReferenceDefect =
+export type ConfigReferenceDefect = {
+  /** The slot member holding the declaration, such as `semantic.glossary`. */
+  at: string;
+} & (
   /** Carries a `hash` but is not a `{path, hash}` reference, so nothing is bound. */
   | { kind: 'unbound' }
   /** A `{path, hash}` reference whose path is not a valid archive-relative path. */
   | { kind: 'invalid-path'; path: string }
   /** A path already declared with a different hash. */
-  | { kind: 'conflict'; path: string };
+  | { kind: 'conflict'; path: string }
+);
 
 export interface ConfigReferenceScan {
   /** Each validly declared path, with the distinct hashes declared for it. */
@@ -175,29 +211,34 @@ export interface ConfigReferenceScan {
 export function scanConfigFileReferences(manifest: Record<string, unknown>): ConfigReferenceScan {
   const byPath = new Map<string, string[]>();
   const defects: ConfigReferenceDefect[] = [];
-  const visit = (v: unknown): void => {
+  // An explicit stack: recursion overflows on a deeply nested slot.
+  const stack = Object.keys(CONFIG_SLOTS).map((slot) => ({ at: slot, v: manifest[slot], top: true })).reverse();
+  for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
+    const { at, v, top } = node;
+    const push = (key: string, child: unknown): void => {
+      stack.push({ at: top ? `${at}.${key}` : at, v: child, top: false });
+    };
     if (isFileReference(v)) {
-      if (!RELATIVE_PATH.test(v.path)) {
-        defects.push({ kind: 'invalid-path', path: v.path });
-        return;
+      if (!isArchiveRelativePath(v.path)) {
+        defects.push({ at, kind: 'invalid-path', path: v.path });
+        continue;
       }
       const existing = byPath.get(v.path);
       if (existing === undefined) {
         byPath.set(v.path, [v.hash]);
       } else if (!existing.includes(v.hash)) {
         existing.push(v.hash);
-        defects.push({ kind: 'conflict', path: v.path });
+        defects.push({ at, kind: 'conflict', path: v.path });
       }
-      return; // a file reference's members are scalars; nothing to recurse into
+      continue; // a file reference's members are scalars; nothing to descend into
     }
     if (Array.isArray(v)) {
-      for (const el of v) visit(el);
+      for (let i = v.length - 1; i >= 0; i--) push(String(i), v[i]);
     } else if (isPlainObject(v)) {
-      if ('hash' in v && !isFileReference(v.hash)) defects.push({ kind: 'unbound' });
-      for (const key of Object.keys(v)) visit(v[key]);
+      if ('hash' in v && !isFileReference(v.hash)) defects.push({ at, kind: 'unbound' });
+      for (const key of Object.keys(v).reverse()) push(key, v[key]);
     }
-  };
-  for (const slot of Object.keys(CONFIG_SLOTS)) visit(manifest[slot]);
+  }
   return { byPath, defects };
 }
 
@@ -253,7 +294,7 @@ function collectAssetIndexReferences(manifest: Record<string, unknown>): Array<{
     if (typeof cat.index !== 'string') {
       throw new CanonicalizationError(`manifest.assets category "${category}" must declare a string index path`);
     }
-    if (!RELATIVE_PATH.test(cat.index)) {
+    if (!isArchiveRelativePath(cat.index)) {
       throw new CanonicalizationError(`manifest.assets category "${category}" index path "${cat.index}" is not a valid archive-relative path`, 'CDX-E-MANIFEST-PATH-TRAVERSAL');
     }
     if (!isValidContentHash(cat.hash)) {
@@ -300,7 +341,7 @@ export function validateManifestCore(manifest: Record<string, unknown>): Manifes
   if (!isPlainObject(content) || typeof content.path !== 'string' || typeof content.hash !== 'string') {
     throw new CanonicalizationError('manifest.content must be an object with string path and hash', 'CDX-E-MANIFEST-REFERENCE-MALFORMED');
   }
-  if (!RELATIVE_PATH.test(content.path)) {
+  if (!isArchiveRelativePath(content.path)) {
     throw new CanonicalizationError(`manifest.content path "${content.path}" is not a valid archive-relative path`, 'CDX-E-MANIFEST-PATH-TRAVERSAL');
   }
   if (!isValidContentHash(content.hash)) {
@@ -365,7 +406,7 @@ export function projectManifest(manifestText: string): Record<string, unknown> {
       if (!PRESENTATION_TYPES.has(entry.type)) {
         throw new CanonicalizationError(`manifest.presentation[] type "${entry.type}" is not one of: ${[...PRESENTATION_TYPES].join(', ')}`, 'CDX-E-MANIFEST-PRESENTATION-TYPE-UNKNOWN');
       }
-      if (!RELATIVE_PATH.test(entry.path)) {
+      if (!isArchiveRelativePath(entry.path)) {
         throw new CanonicalizationError(`manifest.presentation[] path "${entry.path}" is not a valid archive-relative path`, 'CDX-E-MANIFEST-PATH-TRAVERSAL');
       }
       if (!isValidContentHash(entry.hash)) {
@@ -501,7 +542,7 @@ export function projectManifest(manifestText: string): Record<string, unknown> {
     if (!isValidContentHash(ref.hash)) {
       throw new CanonicalizationError(`manifest.security.accessControl hash "${String(ref.hash)}" is malformed`, 'CDX-E-MANIFEST-HASH-MALFORMED');
     }
-    if (!RELATIVE_PATH.test(ref.path)) {
+    if (!isArchiveRelativePath(ref.path)) {
       throw new CanonicalizationError(`manifest.security.accessControl path "${ref.path}" is not a valid archive-relative path`, 'CDX-E-MANIFEST-PATH-TRAVERSAL');
     }
     projection.accessControl = { path: ref.path, hash: ref.hash };

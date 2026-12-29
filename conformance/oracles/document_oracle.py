@@ -237,17 +237,43 @@ def has_duplicate_key(text):
     return found[0]
 
 
+def _manifest_paths(m):
+    """The manifest paths section 5.4.2 requires to be archive-relative, except `content`
+    and the config-slot references."""
+    def member(v, key):
+        return v.get(key) if isinstance(v, dict) else None
+    semantic = m.get("semantic")
+    presentation = m.get("presentation")
+    refs = [m.get("provenance"), member(m.get("phantoms"), "clusters"),
+            member(member(m.get("security"), "accessControl"), "path"),
+            member(member(m.get("academic"), "numbering"), "path"),
+            member(member(semantic, "bibliography"), "path"),
+            member(member(semantic, "glossary"), "path")]
+    refs += [member(m.get("metadata"), k) for k in ("dublinCore", "jsonld")]
+    refs += [member(m.get("collaboration"), k) for k in ("comments", "changes")]
+    refs += [member(m.get("security"), k) for k in ("signatures", "encryption")]
+    refs += [member(e, "path") for e in presentation] if isinstance(presentation, list) else []
+    return [r for r in refs if isinstance(r, str)]
+
+
+def manifest_path_unsafe(data, cd):
+    """An unsafe path section 5.4.2 names, a config slot's `{path, hash}` references apart."""
+    m = manifest_obj(data, cd) or {}
+    c = m.get("content")
+    refs = _manifest_paths(m)
+    if isinstance(c, dict) and isinstance(c.get("path"), str):
+        refs.append(c["path"])
+    return any(not _is_archive_relative_path(r) for r in refs)
+
+
 def _declared_part_paths(data, cd):
-    """Every part path the manifest names. A part is not obliged to be called `.json`
+    """The parts to sweep for duplicate keys, `content` and an asset index apart. A part is not obliged to be called `.json`
     (the relative-path form permits any name), so an extension-only sweep would let a
     declared part's duplicate keys escape the state-invariant REJECT."""
     m = manifest_obj(data, cd) or {}
     meta = m.get("metadata") if isinstance(m.get("metadata"), dict) else {}
-    collab = m.get("collaboration") if isinstance(m.get("collaboration"), dict) else {}
-    phantoms = m.get("phantoms") if isinstance(m.get("phantoms"), dict) else {}
     custom = list(meta.get("custom").values()) if isinstance(meta.get("custom"), dict) else []
-    refs = [meta.get("dublinCore"), meta.get("jsonld"), m.get("provenance"),
-            collab.get("comments"), collab.get("changes"), phantoms.get("clusters"), *custom]
+    refs = [*_manifest_paths(m), *custom, *_config_slot_scan(data, cd)[0]]
     return {r for r in refs if isinstance(r, str)}
 
 
@@ -300,25 +326,6 @@ def content_has_non_representable_number(data, cd):
     except json.JSONDecodeError:
         return False
     return walk_non_representable(val)
-
-
-def is_unsafe_relative_path(p):
-    # Independent of the reader's RELATIVE_PATH regex: a path is unsafe if it is
-    # absolute, uses a backslash or drive/ADS colon, or has an empty / `.` / `..`
-    # segment. `../secret.json` -> the `..` segment is unsafe.
-    if not isinstance(p, str) or p.startswith("/") or "\\" in p or ":" in p:
-        return True
-    return any(seg in ("", ".", "..") for seg in p.split("/"))
-
-
-def content_path_traversal(data, cd):
-    m = manifest_obj(data, cd)
-    if m is None:
-        return False
-    c = m.get("content")
-    if not (isinstance(c, dict) and isinstance(c.get("path"), str)):
-        return False
-    return is_unsafe_relative_path(c["path"])
 
 
 def content_unparseable(data, cd):
@@ -1939,7 +1946,10 @@ def _config_slot_scan(data, cd):
     """(declared, findings) over the extension config slots: `declared` maps each validly
     declared path to the SET of hashes declared for it, `findings` holds 'unbound',
     'traversal' and 'conflict' (Security Extension section 9.7)."""
-    m = manifest_obj(data, cd) or {}
+    return _scan_config_slots(manifest_obj(data, cd) or {})
+
+
+def _scan_config_slots(m):
     declared = {}
     findings = set()
 
@@ -1947,24 +1957,21 @@ def _config_slot_scan(data, cd):
         return (isinstance(v, dict) and set(v) == {"path", "hash"}
                 and isinstance(v["path"], str) and is_valid_content_hash(v["hash"]))
 
-    def visit(v):
-        if isinstance(v, dict):
-            if is_reference(v):
-                if not _is_archive_relative_path(v["path"]):
-                    findings.add("traversal")
-                else:
-                    declared.setdefault(v["path"], set()).add(v["hash"])
-                return
+    # An explicit stack: recursion overflows on a deeply nested slot.
+    stack = [m.get(slot) for slot in ("academic", "semantic", "legal", "collaboration")]
+    while stack:
+        v = stack.pop()
+        if isinstance(v, list):
+            stack.extend(v)
+        elif is_reference(v):
+            if _is_archive_relative_path(v["path"]):
+                declared.setdefault(v["path"], set()).add(v["hash"])
+            else:
+                findings.add("traversal")
+        elif isinstance(v, dict):
             if "hash" in v and not is_reference(v["hash"]):
                 findings.add("unbound")
-            for x in v.values():
-                visit(x)
-        elif isinstance(v, list):
-            for x in v:
-                visit(x)
-
-    for slot in ("academic", "semantic", "legal", "collaboration"):
-        visit(m.get(slot))
+            stack.extend(v.values())
     if any(len(hashes) > 1 for hashes in declared.values()):
         findings.add("conflict")
     return declared, findings
@@ -2412,7 +2419,7 @@ CONFIRMERS = {
     "CDX-E-MANIFEST-VERSION-MALFORMED": version_malformed,
     "CDX-E-MANIFEST-REFERENCE-MALFORMED": lambda data, cd: reference_malformed(data, cd) or _metadata_reference_malformed(data, cd),
     "CDX-E-MANIFEST-HASH-MALFORMED": hash_malformed,
-    "CDX-E-MANIFEST-PATH-TRAVERSAL": lambda data, cd: content_path_traversal(data, cd) or "traversal" in _config_slot_scan(data, cd)[1],
+    "CDX-E-MANIFEST-PATH-TRAVERSAL": lambda data, cd: manifest_path_unsafe(data, cd) or "traversal" in _config_slot_scan(data, cd)[1],
     "CDX-E-VERSION-MAJOR-UNSUPPORTED": major_unsupported,
     "CDX-E-VERSION-MINOR-UNSUPPORTED": minor_unsupported,
     "CDX-E-EXTENSION-REQUIRED-UNSUPPORTED": required_extension_unsupported,
@@ -2450,6 +2457,8 @@ def confirm_clean(name, data, tolerated=frozenset()):
     path = (manifest.get("content") or {}).get("path") if isinstance(manifest.get("content"), dict) else None
     if not isinstance(path, str) or path not in cdm:
         return "clean case manifest does not reference an existing content part"
+    if manifest_path_unsafe(data, cd):
+        return "clean case manifest declares an unsafe path"
     ctext = part_text(data, cdm, path)
     if ctext is None or has_duplicate_key(ctext):
         return "clean case content part is missing or has a duplicate key"
@@ -2671,6 +2680,8 @@ CLEAN_GUARD_CASES = (
      "a manifest that parses as an array rather than an object"),
     ("reject-content-part-missing", "manifest does not reference an existing content part",
      "a content reference naming a part the archive omits"),
+    ("reject-provenance-path-traversal", "manifest declares an unsafe path",
+     "a path-only reference that escapes the archive root"),
     ("reject-duplicate-json-keys", "content part is missing or has a duplicate key",
      "a duplicate key in the content part"),
     ("reject-content-unparseable", "content part is not valid JSON",
@@ -2681,6 +2692,8 @@ CLEAN_GUARD_CASES = (
      "a duplicate key in the Dublin Core part"),
     ("reject-declared-part-duplicate-keys", "part metadata/doc.jsonld has a duplicate key",
      "a duplicate key in a manifest-declared part that is not named .json by convention"),
+    ("reject-config-part-duplicate-keys", "part academic/numbering.dat has a duplicate key",
+     "a duplicate key in a config-slot side file that is not named .json"),
 
     # --- B1b-3c-1a: content-part validity ---
     ("reject-content-root-blocks-missing", "content root violates its envelope",
@@ -2772,8 +2785,6 @@ CLEAN_GUARD_CASES = (
      "a presentation file no manifest entry declares"),
     ("warn-presentation-reference-dangling", "presentation targets a block id the content does not define",
      "a presentation targeting an undefined block id"),
-    ("reject-config-path-traversal", "config slot has binding defect(s): ['traversal']",
-     "a config-slot reference whose path escapes the archive root"),
     ("warn-config-part-missing", "config-slot side file that is absent or unparseable",
      "a config-slot side file that is absent"),
     ("warn-config-file-hash-mismatch", "config-slot side file does not match its declared hash",
@@ -2846,6 +2857,11 @@ CONFIG_HASH_PROBES = (
 
 def _with_config_probe(slot, member):
     """CONFIG_PROBE_FIXTURE's bytes with `member` added to one manifest config slot."""
+    return _with_manifest_edit(lambda manifest: manifest.setdefault(slot, {}).update(probe=member))
+
+
+def _with_manifest_edit(edit):
+    """CONFIG_PROBE_FIXTURE's bytes with `edit` applied to the parsed manifest."""
     out = io.BytesIO()
     with zipfile.ZipFile(os.path.join(FIXTURES, CONFIG_PROBE_FIXTURE, "case.cdx")) as src, \
             zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as dst:
@@ -2853,7 +2869,7 @@ def _with_config_probe(slot, member):
             raw = src.read(info)
             if info.filename == "manifest.json":
                 manifest = json.loads(raw)
-                manifest.setdefault(slot, {})["probe"] = member
+                edit(manifest)
                 raw = json.dumps(manifest).encode("utf-8")
             dst.writestr(info.filename, raw)
     return out.getvalue()
@@ -2894,6 +2910,28 @@ def _confirm_clean_arms():
 
     visit(fn)
     return arms
+
+
+# (manifest members around a path, whether section 5.4.2's unsafe-path row governs it)
+MANIFEST_PATH_PROBES = (
+    (lambda p: {"content": {"path": p, "hash": _PROBE_HASH}}, True),
+    (lambda p: {"presentation": [{"type": "paginated", "path": p, "hash": _PROBE_HASH}]}, True),
+    (lambda p: {"metadata": {"dublinCore": p}}, True),
+    (lambda p: {"metadata": {"jsonld": p}}, True),
+    (lambda p: {"provenance": p}, True),
+    (lambda p: {"phantoms": {"clusters": p}}, True),
+    (lambda p: {"collaboration": {"comments": p}}, True),
+    (lambda p: {"collaboration": {"changes": p}}, True),
+    (lambda p: {"security": {"signatures": p}}, True),
+    (lambda p: {"security": {"encryption": p}}, True),
+    (lambda p: {"security": {"accessControl": {"path": p, "hash": _PROBE_HASH}}}, True),
+    (lambda p: {"presentation": [{"path": "a/y.json"}, {"path": p}]}, True),
+    (lambda p: {"academic": {"numbering": {"path": p}}}, True),
+    (lambda p: {"semantic": {"bibliography": {"path": p}}}, True),
+    (lambda p: {"semantic": {"glossary": {"path": p}}}, True),
+    (lambda p: {"metadata": {"custom": {"notes": p}}}, False),
+    (lambda p: {"assets": {"images": {"index": p, "hash": _PROBE_HASH}}}, False),
+)
 
 
 # Driven directly: `display` and `tokens` hold no number in a schema-valid document.
@@ -2983,6 +3021,21 @@ def selftest():
             data = _with_config_probe("legal", [{"path": target, "hash": h} for h in hashes])
             if config_file_hash_mismatch(data, parse_cd(data)) != expected:
                 failures.append(f"config file declared under {hashes}: hash mismatch should be {expected}")
+        for around, governed in MANIFEST_PATH_PROBES:
+            for path in ("../x.json", "/x.json", "a/./x.json", "a//x.json", "a b.json", ""):
+                data = _with_manifest_edit(lambda manifest: manifest.update(around(path)))
+                if manifest_path_unsafe(data, parse_cd(data)) != governed:
+                    failures.append(f"unsafe path in {json.dumps(around(path))}: refusal should be {governed}")
+            data = _with_manifest_edit(lambda manifest: manifest.update(around("a/x.dat")))
+            if manifest_path_unsafe(data, parse_cd(data)):
+                failures.append(f"{json.dumps(around('a/x.dat'))} was called unsafe")
+            if governed and "content" not in around("") and "a/x.dat" not in _declared_part_paths(data, parse_cd(data)):
+                failures.append(f"duplicate-key sweep misses the part in {json.dumps(around('a/x.dat'))}")
+        deep = {"path": "../x.json", "hash": _PROBE_HASH}
+        for _ in range(20000):
+            deep = [deep]
+        if _scan_config_slots({"semantic": deep})[1] != {"traversal"}:
+            failures.append("config-slot scan misses a deeply nested reference")
         for block, expected in NUMBER_SCOPE_PROBES:
             if walk_non_representable({"blocks": [block]}) != expected:
                 failures.append(f"number scan of {json.dumps(block)} should be {expected}")
