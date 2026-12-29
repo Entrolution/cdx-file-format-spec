@@ -735,8 +735,10 @@ test('footnote: the raw walk erases what canon erases — a crdt-nested block is
 // for the separate reason that the findings check is a SUBSET check.
 
 /** A one-block-plus-reference document whose content is `blocks`. */
-function anchorDoc(blocks: unknown[]): ZipEntryRecipe[] {
-  const content = JSON.stringify({ version: '0.1', blocks });
+const anchorDoc = (blocks: unknown[]): ZipEntryRecipe[] => contentDoc({ version: '0.1', blocks });
+
+function contentDoc(root: unknown): ZipEntryRecipe[] {
+  const content = JSON.stringify(root);
   const hash = 'sha256:' + createHash('sha256').update(Buffer.from(content, 'utf8')).digest('hex');
   return [
     { name: 'manifest.json', text: JSON.stringify({ cdx: '0.1', id: 'pending', state: 'draft', created: '2025-01-10T08:00:00Z', modified: '2025-01-10T08:00:00Z', content: { path: 'content/document.json', hash }, metadata: { dublinCore: 'metadata/dublin-core.json' } }) },
@@ -1142,6 +1144,14 @@ test('a split run in a `figure` `caption` rich array IS reported', () => {
   const doc = '{"version":"0.1","blocks":[{"type":"figure","caption":[{"type":"text","value":"cafe"},{"type":"text","value":"\\u0301"}],"children":[]}]}';
   assert.equal(collectStoredTextViolations(JSON.parse(doc))?.code, 'CDX-E-PART-STRING-NOT-NFC', 'a caption is hashed text');
   assert.throws(() => canonicalContent({ manifest: '{}', content: doc, dublinCore: '{}' }), 'and canon throws, via its merge arm');
+});
+
+test('an array content root is not a block-content position, in the scan or in canon', () => {
+  const pair = [{ type: 'text', value: 'cafe' }, { type: 'text', value: '\u0301' }];
+  assert.equal(collectStoredTextViolations(pair), null);
+  assert.doesNotThrow(() => canonicalContent({ manifest: '{}', content: JSON.stringify(pair), dublinCore: '{}' }));
+  assert.deepEqual([...codesFor(contentDoc(pair))], ['CDX-E-CONTENT-ROOT-MALFORMED']);
+  assert.ok(codesFor(contentDoc({ version: '0.1', blocks: pair })).has('CDX-E-PART-STRING-NOT-NFC'));
 });
 
 test('a non-text element BREAKS the run, so the strings either side are never concatenated', () => {

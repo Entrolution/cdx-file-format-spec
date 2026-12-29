@@ -583,6 +583,13 @@ test('validate: non-NFC string is rejected (never silently normalized)', () => {
   );
 });
 
+test('validate: a non-NFC or ill-formed metadata term is rejected', () => {
+  for (const [title, code] of [['cafe\u0301', 'CDX-E-PART-STRING-NOT-NFC'], ['\uD83D', 'CDX-E-PART-STRING-ILL-FORMED']]) {
+    const parts = { manifest: '{}', content: '{"version":"0.1","blocks":[]}', dublinCore: JSON.stringify({ terms: { title } }) };
+    assert.throws(() => canonicalContent(parts), (err) => err instanceof CanonicalizationError && err.code === code);
+  }
+});
+
 test('validate: NFC string passes and is left byte-identical', () => {
   const nfc = 'caf\u00e9'; // precomposed e-acute (U+00E9)
   assert.equal(nfc, nfc.normalize('NFC')); // guard: this string really is NFC
