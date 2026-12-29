@@ -1421,6 +1421,50 @@
         "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
       },
       "expectReject": true
+    },
+    {
+      "name": "attributes-text-id-outside-namespace",
+      "description": "Text-shaped objects beneath `attributes`, in an array and under a member, repeat a block's id. One in an array named `children` spells a canonical name. Their ids are outside the shared namespace and are kept as authored (§4.3.1 item 5).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"id\":\"p\",\"children\":[{\"type\":\"text\",\"value\":\"a\"}]},{\"type\":\"paragraph\",\"children\":[],\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"one\":{\"type\":\"text\",\"id\":\"p\",\"value\":\"x\"},\"notes\":[{\"type\":\"text\",\"id\":\"p\",\"value\":\"y\"}],\"children\":[{\"type\":\"text\",\"id\":\"b0\",\"value\":\"z\"}]}}}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"children\":[{\"type\":\"text\",\"value\":\"a\"}],\"id\":\"b0\",\"type\":\"paragraph\"},{\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"children\":[{\"id\":\"b0\",\"type\":\"text\",\"value\":\"z\"}],\"notes\":[{\"id\":\"p\",\"type\":\"text\",\"value\":\"y\"}],\"one\":{\"id\":\"p\",\"type\":\"text\",\"value\":\"x\"}}},\"children\":[],\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:617bbc5a1272c7d3b3feeab84123ba41c8145f3397419f927aab41e19db1ac8f"
+    },
+    {
+      "name": "attributes-jsonld-id-not-rewritten-a",
+      "description": "A JSON-LD `@id` beneath `attributes` is `#x`, the id of the first of two blocks. It is kept as authored (Semantic Extension §11).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"id\":\"x\",\"children\":[{\"type\":\"text\",\"value\":\"Alice\"}]},{\"type\":\"paragraph\",\"id\":\"y\",\"children\":[{\"type\":\"text\",\"value\":\"Bob\"}]},{\"type\":\"paragraph\",\"children\":[],\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"about\":{\"@id\":\"#x\"}}}}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"children\":[{\"type\":\"text\",\"value\":\"Alice\"}],\"id\":\"b0\",\"type\":\"paragraph\"},{\"children\":[{\"type\":\"text\",\"value\":\"Bob\"}],\"id\":\"b1\",\"type\":\"paragraph\"},{\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"about\":{\"@id\":\"#x\"}}},\"children\":[],\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:7f86e40c20ae55ec6bc3b6b5bf1cc12f5923cd6e88390b848c361cb737be9daf"
+    },
+    {
+      "name": "attributes-jsonld-id-not-rewritten-b",
+      "description": "The same document with the ids of the two blocks swapped. Its document ID is that of attributes-jsonld-id-not-rewritten-a (Semantic Extension §11).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"id\":\"y\",\"children\":[{\"type\":\"text\",\"value\":\"Alice\"}]},{\"type\":\"paragraph\",\"id\":\"x\",\"children\":[{\"type\":\"text\",\"value\":\"Bob\"}]},{\"type\":\"paragraph\",\"children\":[],\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"about\":{\"@id\":\"#x\"}}}}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"children\":[{\"type\":\"text\",\"value\":\"Alice\"}],\"id\":\"b0\",\"type\":\"paragraph\"},{\"children\":[{\"type\":\"text\",\"value\":\"Bob\"}],\"id\":\"b1\",\"type\":\"paragraph\"},{\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"about\":{\"@id\":\"#x\"}}},\"children\":[],\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:7f86e40c20ae55ec6bc3b6b5bf1cc12f5923cd6e88390b848c361cb737be9daf"
+    },
+    {
+      "name": "attributes-jsonld-id-spelling-canonical-name",
+      "description": "A JSON-LD `@id` beneath `attributes` is `#b0`, and no block has that id. It is not one of the reference fields §4.3.1 item 5 lists, so it may spell a canonical name and is kept as authored.",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"children\":[],\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"about\":{\"@id\":\"#b0\"}}}}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"about\":{\"@id\":\"#b0\"}}},\"children\":[],\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:6a0d783394f7c4886cfd4d9647d4b5ea7f7253093f387395999127028c1bdd79"
     }
   ]
 }

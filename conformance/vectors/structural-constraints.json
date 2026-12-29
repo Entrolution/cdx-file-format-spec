@@ -378,6 +378,144 @@
       }
     },
     {
+      "name": "figcaption-beneath-attributes",
+      "description": "Objects beneath `attributes` shaped like a `figcaption` have no `figure` parent. One is on a paragraph and one on a block whose type is not in `blockTypes`. The content rules do not apply there (Content Blocks section 7.2).",
+      "structural": {
+        "rule": "upward-containment",
+        "root": "document",
+        "blockTypes": [
+          "paragraph",
+          "figure",
+          "figcaption",
+          "definitionItem"
+        ],
+        "instance": [
+          {
+            "type": "paragraph",
+            "attributes": {
+              "semantic": {
+                "@type": "Q",
+                "note": {
+                  "type": "figcaption",
+                  "children": []
+                }
+              }
+            },
+            "children": []
+          },
+          {
+            "type": "academic:theorem",
+            "attributes": {
+              "semantic": {
+                "@type": "Q",
+                "note": {
+                  "type": "figcaption",
+                  "children": []
+                }
+              }
+            },
+            "children": []
+          }
+        ],
+        "expect": {
+          "valid": true
+        }
+      }
+    },
+    {
+      "name": "figcaption-in-children-of-block-with-attributes",
+      "description": "A `figcaption` in the `children` of a paragraph that also carries `attributes`. The content rules still apply to the block's children (Content Blocks section 7.2).",
+      "structural": {
+        "rule": "upward-containment",
+        "root": "document",
+        "blockTypes": [
+          "paragraph",
+          "figcaption"
+        ],
+        "instance": [
+          {
+            "type": "paragraph",
+            "attributes": {
+              "dir": "ltr"
+            },
+            "children": [
+              {
+                "type": "figcaption",
+                "children": []
+              }
+            ]
+          }
+        ],
+        "expect": {
+          "valid": false
+        }
+      }
+    },
+    {
+      "name": "figure-beneath-attributes",
+      "description": "An object beneath `attributes` shaped like a `figure` has no content block. The content rules do not apply there (Content Blocks section 7.2).",
+      "structural": {
+        "rule": "figure-cardinality",
+        "root": "document",
+        "blockTypes": [
+          "paragraph",
+          "figure",
+          "figcaption",
+          "definitionItem"
+        ],
+        "instance": [
+          {
+            "type": "paragraph",
+            "attributes": {
+              "semantic": {
+                "@type": "Q",
+                "note": {
+                  "type": "figure",
+                  "children": []
+                }
+              }
+            },
+            "children": []
+          }
+        ],
+        "expect": {
+          "valid": true
+        }
+      }
+    },
+    {
+      "name": "definition-item-beneath-attributes",
+      "description": "An object beneath `attributes` shaped like a `definitionItem` has no term or description. The content rules do not apply there (Content Blocks section 7.2).",
+      "structural": {
+        "rule": "definition-item-cardinality",
+        "root": "document",
+        "blockTypes": [
+          "paragraph",
+          "figure",
+          "figcaption",
+          "definitionItem"
+        ],
+        "instance": [
+          {
+            "type": "paragraph",
+            "attributes": {
+              "semantic": {
+                "@type": "Q",
+                "note": {
+                  "type": "definitionItem",
+                  "children": []
+                }
+              }
+            },
+            "children": []
+          }
+        ],
+        "expect": {
+          "valid": true
+        }
+      }
+    },
+    {
       "name": "anchor-object-inverted-range",
       "description": "A range anchor object with start > end (10 > 5) violates the half-open interval rule.",
       "structural": {

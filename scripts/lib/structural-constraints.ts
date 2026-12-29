@@ -79,7 +79,7 @@ export function findBlockTypeEnum(node: unknown): string[] | null {
 // --- content-tree walk -----------------------------------------------------
 // Visits every recognized block node, tracking the type of the nearest enclosing
 // block. Intermediate non-block containers (a `subfigures` array and its
-// subfigure objects, a `marks` array, an `attributes` object) are transparent:
+// subfigure objects, a `marks` array) are transparent:
 // the parent stays the nearest enclosing block, so a figcaption reached through a
 // subfigure is still attributed to its figure.
 export type BlockVisitor = (block: Record<string, unknown>, parentType: string, where: string) => void;
@@ -91,15 +91,11 @@ export function walkBlocks(node: unknown, parentType: string, where: string, vis
   }
   if (!isRecord(node)) return;
   const type = node.type;
-  if (typeof type === 'string' && blockTypes.has(type)) {
-    visit(node, parentType, where);
-    for (const [k, v] of Object.entries(node)) {
-      walkBlocks(v, type, `${where}.${k}`, visit, blockTypes);
-    }
-  } else {
-    for (const [k, v] of Object.entries(node)) {
-      walkBlocks(v, parentType, `${where}.${k}`, visit, blockTypes);
-    }
+  const isBlock = typeof type === 'string' && blockTypes.has(type);
+  if (isBlock) visit(node, parentType, where);
+  for (const [k, v] of Object.entries(node)) {
+    if (k === 'attributes') continue; // Content Blocks §7.2
+    walkBlocks(v, isBlock ? type : parentType, `${where}.${k}`, visit, blockTypes);
   }
 }
 

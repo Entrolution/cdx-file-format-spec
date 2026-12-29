@@ -63,6 +63,7 @@ Summary inventory; every row defers to the cited sections.
 | Access control | Policy *integrity* only | Policy hash in the projection (Security Extension section 9.9) | Enforcement is advisory without encryption (sections 5.2–5.3) |
 | Redaction / inclusion proofs | **Not yet** | cdx-bmt-1 tree specified and gated (Provenance and Lineage sections 4–5) | Root unbound by any signature — not trusted evidence (section 5.2; Experimental sections 5.3–5.4; roadmap) |
 | Annotations, comments, approvals | **Not authenticated** | — | Advisory in every state (tier table; Security Extension section 3.10; OQ-005) |
+| Which block a JSON-LD `@id` names | **Not guaranteed** | — | Kept as authored (Semantic Extension section 11) |
 | Freshness ("is this the latest?") | **Not provided** | — | Requires external infrastructure — deliberate non-goal (Provenance and Lineage section 2.1) |
 | Rendered-content safety | **Not conferred by signing** | — | A signature attests authorship and integrity, never that content is safe to render — a signed `javascript:` URI is a signed code-execution primitive (Renderer Safety sections 1, 2.3) |
 | Copy/print restriction (DRM) | **Not provided** | — | Permission names are workflow declarations (Security Extension section 5.3); DRM out of scope (OQ-004) |

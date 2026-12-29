@@ -1111,6 +1111,8 @@ Input tolerance is not storage tolerance: hashed content is *stored* in Normaliz
 10. Figcaption is only valid as a child of figure or subfigure
 11. Admonition children MUST be block-level content (typically paragraph blocks)
 
+These rules do not apply to an object beneath a block's `attributes`.
+
 ### 7.3 Cross-References
 
 Image `src` attributes that reference embedded assets MUST correspond to files in the assets directory.

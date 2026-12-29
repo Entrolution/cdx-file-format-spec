@@ -616,6 +616,26 @@ This document records key design decisions made during the CDX format specificat
 
 ---
 
+## DD-026: JSON-LD Identifiers Are Not Rewritten
+
+**Decision**: Canonicalization keeps a JSON-LD `@id` beneath `attributes` as authored, and the specification discloses that two documents whose annotations name different blocks can share a document ID (Semantic Extension section 11). The reference fields DD-025 covers are still rewritten.
+
+**The problem**: Swap the ids of two paragraphs, and an annotation whose `@id` is `#x` names the other block while the document ID stays the same.
+
+**Alternatives Considered**:
+1. Rewrite an `@id` that names a block, as the listed reference fields are rewritten
+2. Leave it as authored and disclose the limit (chosen)
+
+**Rationale**:
+- **An `@id` of the form `#name` need not be a block.** The Semantic Extension's own example uses one for a citation.
+- **A rule for `@id` is not enough.** JSON-LD can name a node through a relative IRI in another property, or through a context that aliases `@id`.
+- **Alternative 1 changes existing document IDs.**
+
+**Consequences**:
+- **An annotation can be made to name a different block without changing the document ID.**
+
+---
+
 ## Open Questions
 
 ### OQ-001: Binary Variant

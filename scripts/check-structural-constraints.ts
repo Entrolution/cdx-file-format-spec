@@ -340,6 +340,10 @@ function selfTest(): string[] {
     'figure-cardinality',
   );
 
+  const misplaced = { type: 'figcaption', children: [] };
+  expectClean('a figcaption beneath `attributes`', runBlocks({ type: 'paragraph', attributes: { semantic: { n: misplaced } } }, ROOT_DOCUMENT), 'upward-containment');
+  expectFires('a figcaption in `children`, after `attributes`', runBlocks({ type: 'paragraph', attributes: {}, children: [misplaced] }, ROOT_DOCUMENT), 'upward-containment');
+
   // definition-item-cardinality
   expectFires(
     'definitionItem with two terms, no description',
