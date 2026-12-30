@@ -1,12 +1,12 @@
 {
-  "description": "A `semantic:ref` block whose `target` Content Anchor URI resolves to nothing. Carried under the same §5.4.2 row as a dangling core anchor but under its OWN code, because whether an extension block's target field is a core anchor or an extension cross-reference is contested (§5.4.2's carve-out names only marks; Anchors & References §11 groups these blocks with the cross-reference mechanisms). Draft/review is WARNING either way; the separate code lets B3 settle the frozen column without re-pointing a published code.",
+  "description": "A `semantic:ref` block whose `target` Content Anchor URI resolves to nothing. A cross-reference that an extension block carries in a field is an extension cross-reference, not a core anchor, so this is a WARNING in EVERY state.",
   "layer": "document",
   "requires": [
     "container",
     "document",
     "ext:semantic"
   ],
-  "clause": "Anchors and References sections 7.2, 11; Document Hashing section 4.3.1; State Machine section 5.4.2",
+  "clause": "Anchors and References sections 7.2, 11; State Machine section 5.4.2",
   "recipe": {
     "entries": [
       {

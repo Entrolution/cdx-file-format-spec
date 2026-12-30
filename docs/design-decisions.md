@@ -821,6 +821,102 @@ This document records key design decisions made during the CDX format specificat
 
 ---
 
+## DD-035: A Defect in an Extension Cross-Reference Is a Warning in Every State
+
+**Decision**: An extension cross-reference that is dangling, or whose position is past the end of its target's text, is a WARNING in every state (State Machine section 5.4.2). This holds for a mark and for a field of an extension block, such as the `target` of a `semantic:ref`. This settles the question formerly recorded as OQ-011.
+
+**The problem**: Anchors and References section 7.2 made both defects an error on a frozen document, whatever carried the reference. The State Machine, the Academic Extension and the Semantic Extension made some dangling extension references a warning, and did not say which rule holds for a position.
+
+**Alternatives Considered**:
+1. Decide by the defect: both are errors on a frozen document
+2. Decide by the kind of reference (chosen)
+
+**Rationale**:
+- **An extension cross-reference is resolved when the document is displayed.** A broken one affects only the display.
+- **The signed bytes are intact.** A broken cross-reference is not a sign that the document was altered.
+
+**Consequences**:
+- **A `link` mark still escalates.** It is a core anchor reference.
+- **A signed document can contain a broken `semantic:ref`**, and a reader reports only a warning.
+
+---
+
+## DD-036: One Valid Signature Is Enough for a Frozen Document
+
+**Decision**: A frozen or published document needs one signature in the state `valid`. Another signature in a different state is not by itself a failure of the document (State Machine section 5.4.2). A required signer without a `valid` signature still causes the document to be rejected.
+
+**The problem**: Section 6.2 required at least one valid signature, but section 5.4.2 made any invalid signature an integrity error.
+
+**Alternatives Considered**:
+1. Treat any signature that is not `valid` as an integrity error
+2. Require one `valid` signature (chosen)
+
+**Rationale**:
+- **A document that is signed again keeps its expired signature** (State Machine section 9.4). Under alternative 1, it would still be an integrity error.
+- **An author who needs every signature can say so**, by naming the signers in `signaturePolicy`.
+
+**Consequences**:
+- **A reader reports the state of each signature**, so a false one is visible.
+- **A signature that does not cover the manifest still causes rejection** (Security Extension section 9.8), whatever the other signatures are.
+
+---
+
+## DD-037: An Unsatisfied Required Signer Is a Warning Before Freezing
+
+**Decision**: In a draft or review document, a required signer without a `valid` signature is a WARNING (State Machine section 5.4.2, Security Extension section 3.7).
+
+**The problem**: Security Extension section 3.7 made it a warning, but the table in the State Machine said that the policy does not apply below `frozen`.
+
+**Alternatives Considered**:
+1. Report nothing before the document is frozen
+2. Warn (chosen)
+
+**Rationale**:
+- **The signature set is not yet final**, so a missing signature is not a sign of an attack.
+- **The author named the signers**, so a reader can say which are missing.
+
+**Consequences**:
+- **A draft that names a signer and has no signature warns.**
+
+---
+
+## DD-038: A Signer Policy Applies Without a Signature That Covers It
+
+**Decision**: A reader applies the `signaturePolicy` that the manifest declares, whether or not a signature covers the manifest (Security Extension section 3.7).
+
+**The problem**: Security Extension section 3.7 took the policy from the signed manifest projection, and section 3.12 took it from the manifest.
+
+**Alternatives Considered**:
+1. Apply the policy only if a signature covers it
+2. Apply the policy that the manifest declares (chosen)
+
+**Rationale**:
+- **Under alternative 1, removing every signature has a milder result than removing one.**
+
+**Consequences**:
+- **A frozen document that names a signer and has no signature is rejected.**
+- **A person who removes every signature can also remove the policy.** The frozen document is then an integrity error, because no signature is `valid`.
+
+---
+
+## DD-039: A Signature That the Reader Cannot Check Is Not a Failure
+
+**Decision**: If a reader cannot recompute the document ID because it does not have the key, the compression method or the hash algorithm, a signature in the state `unknown` is not a failure of the document. The reader reports the document integrity-indeterminate (State Machine section 5.4.2, note 1).
+
+**The problem**: Security Extension section 3.12 rejected a document with an unsatisfied required signer. For a reader without the key, section 4.7 reported the same document integrity-indeterminate.
+
+**Alternatives Considered**:
+1. Reject the document
+2. Report it integrity-indeterminate (chosen)
+
+**Rationale**:
+- **The document can be sound.** Under alternative 1, a reader without the key refuses every encrypted frozen document that names a signer.
+
+**Consequences**:
+- **A document with no signature is still a failure**, as is one whose signatures are all `invalid`.
+
+---
+
 ## Open Questions
 
 ### OQ-001: Binary Variant
@@ -893,19 +989,13 @@ Semantic Extension §4.5.2 says a `footnote` mark "resolves to its `semantic:foo
 
 **Considerations**: The strict reading is at least as well supported and arguably better: "by a single key" selects one key, so a mark carrying an `id` is resolved by `id` and a miss is dangling. It is also the only reading under which §4.5.2's MUST can be violated at all — the charitable reading effectively re-reads the antecedent "when both … carry an `id`" as "when both carry an `id` *and they match*", which makes the MUST unfalsifiable. Two things nevertheless argue for recording rather than settling: the repo's standing rule is to prefer the non-reporting arm under an unsettled reading rather than invent a defect; and no published fixture or vector carries the disputed shape, so a third-party reader implementing the strict reading still passes the corpus, the comparator being a subset check. Note the divergence is warn-versus-silent, not one WARNING against another. Settling it needs an erratum to §4.5.2, not an implementation change. Same shape as OQ-008: a reading the implementation resolves one way, pinned by a unit test rather than a published vector.
 
-### OQ-011: Whether an Out-of-Range Anchor Position Escalates on an Extension Cross-Reference
+### OQ-013: A Signing Time Later Than the Time of Verification
 
-Anchors and References §7.2 tabulates "Offset/range exceeds target block text length" at Warning in draft/review and **Error** in frozen/published, keyed on the *condition* and not on the field carrying it; §7.3 repeats the rule unqualified, and §7.2 closes by mapping its own table onto the disposition vocabulary with no field qualifier at all — "These severities are the WARNING and INTEGRITY-ERROR dispositions of State Machine section 5.4." State Machine §5.4.2 gives the `academic:*-ref` marks a row that is WARNING in **every** state, and its integrity-binding preamble keys that on the *kind* of reference: such a mark is resolved at render time, so a defect in it degrades rendering only while the signed bytes remain intact and hash-verified. Which governs a stale offset in an `academic:theorem-ref`?
+Should a signature whose `sigT` is in the future be `invalid`?
 
-**Status**: Open, and recorded rather than settled. Both readings assign WARNING in draft/review, so the conflict is confined to the frozen/published column, which B3 lights up; nothing observable diverges before then. What could not wait for B3 is the **code**: `CDX-E-CROSS-REFERENCE-POSITION-OUT-OF-RANGE` was split from `CDX-E-ANCHOR-POSITION-OUT-OF-RANGE` in B1b-3c-1a precisely so the column can be settled either way later. `conformance/errors.json` is append-only, so a single code shared across the two rows would have to be re-pointed to separate them — which the compatibility policy forbids. Splitting is available only *before* a disposition is published, never after.
+**Status**: Open. The conformance suite has no test for it.
 
-**Considerations**: The asymmetry that makes this a genuine conflict rather than a preference is which rows reach the position case at all. §5.4.2's core-anchor row cites §7.2, and §7.2's table covers the offset condition, so that row reaches a position defect *by its own citation* — which is why `CDX-E-ANCHOR-POSITION-OUT-OF-RANGE` escalates without controversy. The cross-reference row cites no such table and covers a mark "whose target does not resolve", so it reaches the position case only by extension from the same field's dangle; meanwhile §7.2 reaches the condition directly, escalates it, and closes by mapping its table onto §5.4's dispositions unqualified. Reading §5.4.2 as governing has the stronger structural argument — §5.4's preamble names itself "the canonical reconciliation of the per-class rules stated throughout the specification", listing Anchors and References §7.2 among the sections it reconciles, and reserves the *mechanism* to those sections while defining the *disposition* itself.
-
-**What tips it, without settling it**, is that the specification has already made this exact choice for the *neighbouring* failure in these *same* fields. Academic Extension §9 states that although a `*-ref` `target` "uses Content Anchor syntax", the three marks "are extension cross-references resolved at render time, so a dangling target is a rendering-degradation WARNING in all states (State Machine section 5.4), not the INTEGRITY-ERROR of a dangling core anchor" — and it says the same of `academic:proof`'s `of` and `academic:theorem`'s `uses`, calling out "**not** the FROZEN/PUBLISHED Error that Anchors and References section 7.2 assigns a dangling core anchor". That is *kind beats condition*, chosen explicitly and against §7.2 by name. It does not literally reach the position case, so it does not settle this question; what it does is make the two readings unequal, and it means any settling erratum has a **third** site to touch, not two. Note also what the escalating reading implies if taken: within one mark, a target that is **missing entirely** would stay a WARNING while one whose offset is merely **stale** became an INTEGRITY-ERROR — the milder defect disposed of more harshly, and in direct tension with the §9 text above.
-
-**Where §9 does and does not reach, since an earlier draft of this entry got it backwards.** Both of §9's dispositions are scoped to "a **dangling** target"; neither mentions an offset or a range. So §9 settles the frozen column for a *dangling* `academic:proof.of` or `academic:theorem.uses[]` — which is `CDX-E-BLOCK-REFERENCE-DANGLING`'s case, not a position case — and reaches no position code at all. The sibling `CDX-E-BLOCK-REFERENCE-POSITION-OUT-OF-RANGE` therefore carries a *wider* contest than its dangling counterpart, not a narrower one: all four of its fields remain contested. And what §9 *does* settle cuts the other way for it, because classifying `of` and `uses` as render-time cross-references moves those two fields **into** the conflict recorded here rather than out of it.
-
-That inversion has a consequence worth stating plainly, because it is cheap to record now and expensive to discover in B3. `CDX-E-BLOCK-REFERENCE-DANGLING` covers four fields under one scalar disposition, and §9 settles the frozen column for two of them while leaving the other two contested. If B3 takes the core-anchor reading for `semantic:ref.target` and `presentation:reference.target`, those escalate while §9 holds `of`/`uses` at WARNING — one code, two frozen columns. Separating them is exactly the remedy the position arm used, but that code was **published at v0.13**, so the split is no longer free: it now costs a successor code and a deprecation rather than a separation. The window that made the position split cheap is the same window that has already closed on its dangling sibling.
+**Considerations**: Security Extension §3.7 requires `sigT` to be "not after the reference time". Without a validated timestamp, the reference time is `sigT` itself (§3.8), so the check cannot fail. Comparing with the verifier's own clock would make the state of a signature with a `kid` depend on that clock. The state of a certificate signature already does (§7.4).
 
 ## Strategic Insights
 

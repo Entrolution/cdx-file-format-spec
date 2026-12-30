@@ -1371,14 +1371,13 @@ test("a block's text content is its text nodes concatenated with nothing between
   assert.ok(over.has('CDX-E-ANCHOR-POSITION-OUT-OF-RANGE'), 'a separator between the nodes would make this fit');
 });
 
-// --- B1b-3c-1a: which §5.4.2 row an out-of-range position takes --------------
+// --- B1b-3c-1a: which code an out-of-range position takes --------------------
 //
-// An out-of-range position is disposed of by the row of the FIELD carrying it, so the
-// arm has three codes — and the three rows disagree about the frozen/published column,
-// which an append-only vocabulary cannot separate after publication. Every reference
-// field is asserted, not a sample: the defect this guards against is one field routed
-// to the wrong row, which is invisible in any test that checks only the fields it
-// happens to name. Two fixtures cover the `link` and `semantic:ref` cases end to end;
+// A core anchor and an extension cross-reference have different frozen/published
+// dispositions (§5.4.2), which an append-only vocabulary cannot separate after
+// publication. Every reference field is asserted, not a sample: the defect this guards
+// against is one field routed to the wrong code, which is invisible in any test that
+// checks only the fields it happens to name. Two fixtures cover the `link` and `semantic:ref` cases end to end;
 // these cover all eight, including `academic:theorem` `uses[]`, the only `many` path.
 //
 // Each case asserts the OTHER two codes are absent as well. A reader emitting all three
@@ -1403,7 +1402,7 @@ const ALL_OUT_OF_RANGE_CODES = [
 ];
 
 for (const row of OUT_OF_RANGE_ROWS) {
-  test(`an out-of-range position on ${row.label} takes its own §5.4.2 row`, () => {
+  test(`an out-of-range position on ${row.label} takes the code of its kind of reference`, () => {
     const codes = codesFor(anchorDoc([para('p1', 'Hello, world!'), row.node]));
     assert.ok(codes.has(row.code), `${row.label} should report ${row.code}`);
     for (const other of ALL_OUT_OF_RANGE_CODES) {

@@ -2154,10 +2154,10 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
   },
   {
     name: 'warn-block-reference-dangling',
-    description: 'A `semantic:ref` block whose `target` Content Anchor URI resolves to nothing. Carried under the same §5.4.2 row as a dangling core anchor but under its OWN code, because whether an extension block\'s target field is a core anchor or an extension cross-reference is contested (§5.4.2\'s carve-out names only marks; Anchors & References §11 groups these blocks with the cross-reference mechanisms). Draft/review is WARNING either way; the separate code lets B3 settle the frozen column without re-pointing a published code.',
+    description: 'A `semantic:ref` block whose `target` Content Anchor URI resolves to nothing. A cross-reference that an extension block carries in a field is an extension cross-reference, not a core anchor, so this is a WARNING in EVERY state.',
     layer: 'document',
     requires: ['container', 'document', 'ext:semantic'],
-    clause: 'Anchors and References sections 7.2, 11; Document Hashing section 4.3.1; State Machine section 5.4.2',
+    clause: 'Anchors and References sections 7.2, 11; State Machine section 5.4.2',
     recipe: documentArchive(
       manifestJson({ content: { path: 'content/document.json', hash: 'sha256:ccefa96dd9bc46e17bf8b963f4b984f3e12116318238a6c8fe4797f92b44ab17' } }),
       contentBody('{"version":"0.1","blocks":[{"type":"semantic:ref","target":"#nope"}]}', 'Dangling Block Reference'),
@@ -4525,7 +4525,7 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
   },
   {
     name: 'warn-block-reference-position-out-of-range',
-    description: 'A `semantic:ref` block whose `target` `#p1/20-25` resolves to a block holding 13 code points, so the range runs off the end of the text it addresses. The same defect as `warn-anchor-position-out-of-range` in a DIFFERENT §5.4.2 row, and therefore under a different code: an out-of-range position is disposed of by the row of the FIELD carrying it, exactly as a dangling target in that field is (`warn-block-reference-dangling`). A reader emitting one out-of-range code across every reference field passes the core-anchor case and fails here — which matters because the rows diverge in the frozen column, contested for these fields on the reasoning CDX-E-BLOCK-REFERENCE-DANGLING records.',
+    description: 'A `semantic:ref` block whose `target` `#p1/20-25` resolves to a block holding 13 code points, so the range runs off the end of the text it addresses. WARNING in EVERY state, unlike the same defect in a `link` mark (`warn-anchor-position-out-of-range`), so it has a code of its own.',
     layer: 'document',
     requires: ['container', 'document', 'ext:semantic'],
     clause: 'Anchors and References sections 3, 7.2, 7.3, 11; State Machine section 5.4.2',
@@ -4537,7 +4537,7 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
   },
   {
     name: 'warn-cross-reference-position-out-of-range',
-    description: 'An `academic:theorem-ref` mark whose `target` `#p1/20-25` resolves to a block holding 13 code points. WARNING in EVERY state under §5.4.2\'s extension-cross-reference row, where the two cases above escalate when frozen — so a reader reusing the core-anchor row\'s code here would hold a stale offset in a render-time reference to a HARSHER frozen disposition than a missing target in the same mark, which is the inversion the three-code split exists to prevent. The mark targets a PARAGRAPH deliberately, and that is the only shape in which this code can fire: a position addresses the concatenated text of a text-bearing block (§3), so a `*-ref` naming a theorem or equation block instead carries the structural CDX-E-ANCHOR-POSITION-INVALID, whose disposition is null. Anchors & References §7.2 tabulates this condition as escalating regardless of the field, against §5.4.2\'s row — a conflict recorded, not settled (design-decisions OQ-011).',
+    description: 'An `academic:theorem-ref` mark whose `target` `#p1/20-25` resolves to a block holding 13 code points. WARNING in EVERY state, unlike the same defect in a `link` mark (`warn-anchor-position-out-of-range`), so it has a code of its own. The mark targets a PARAGRAPH deliberately, and that is the only shape in which this code can fire: a position addresses the concatenated text of a text-bearing block (§3), so a `*-ref` naming a theorem or equation block instead carries the structural CDX-E-ANCHOR-POSITION-INVALID, whose disposition is null.',
     layer: 'document',
     requires: ['container', 'document', 'ext:academic'],
     clause: 'Anchors and References sections 3, 7.3, 11; State Machine section 5.4.2',

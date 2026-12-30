@@ -1972,7 +1972,7 @@ def _anchor_target(value):
     return value[1:] if slash == -1 else value[1:slash]
 
 
-# The Content Anchor URI fields of §4.3.1 item 5, split by which §5.4.2 row a dangle hits.
+# The Content Anchor URI fields of §4.3.1 item 5, split by kind of reference.
 _MARK_REFS = {"link": ("href", "anchor"), "academic:theorem-ref": ("target", "xref"),
               "academic:equation-ref": ("target", "xref"), "academic:algorithm-ref": ("target", "xref")}
 _BLOCK_REFS = {"academic:proof": ("of", False), "academic:theorem": ("uses", True),
@@ -2149,18 +2149,13 @@ def _position_verdict(pos, target):
 
 
 def _anchor_position_findings(data, cd):
-    """Anchor-position findings in the HASHED content, TAGGED BY 5.4.2 ROW.
+    """Anchor-position findings in the HASHED content, TAGGED BY KIND OF REFERENCE.
 
-    Yields 'invalid' and/or 'out-of-range:<row>' for row in {anchor, block, xref} — the
-    same three rows the dangling arm above splits across, and derived here from the same
-    two tables, because a position defect takes the row of the FIELD carrying it. The
-    out-of-range rows disagree on the frozen/published column (the core-anchor row
-    escalates; the cross-reference row is WARNING in every state), so an oracle returning
-    one undifferentiated 'out-of-range' would confirm any of the three codes for any of
-    the fields and could not catch a reader that routed them to the wrong row.
+    Yields 'invalid' and/or 'out-of-range:<kind>' for kind in {anchor, block, xref}, from
+    the two tables above. One undifferentiated 'out-of-range' would confirm any of the
+    codes for any of the fields, and could not catch a reader that routed them wrongly.
 
-    The STRUCTURAL arm stays untagged, matching the single CDX-E-ANCHOR-POSITION-INVALID:
-    its disposition is null in every row, so no row distinction is expressible.
+    The STRUCTURAL arm stays untagged, matching the single CDX-E-ANCHOR-POSITION-INVALID.
     """
     content = _content_value(data, cd)
     out = set()
