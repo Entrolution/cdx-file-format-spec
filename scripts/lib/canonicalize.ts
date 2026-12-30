@@ -1094,7 +1094,7 @@ function dropAbsorbedTextNodes(arr: unknown[], comparison: TransformPass): unkno
 }
 
 /** True for a field `canon` strips from this node (§4.3.1 item 1; §4.1a). */
-function isDerivedField(node: Record<string, unknown>, key: string): boolean {
+export function isDerivedField(node: Record<string, unknown>, key: string): boolean {
   if (typeof node.type !== 'string') return false; // canon only strips under a typed node
   if (key === 'crdt') return true;
   if (key === 'display') return node.type === 'measurement';

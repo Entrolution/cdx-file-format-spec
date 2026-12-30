@@ -1,0 +1,39 @@
+{
+  "description": "A theorem whose text direction is not one of those defined for every block.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document",
+    "ext:academic"
+  ],
+  "clause": "Content Blocks section 5 and 6.1",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:ee317f15a26e79a0c684b2c5cf5767da13d3d497f2d5eb1cd58d0870e78d72e7\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"}}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"academic:theorem\",\"variant\":\"lemma\",\"attributes\":{\"dir\":\"up\"},\"children\":[]}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Core Blocks\",\"creator\":\"A. Author\"}}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "WARNING",
+      "atMost": "WARNING"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-EXTENSION-BLOCK-MALFORMED",
+        "atLeast": "WARNING",
+        "atMost": "WARNING"
+      }
+    ]
+  }
+}

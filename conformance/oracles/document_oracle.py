@@ -463,11 +463,15 @@ def _supported_extensions(m):
     return out
 
 
-def _unsupported_types(data, cd):
-    """The registered block and mark types a reader does not know in this document."""
-    supported = _supported_extensions(manifest_obj(data, cd))
+def _types_outside(supported):
+    """The registered block and mark types a reader of these extensions does not know."""
     owner = lambda t: "cdx." + (t.split(":")[0] if ":" in t else "semantic")
     return frozenset(t for t in (*EXTENSION_BLOCK_RULES, *EXTENSION_MARK_RULES) if owner(t) not in supported)
+
+
+def _unsupported_types(data, cd):
+    """The registered block and mark types a reader does not know in this document."""
+    return _types_outside(_supported_extensions(manifest_obj(data, cd)))
 
 
 def _unsupported_extension(m, required):
@@ -535,10 +539,10 @@ def _number(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool) and (isinstance(v, int) or math.isfinite(v))
 
 
-def _integer(least=None):
+def _integer(least=None, most=None):
     """A JSON integer: `1.0` is one."""
     return lambda v: (_number(v) and (isinstance(v, int) or v.is_integer())
-                      and (least is None or v >= least))
+                      and (least is None or v >= least) and (most is None or v <= most))
 
 
 ALLOWED_STRINGS = set()  # every string some rule below allows by name
@@ -638,6 +642,125 @@ def _citation_form(v):
     return _CITATION_FORM(v.get("form")) and all(name in v for name in _CITATION_FIELDS[v["form"]])
 
 
+_TEXTS = _list_of(_node_of("text"))
+_CAPTION = _either(_string, _TEXTS)
+_PIXELS = _integer(1)
+
+# Content Blocks sections 3.1 and 6.1: what every block may carry.
+_COMMON = _record("", {"id": _string, "attributes": _record("", {
+    "dir": _one_of("ltr", "rtl", "auto"), "lang": _string, "style": _string,
+    "writingMode": _one_of("horizontal-tb", "vertical-rl", "vertical-lr", "sideways-rl", "sideways-lr"),
+})})
+
+
+def _childless(required, fields, also=None):
+    """A block that takes no children."""
+    return _record(required, {**fields, "children": lambda v: v == []}, also)
+
+
+def _children(rule, least=0):
+    return _record("children", {"children": _list_of(rule, least)})
+
+
+# Content Blocks section 4. A measurement's `display` and a code block's `tokens` are not hashed,
+# so neither is judged (section 7.1).
+CORE_BLOCK_RULES = {
+    "text": _childless("value", {"value": _string, "marks": lambda v: isinstance(v, list)}),
+    "paragraph": _children(_node_of("text")),
+    "heading": _record("level children", {"level": _integer(1, 6), "children": _TEXTS}),
+    "list": _record("ordered children", {
+        "ordered": _boolean, "start": _integer(0), "children": _list_of(_node_of("listItem")),
+    }, lambda v: "start" not in v or v["ordered"] is True),
+    "listItem": _record("children", {"checked": _either(_boolean, _null), "children": _BLOCKS}),
+    "blockquote": _children(_node),
+    "codeBlock": _record("children", {
+        "language": _string, "highlighting": _one_of("none", "tokens"),
+        "children": lambda v: _TEXTS(v) and len(v) == 1 and v[0].get("marks", []) == [],
+    }),
+    "horizontalRule": _childless("", {}),
+    "image": _childless("src alt", {
+        "src": _string, "alt": _string, "title": _string, "width": _PIXELS, "height": _PIXELS,
+        "external": _boolean, "fallback": _string,
+    }),
+    "table": _children(_node_of("tableRow")),
+    "tableRow": _record("children", {"header": _boolean, "children": _list_of(_node_of("tableCell"))}),
+    "tableCell": _record("children", {
+        "colspan": _integer(1), "rowspan": _integer(1), "align": _one_of("left", "center", "right"),
+        "children": _BLOCKS,
+    }),
+    "math": _childless("display format value", {
+        "display": _boolean, "format": _one_of("latex", "mathml"), "value": _string}),
+    "break": _childless("", {}),
+    "definitionList": _children(_node_of("definitionItem"), 1),
+    "definitionItem": _children(_either(_node_of("definitionTerm"), _node_of("definitionDescription"))),
+    "definitionTerm": _children(_node_of("text")),
+    "definitionDescription": _children(_node),
+    "measurement": _childless("value", {
+        "value": _number, "uncertainty": _number, "exponent": _integer(), "unit": _string,
+        "uncertaintyNotation": _one_of("parenthetical", "plusminus", "range", "percent"),
+    }),
+    "signature": _childless("signatureType", {
+        "signatureType": _one_of("handwritten", "digital", "electronic", "stamp"),
+        "image": _string, "timestamp": _string, "digitalSignatureRef": _string, "external": _boolean,
+        "purpose": _one_of("certification", "approval", "witness", "acknowledgment", "authorship"),
+        "signer": _record("", dict.fromkeys(("name", "title", "organization", "email", "id"), _string)),
+    }),
+    "svg": _childless("alt", {
+        "src": _string, "content": _string, "alt": _string, "title": _string,
+        "width": _PIXELS, "height": _PIXELS, "external": _boolean,
+    }, _exactly_one("src", "content")),
+    "barcode": _childless("format data alt", {
+        "format": _one_of("qr", "datamatrix", "code128", "code39", "ean13", "ean8", "upca", "pdf417"),
+        "data": _string, "alt": _string, "errorCorrection": _one_of("L", "M", "Q", "H"),
+        "size": _PIXELS, "quietZone": _integer(0),
+    }),
+    "figure": _record("", {
+        "numbering": _either(_one_of("auto", "none"), _integer(1)), "caption": _CAPTION,
+        "children": _list_of(_either(*map(_node_of, ("image", "svg", "table", "math", "barcode", "figcaption")))),
+        "subfigures": _list_of(_record("children", {
+            "id": _string, "label": _string, "caption": _CAPTION, "children": _list_of(_node, 1)}), 1),
+    }, _exactly_one("children", "subfigures")),
+    "figcaption": _children(_node_of("text")),
+    "admonition": _record("variant children", {
+        "variant": _one_of("note", "tip", "info", "warning", "caution", "danger", "important", "example"),
+        "title": _string, "children": _BLOCKS,
+    }),
+}
+
+CORE_MARK_RULES = {
+    "link": _record("href", {"href": _string, "title": _string}),
+    "anchor": _record("id", {"id": _identifier}),
+    "math": _record("format source", {"format": _one_of("latex", "mathml"), "source": _string}),
+}
+
+# (block types, or None for every block; path; defining extension; rule). Presentation Extension
+# sections 7.1 and 7.2, and Semantic Extension section 3.2.
+EXTENSION_FIELD_RULES = (
+    ({"image", "figure"}, ("float",), "presentation", _record("", {
+        "position": _one_of("top", "bottom", "inline", "page-top", "page-bottom"),
+        "span": _one_of("column", "page", "spread"), "clearance": _string})),
+    ({"figure"}, ("numberingConfig",), "presentation", _record("", {"style": _string, "chapter": _boolean})),
+    (None, ("attributes", "semantic"), "semantic", _record("", {
+        "@type": _either(_string, _list_of(_string)), "@id": _string,
+        "@context": lambda v: v is None or isinstance(v, (str, dict, list))})),
+)
+FIELD_NAMES.update(path[-1] for _, path, _, _ in EXTENSION_FIELD_RULES)
+
+
+def _fields_hold(block, rule, unsupported):
+    """Whether a block obeys the rule of its type and the rules for the fields every block or
+    another extension adds to it."""
+    if not (rule(block) and _COMMON(block)):
+        return False
+    for types, path, extension, field_rule in EXTENSION_FIELD_RULES:
+        if any(t.startswith(extension + ":") for t in unsupported) or (types and block["type"] not in types):
+            continue
+        owner = _member(block, *path[:-1])
+        if isinstance(owner, dict) and path[-1] in owner and not field_rule(owner[path[-1]]):
+            return False
+    return True
+
+
 EXTENSION_BLOCK_RULES = {
     "academic:abstract": _record("", {
         "children": _BLOCKS, "keywords": _list_of(_string),
@@ -664,7 +787,7 @@ EXTENSION_BLOCK_RULES = {
     "academic:equation-group": _record("lines", {
         "environment": _one_of("align", "gather", "alignat", "split"),
         "lines": _list_of(_record("value", {
-            "value": _string, "number": _either(_string, _null), "tag": _string, "id": _identifier,
+            "value": _string, "number": _either(_string, _null), "tag": _string, "id": _string,
         }, lambda v: not ("number" in v and "tag" in v))),
     }),
     "academic:algorithm": _record("lines", {
@@ -737,7 +860,7 @@ EXTENSION_MARK_RULES = {
         "refs": _list_of(_string, 1), "suppressAuthor": _boolean,
         **dict.fromkeys(("locator", "locatorType", "pages", "prefix", "suffix"), _string)}),
     "footnote": _record("", {
-        "number": _integer(1), "symbol": _FOOTNOTE_SYMBOL, "id": _identifier,
+        "number": _integer(1), "symbol": _FOOTNOTE_SYMBOL, "id": _string,
     }, _exactly_one("number", "symbol")),
     "entity": _record("uri", {"uri": _string, "entityType": _string, "source": _string}),
     "glossary": _record("ref", {"ref": _string}),
@@ -746,7 +869,7 @@ EXTENSION_MARK_RULES = {
     "academic:algorithm-ref": _record("target", {
         "target": _anchor_uri, "line": _string, "format": _string}),
     "presentation:index": _record("term", {"term": _string, "subterm": _string}),
-    "presentation:footnote": _record("content", {"id": _identifier, "content": _BLOCKS}),
+    "presentation:footnote": _record("content", {"id": _string, "content": _BLOCKS}),
     "legal:cite": _record("category form", dict.fromkeys((
         "category", "form", "parties", "volume", "reporter", "page", "court", "year", "title", "code",
         "section", "suffix", "text", "pinpoint", "shortForm", "format"), _string), _citation_form),
@@ -814,13 +937,9 @@ def _block_malformed(block, parent_type):
 
 
 def _mark_malformed(t, mark):
-    if t == "link":
-        return not isinstance(mark.get("href"), str)
-    if t == "anchor":
-        return not isinstance(mark.get("id"), str)
-    if t == "math":
-        return not (isinstance(mark.get("format"), str) and isinstance(mark.get("source"), str))
-    return t in STRING_MARKS  # a core string mark carried as an object is malformed
+    if t in STRING_MARKS:
+        return True  # valid only as a bare string
+    return t in CORE_MARK_RULES and not CORE_MARK_RULES[t](mark)
 
 
 def _classify_mark(m, out, depth, unsupported):
@@ -882,7 +1001,7 @@ def _walk(elements, parent_type, out, depth, unsupported):
         t = el.get("type")
         if isinstance(t, str) and t in BLOCK_TYPES and t not in unsupported:
             if NS_RE.fullmatch(t):
-                if not EXTENSION_BLOCK_RULES[t](el):
+                if not _fields_hold(el, EXTENSION_BLOCK_RULES[t], unsupported):
                     out.add("ext_block_malformed")
                 for blocks in _extension_block_lists(el):
                     _walk(blocks, t, out, depth + 1, unsupported)
@@ -891,7 +1010,7 @@ def _walk(elements, parent_type, out, depth, unsupported):
                 isinstance(el.get("subfigures"), list)
                 and any((not isinstance(sf, dict)) or _bad_container(sf) for sf in el["subfigures"])
             )
-            if _block_malformed(el, parent_type) or bad_container:
+            if _block_malformed(el, parent_type) or bad_container or not _fields_hold(el, CORE_BLOCK_RULES[t], unsupported):
                 out.add("block_malformed")
             if isinstance(el.get("marks"), list):
                 for m in el["marks"]:
@@ -928,11 +1047,11 @@ CLASSIFIER_CODES = {
 }
 
 
-def classify_blocks(lines):
+def classify_blocks(lines, unsupported):
     """For each line, a JSON array of blocks, the sorted codes of the classes in it."""
     for line in lines:
         out = set()
-        _walk(json.loads(line), ROOT_DOCUMENT, out, 1, frozenset())
+        _walk(json.loads(line), ROOT_DOCUMENT, out, 1, unsupported)
         yield json.dumps(sorted(CLASSIFIER_CODES[c] for c in out))
 
 
@@ -3659,14 +3778,16 @@ def main():
     if len(sys.argv) >= 2 and sys.argv[1] == "check":
         sys.exit(selftest() or check())
     if len(sys.argv) >= 2 and sys.argv[1] == "classify":
-        for codes in classify_blocks(sys.stdin):
+        unsupported = _types_outside(set() if sys.argv[2:] == ["core"] else SUPPORTED_EXTENSIONS)
+        for codes in classify_blocks(sys.stdin, unsupported):
             print(codes)
         return
     if len(sys.argv) >= 2 and sys.argv[1] == "rules":
-        print(json.dumps({"types": sorted([*EXTENSION_BLOCK_RULES, *EXTENSION_MARK_RULES]),
+        print(json.dumps({"blocks": sorted([*CORE_BLOCK_RULES, *EXTENSION_BLOCK_RULES]),
+                          "marks": sorted([*CORE_MARK_RULES, *EXTENSION_MARK_RULES]),
                           "strings": sorted(ALLOWED_STRINGS), "fields": sorted(FIELD_NAMES)}))
         return
-    print("usage: document_oracle.py check | classify | rules", file=sys.stderr)
+    print("usage: document_oracle.py check | classify [core] | rules", file=sys.stderr)
     sys.exit(2)
 
 

@@ -36,7 +36,7 @@
     "check:manifest-extension-config": "npx tsx scripts/check-manifest-extension-config.ts",
     "check:enumeration-coverage": "npx tsx scripts/check-enumeration-coverage.ts",
     "check:block-content-positions": "tsx scripts/check-block-content-positions.ts",
-    "check:extension-rules": "tsx scripts/check-extension-rules.ts",
+    "check:block-rules": "tsx scripts/check-block-rules.ts",
     "generate:template": "npx tsx scripts/generate-template.ts"
   },
   "devDependencies": {

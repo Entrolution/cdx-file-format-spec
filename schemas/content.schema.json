@@ -502,7 +502,7 @@
             },
             "start": {
               "type": "integer",
-              "minimum": 1,
+              "minimum": 0,
               "description": "Starting number for ordered lists"
             },
             "children": {
@@ -584,11 +584,11 @@
             },
             "children": {
               "type": "array",
-              "description": "Exactly one marks-free text node carrying the complete, authoritative source (per Content Blocks: a code block's content is a single plain text node). marks are forbidden here; styling is supplied out-of-hash via `tokens`.",
+              "description": "Exactly one marks-free text node carrying the complete, authoritative source (per Content Blocks: a code block's content is a single plain text node). An empty `marks` array is the same as none (Document Hashing 4.3.1); styling is supplied out-of-hash via `tokens`.",
               "items": {
                 "allOf": [
                   { "$ref": "#/$defs/textNode" },
-                  { "not": { "required": ["marks"] } }
+                  { "properties": { "marks": { "maxItems": 0 } } }
                 ]
               },
               "minItems": 1,

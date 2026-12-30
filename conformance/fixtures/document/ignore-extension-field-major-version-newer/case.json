@@ -1,0 +1,38 @@
+{
+  "description": "Two optional extensions are declared at a newer major version than any this suite describes, so a reader does not check the fields they define on a paragraph and a figure.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document"
+  ],
+  "clause": "Content Blocks section 7.1; Extensions overview, \"Reader behavior on version skew\"",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:7d9e648285b3ae67ea46a148bfc828fc0e316cd96c0073e907d594ae20ac45f4\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"extensions\":[{\"id\":\"cdx.presentation\",\"version\":\"1.0\",\"required\":false},{\"id\":\"cdx.semantic\",\"version\":\"1.0\",\"required\":false}]}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"attributes\":{\"semantic\":{\"@type\":1}},\"children\":[{\"type\":\"text\",\"value\":\"x\"}]},{\"type\":\"figure\",\"float\":{\"position\":\"left\"},\"numberingConfig\":{\"chapter\":\"yes\"},\"children\":[{\"type\":\"image\",\"src\":\"https://example.com/a.png\",\"alt\":\"A chart\",\"external\":true}]}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Extension Versions\",\"creator\":\"A. Author\"}}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "IGNORE",
+      "atMost": "IGNORE"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-EXTENSION-OPTIONAL-UNSUPPORTED",
+        "atLeast": "IGNORE",
+        "atMost": "IGNORE"
+      }
+    ]
+  }
+}

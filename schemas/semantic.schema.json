@@ -411,13 +411,17 @@
           "oneOf": [
             { "type": "string", "format": "uri" },
             { "type": "object" },
-            { "type": "array" }
+            { "type": "array" },
+            { "type": "null" }
           ],
           "description": "JSON-LD context"
         },
         "@type": {
-          "type": "string",
-          "description": "Schema.org or other vocabulary type"
+          "oneOf": [
+            { "type": "string" },
+            { "type": "array", "items": { "type": "string" } }
+          ],
+          "description": "Schema.org or other vocabulary type, or an array of them"
         },
         "@id": {
           "type": "string",
@@ -434,7 +438,8 @@
           "oneOf": [
             { "type": "string", "format": "uri" },
             { "type": "object" },
-            { "type": "array" }
+            { "type": "array" },
+            { "type": "null" }
           ],
           "description": "JSON-LD context"
         }

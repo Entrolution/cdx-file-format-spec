@@ -1,0 +1,32 @@
+{
+  "description": "Every core block and core mark with every field its table defines, each well formed.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document"
+  ],
+  "clause": "Content Blocks section 4",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:aa76615a8f6991024be75f8ab0c231fc235dad2965db81215fce5d6bd0c2c2f8\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"}}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"heading\",\"id\":\"title\",\"level\":1,\"children\":[{\"type\":\"text\",\"value\":\"Title\"}]},{\"type\":\"paragraph\",\"id\":\"intro\",\"attributes\":{\"dir\":\"ltr\",\"lang\":\"en\",\"writingMode\":\"horizontal-tb\",\"style\":\"lead\",\"semantic\":{\"@context\":\"https://schema.org\",\"@type\":\"Article\",\"@id\":\"urn:example:a\"}},\"crdt\":{\"clock\":1},\"children\":[{\"type\":\"text\",\"value\":\"plain\",\"marks\":[\"bold\",\"italic\",\"underline\",\"strikethrough\",\"code\",\"superscript\",\"subscript\"]},{\"type\":\"text\",\"value\":\"linked\",\"marks\":[{\"type\":\"link\",\"href\":\"https://example.com/\",\"title\":\"Example\"}]},{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"math\",\"format\":\"latex\",\"source\":\"x\"}]},{\"type\":\"text\",\"value\":\"named\",\"marks\":[{\"type\":\"anchor\",\"id\":\"named\"}]},{\"type\":\"text\",\"id\":\"t1\",\"value\":\"kept\"}]},{\"type\":\"list\",\"id\":\"steps\",\"ordered\":true,\"start\":0,\"children\":[{\"type\":\"listItem\",\"id\":\"step\",\"checked\":null,\"children\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"Zero\"}]}]},{\"type\":\"listItem\",\"checked\":true,\"children\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"One\"}]}]}]},{\"type\":\"list\",\"ordered\":false,\"children\":[]},{\"type\":\"blockquote\",\"id\":\"quote\",\"children\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"Quoted\"}]}]},{\"type\":\"codeBlock\",\"id\":\"code\",\"language\":\"javascript\",\"highlighting\":\"tokens\",\"tokens\":[{\"type\":\"keyword\",\"value\":\"let\"},{\"type\":\"plain\",\"value\":\" x\"}],\"children\":[{\"type\":\"text\",\"value\":\"let x\"}]},{\"type\":\"codeBlock\",\"children\":[{\"type\":\"text\",\"value\":\"y\",\"marks\":[]}]},{\"type\":\"horizontalRule\",\"id\":\"rule\",\"children\":[]},{\"type\":\"break\",\"id\":\"gap\",\"attributes\":{\"semantic\":{\"@context\":null,\"@type\":[\"Article\",\"Report\"]}}},{\"type\":\"image\",\"src\":\"https://example.com/a.png\",\"alt\":\"A chart\",\"external\":true,\"id\":\"picture\",\"title\":\"Chart\",\"width\":1,\"height\":600,\"fallback\":\"assets/images/chart.png\",\"float\":{\"position\":\"top\",\"span\":\"column\",\"clearance\":\"1em\"}},{\"type\":\"table\",\"id\":\"table\",\"children\":[{\"type\":\"tableRow\",\"id\":\"row\",\"header\":true,\"children\":[{\"type\":\"tableCell\",\"id\":\"cell\",\"colspan\":1,\"rowspan\":2,\"align\":\"left\",\"children\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"Name\"}]}]},{\"type\":\"tableCell\",\"children\":[{\"type\":\"text\",\"value\":\"Direct\"}]}]}]},{\"type\":\"math\",\"id\":\"formula\",\"display\":true,\"format\":\"latex\",\"value\":\"E = mc^2\"},{\"type\":\"definitionList\",\"id\":\"terms\",\"children\":[{\"type\":\"definitionItem\",\"id\":\"item\",\"children\":[{\"type\":\"definitionTerm\",\"id\":\"term\",\"children\":[{\"type\":\"text\",\"value\":\"Sori\"}]},{\"type\":\"definitionDescription\",\"id\":\"description\",\"children\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"Curvature.\"}]}]}]}]},{\"type\":\"measurement\",\"id\":\"length\",\"value\":7.677,\"uncertainty\":0.009,\"uncertaintyNotation\":\"parenthetical\",\"exponent\":-3,\"unit\":\"mm\",\"display\":\"7.677(9)e-3 mm\"},{\"type\":\"signature\",\"id\":\"signed\",\"signatureType\":\"handwritten\",\"image\":\"https://example.com/s.png\",\"external\":true,\"signer\":{\"name\":\"Ada Smith\",\"title\":\"Notary\",\"organization\":\"Example Ltd\",\"email\":\"ada@example.com\",\"id\":\"ada\"},\"timestamp\":\"2026-01-01T00:00:00Z\",\"purpose\":\"witness\",\"digitalSignatureRef\":\"sig-1\"},{\"type\":\"svg\",\"id\":\"drawing\",\"src\":\"https://example.com/d.svg\",\"external\":true,\"alt\":\"A drawing\",\"title\":\"Drawing\",\"width\":1,\"height\":300},{\"type\":\"svg\",\"content\":\"<svg/>\",\"alt\":\"An empty drawing\"},{\"type\":\"barcode\",\"id\":\"barcode\",\"format\":\"qr\",\"data\":\"https://example.com/\",\"alt\":\"A link to the example site\",\"errorCorrection\":\"M\",\"size\":1,\"quietZone\":0},{\"type\":\"figure\",\"id\":\"figure\",\"numbering\":\"auto\",\"float\":{\"position\":\"page-top\",\"span\":\"page\",\"clearance\":\"1em\"},\"numberingConfig\":{\"style\":\"Figure #\",\"chapter\":true},\"children\":[{\"type\":\"image\",\"src\":\"https://example.com/a.png\",\"alt\":\"A chart\",\"external\":true},{\"type\":\"figcaption\",\"id\":\"caption\",\"children\":[{\"type\":\"text\",\"value\":\"A chart\"}]}]},{\"type\":\"figure\",\"numbering\":1,\"subfigures\":[{\"id\":\"left\",\"label\":\"a\",\"children\":[{\"type\":\"image\",\"src\":\"https://example.com/a.png\",\"alt\":\"A chart\",\"external\":true}],\"caption\":\"Before\"},{\"children\":[{\"type\":\"image\",\"src\":\"https://example.com/a.png\",\"alt\":\"A chart\",\"external\":true}],\"caption\":[{\"type\":\"text\",\"value\":\"After\"}]}],\"caption\":[{\"type\":\"text\",\"value\":\"Two charts\"}]},{\"type\":\"figure\",\"subfigures\":[{\"children\":[{\"type\":\"image\",\"src\":\"https://example.com/a.png\",\"alt\":\"A chart\",\"external\":true}]}],\"caption\":\"One chart\"},{\"type\":\"admonition\",\"id\":\"note\",\"variant\":\"note\",\"title\":\"Note\",\"children\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"Read this.\"}]}]}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Core Blocks\",\"creator\":\"A. Author\"}}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "IGNORE",
+      "atMost": "IGNORE"
+    },
+    "findings": []
+  }
+}

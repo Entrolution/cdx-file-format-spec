@@ -86,9 +86,8 @@ function nestDeep(depth: number, leaf: unknown): unknown {
  *     manifest/part-layer dispositions (backs the Level-1 document fixtures).
  *   - `ext:security` — the security-extension functions (manifest projection,
  *     JWS protected header / signing input, JWK thumbprint, multibase key).
- *   - `ext:semantic`, `ext:academic`, `ext:forms`, `ext:legal`, `ext:presentation` — the
- *     interiors of those extensions' blocks and marks (extension-content.ts), and the semantic
- *     references. Rendering them is out of this adapter's scope.
+ *   - `ext:semantic`, `ext:academic`, `ext:forms`, `ext:legal`, `ext:presentation` — what
+ *     capabilities.json gives for each. Rendering them is out of this adapter's scope.
  *   - `provenance` — cdx-bmt-1 block-Merkle and RFC 3161 timestamp binding.
  *   - the optional hash algorithms the platform can compute.
  * BLAKE3 is deliberately absent: the identifier is recognised but the digest is

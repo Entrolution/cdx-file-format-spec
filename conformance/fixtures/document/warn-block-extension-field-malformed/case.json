@@ -1,0 +1,39 @@
+{
+  "description": "A figure whose float position is not one of those the presentation extension defines.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document",
+    "ext:presentation"
+  ],
+  "clause": "Content Blocks section 5; Presentation Extension section 7.1",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:b2ab2aa52bf1a012fdef2a51818f42b8a0506d3299d089d93c10cfc7935aa7f8\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"}}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"figure\",\"float\":{\"position\":\"left\"},\"children\":[{\"type\":\"image\",\"src\":\"https://example.com/a.png\",\"alt\":\"A chart\",\"external\":true}]}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Core Blocks\",\"creator\":\"A. Author\"}}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "WARNING",
+      "atMost": "WARNING"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-BLOCK-MALFORMED",
+        "atLeast": "WARNING",
+        "atMost": "WARNING"
+      }
+    ]
+  }
+}
