@@ -109,6 +109,7 @@ import {
   resolveAnnotationAnchors,
   resolveAssetReferences,
   resolvePresentationReferences,
+  resolveLegalCitations,
   resolveSemanticReferences,
   collectBibliographyIds,
   collectGlossaryIds,
@@ -698,7 +699,7 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
           for (const f of resolveAssetReferences(c.value, assetMap, assetResult.unresolvable)) add(f.code);
         }
 
-        // --- extension cross-references: citation / glossary / footnote (§5.4.2) ---
+        // --- extension cross-references: citation / glossary / footnote / legal (§5.4.2) ---
         // Semantic Extension §4.4 / §8.3 make each namespace a PRECEDENCE, not a union: the
         // external side file when the manifest declares one, the in-document
         // `semantic:bibliography` entries / `semantic:term` blocks otherwise. `declared` is
@@ -717,6 +718,7 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
           };
           for (const f of resolveSemanticReferences(c.value, namespaces, vocab, trustedAssetMap)) add(f.code);
         }
+        for (const f of resolveLegalCitations(c.value, vocab, trustedAssetMap)) add(f.code);
       } catch (err) {
         // Content nested deeper than the canonicalizer accepts: references and the id
         // namespace are both indeterminate. The nesting scan above has reported it.

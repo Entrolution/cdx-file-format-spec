@@ -1,0 +1,33 @@
+{
+  "description": "One Table of Authorities lists `cases` and another lists `statutes`. Each citation's category is listed by one of them. The second also lists `constitutions`, which nothing cites, and that is not a defect.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document",
+    "ext:legal"
+  ],
+  "clause": "Legal Extension section 5",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:6b733734b2d3bbc960ef357615f92f79f8f377d8599659b3f10bd30cf35a78ce\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"extensions\":[{\"id\":\"cdx.legal\",\"version\":\"0.1\",\"required\":true}]}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"legal:tableOfAuthorities\",\"categories\":[{\"name\":\"Cases\",\"key\":\"cases\"}]},{\"type\":\"legal:tableOfAuthorities\",\"categories\":[{\"name\":\"Statutes\",\"key\":\"statutes\"},{\"name\":\"Constitutions\",\"key\":\"constitutions\"}]},{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"Celotex\",\"marks\":[{\"type\":\"legal:cite\",\"category\":\"cases\",\"form\":\"reporter\",\"volume\":\"477\",\"reporter\":\"U.S.\",\"page\":\"317\"}]}]},{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"Section 1983\",\"marks\":[{\"type\":\"legal:cite\",\"category\":\"statutes\",\"form\":\"code\",\"title\":\"42\",\"code\":\"U.S.C.\",\"section\":\"1983\"}]}]}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Two Tables\",\"creator\":\"A. Author\"}}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "IGNORE",
+      "atMost": "IGNORE"
+    },
+    "findings": []
+  }
+}

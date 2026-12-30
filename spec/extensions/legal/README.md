@@ -128,7 +128,7 @@ A `pinpoint` is the locator (a page or section) of the specific passage cited, s
 
 ## 4. Table of Authorities Block
 
-The `legal:tableOfAuthorities` block generates an auto-indexed table of all cited authorities.
+The `legal:tableOfAuthorities` block generates an auto-indexed table of cited authorities.
 
 ### 4.1 Basic Usage
 
@@ -182,7 +182,9 @@ The `legal:tableOfAuthorities` block generates an auto-indexed table of all cite
 
 Every conforming reader MUST derive a `legal:cite`'s displayed citation deterministically from its structured fields (section 3.2) by the canonical rendering below, so that inline citations and the Table of Authorities are byte-identical across readers. The `format` field and the manifest-level `citationStyle` default are advisory hints a richer renderer MAY use to produce a different house style (section 5.2); the canonical rendering is the reproducible baseline.
 
-> **Reader dispositions.** The cross-element relationships in this extension are resolved at render time, so their failures are rendering-degradation WARNINGs in all states, never integrity failures (State Machine section 5.4): a `legal:cite` whose `category` matches no Table of Authorities category, a Table of Authorities category with no citing `legal:cite`, and a `format` (or a default `citationStyle`) naming an unimplemented style all degrade gracefully — the reader renders the canonical form and SHOULD surface the unresolved relationship, and MUST NOT invent a category or fail the document.
+> **Reader dispositions.** The cross-element relationships in this extension are resolved at render time, so their failures are rendering-degradation WARNINGs in all states, never integrity failures (State Machine section 5.4): a `legal:cite` whose `category` no Table of Authorities in the document lists, and a `format` (or a default `citationStyle`) naming an unimplemented style, both degrade gracefully — the reader renders the canonical form and SHOULD surface the unresolved relationship, and MUST NOT invent a category or fail the document.
+>
+> A Table of Authorities without `categories` lists every category. In a document without a Table of Authorities, no category is reported. A listed category that no `legal:cite` uses is not a defect.
 
 ### 5.1 Canonical Rendering
 
@@ -353,11 +355,12 @@ The signature block `role` is one of `counsel`, `attorney`, `party`, `witness`, 
 A reader generates a Table of Authorities deterministically from the structured `legal:cite` fields:
 
 1. Collect all `legal:cite` marks in document order.
-2. Group them by `category`, matched to the Table of Authorities `categories[].key`; a citation whose `category` matches no configured category forms its own group (see the Reader dispositions note in section 5).
+2. Group them by `category`, matched to the table's `categories[].key`. A `category` that the table does not list forms a group of its own, which is left out if another table in the document lists it (see the Reader dispositions note in section 5).
 3. Compute each citation's **authority identity** as its canonical rendering (section 5.1) without the `pinpoint`, so two references to one authority that differ only in pinpoint share an identity (e.g. `Celotex Corp. v. Catrett, 477 U.S. 317 (1986)`).
 4. Consolidate citations sharing an authority identity into a single entry.
 5. Sort entries within each category by the case name `parties` when present, otherwise by the authority identity, comparing by Unicode code unit. This yields a stable, reader-independent order.
-6. When `pageReferences` is true, list the page(s) where each authority is cited; when an authority's reference count reaches `passimThreshold`, render "passim" in place of the page list.
+6. Order the groups by the position of the first `categories` entry whose `key` is their `category`. The heading of each is the `name` of that entry. Groups without such an entry follow, ordered by `category`, comparing by Unicode code unit. The heading of each of these is its `category`.
+7. When `pageReferences` is true, list the page(s) where each authority is cited; when an authority's reference count reaches `passimThreshold`, render "passim" in place of the page list.
 
 ### 8.2 Short Form References
 

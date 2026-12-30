@@ -1066,6 +1066,72 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
     expect: CLEAN,
   },
   {
+    name: 'warn-legal-category-unlisted',
+    description: 'The Table of Authorities lists `cases` only, and the document cites a statute as well as a case. No table lists the category `statutes`.',
+    layer: 'document',
+    requires: ['container', 'document', 'ext:legal'],
+    clause: 'Legal Extension section 5; State Machine section 5.4.2',
+    recipe: documentArchive(
+      manifestJson({ content: { path: 'content/document.json', hash: 'sha256:11d37887de97963689b63f7e5296203934761f7fa3e97838e68fdbee9ca8def3' }, extensions: [{ id: 'cdx.legal', version: '0.1', required: true }] }),
+      contentBody('{"version":"0.1","blocks":[{"type":"legal:tableOfAuthorities","categories":[{"name":"Cases","key":"cases"}]},{"type":"paragraph","children":[{"type":"text","value":"Celotex","marks":[{"type":"legal:cite","category":"cases","form":"reporter","volume":"477","reporter":"U.S.","page":"317"}]}]},{"type":"paragraph","children":[{"type":"text","value":"Section 1983","marks":[{"type":"legal:cite","category":"statutes","form":"code","title":"42","code":"U.S.C.","section":"1983"}]}]}]}', 'Unlisted Category'),
+    ),
+    expect: warnOnly('CDX-E-LEGAL-CATEGORY-UNLISTED'),
+  },
+  {
+    name: 'positive-legal-categories-listed-across-tables',
+    description: 'One Table of Authorities lists `cases` and another lists `statutes`. Each citation\'s category is listed by one of them. The second also lists `constitutions`, which nothing cites, and that is not a defect.',
+    layer: 'document',
+    requires: ['container', 'document', 'ext:legal'],
+    clause: 'Legal Extension section 5',
+    recipe: documentArchive(
+      manifestJson({ content: { path: 'content/document.json', hash: 'sha256:6b733734b2d3bbc960ef357615f92f79f8f377d8599659b3f10bd30cf35a78ce' }, extensions: [{ id: 'cdx.legal', version: '0.1', required: true }] }),
+      contentBody('{"version":"0.1","blocks":[{"type":"legal:tableOfAuthorities","categories":[{"name":"Cases","key":"cases"}]},{"type":"legal:tableOfAuthorities","categories":[{"name":"Statutes","key":"statutes"},{"name":"Constitutions","key":"constitutions"}]},{"type":"paragraph","children":[{"type":"text","value":"Celotex","marks":[{"type":"legal:cite","category":"cases","form":"reporter","volume":"477","reporter":"U.S.","page":"317"}]}]},{"type":"paragraph","children":[{"type":"text","value":"Section 1983","marks":[{"type":"legal:cite","category":"statutes","form":"code","title":"42","code":"U.S.C.","section":"1983"}]}]}]}', 'Two Tables'),
+    ),
+    expect: CLEAN,
+  },
+  {
+    name: 'positive-legal-table-without-categories',
+    description: 'A Table of Authorities without `categories` lists every category, so a citation of a statute is in place although the other table lists `cases` only.',
+    layer: 'document',
+    requires: ['container', 'document', 'ext:legal'],
+    clause: 'Legal Extension section 5',
+    recipe: documentArchive(
+      manifestJson({ content: { path: 'content/document.json', hash: 'sha256:e3e6ba36c84cb6ec3e4367272dd866e07d8cb89e99e04429cb1a34bac6c89f1c' }, extensions: [{ id: 'cdx.legal', version: '0.1', required: true }] }),
+      contentBody('{"version":"0.1","blocks":[{"type":"legal:tableOfAuthorities","categories":[{"name":"Cases","key":"cases"}]},{"type":"legal:tableOfAuthorities"},{"type":"paragraph","children":[{"type":"text","value":"Section 1983","marks":[{"type":"legal:cite","category":"statutes","form":"code","title":"42","code":"U.S.C.","section":"1983"}]}]}]}', 'Table Without Categories'),
+    ),
+    expect: CLEAN,
+  },
+  {
+    name: 'ignore-legal-table-inside-unrecognized-block',
+    description: 'The Table of Authorities that lists `statutes` is inside a block of an unrecognized type. A category listed there can be what a citation elsewhere resolves to.',
+    layer: 'document',
+    requires: ['container', 'document', 'ext:legal'],
+    clause: 'State Machine section 5.4.3; Legal Extension section 5',
+    recipe: documentArchive(
+      manifestJson({ content: { path: 'content/document.json', hash: 'sha256:b635da9fa6497401664328d389bf5e56673e5e89042e237c5333f730dcf700d5' }, extensions: [{ id: 'cdx.legal', version: '0.1', required: true }] }),
+      contentBody('{"version":"0.1","blocks":[{"type":"legal:tableOfAuthorities","categories":[{"name":"Cases","key":"cases"}]},{"type":"vendor:panel","children":[{"type":"legal:tableOfAuthorities","categories":[{"name":"Statutes","key":"statutes"}]}]},{"type":"paragraph","children":[{"type":"text","value":"Section 1983","marks":[{"type":"legal:cite","category":"statutes","form":"code","title":"42","code":"U.S.C.","section":"1983"}]}]}]}', 'Table Inside Unrecognized Block'),
+    ),
+    expect: ignoreOnly('CDX-E-BLOCK-TYPE-UNKNOWN-NAMESPACED'),
+  },
+  {
+    name: 'warn-legal-category-unlisted-beside-unrecognized-block',
+    description: 'The document cites a statute, its Table of Authorities lists `cases`, and a second table inside a block of an unrecognized type lists `regulations`. No table lists the category `statutes`.',
+    layer: 'document',
+    requires: ['container', 'document', 'ext:legal'],
+    clause: 'Legal Extension section 5; State Machine sections 5.4.2, 5.4.3',
+    recipe: documentArchive(
+      manifestJson({ content: { path: 'content/document.json', hash: 'sha256:06f2a4fdbb89734d12e956a4dfaedafef1908c13919f375d62eb056b639956b8' }, extensions: [{ id: 'cdx.legal', version: '0.1', required: true }] }),
+      contentBody('{"version":"0.1","blocks":[{"type":"legal:tableOfAuthorities","categories":[{"name":"Cases","key":"cases"}]},{"type":"vendor:panel","children":[{"type":"legal:tableOfAuthorities","categories":[{"name":"Regulations","key":"regulations"}]}]},{"type":"paragraph","children":[{"type":"text","value":"Section 1983","marks":[{"type":"legal:cite","category":"statutes","form":"code","title":"42","code":"U.S.C.","section":"1983"}]}]}]}', 'Unlisted Beside Unrecognized Block'),
+    ),
+    expect: {
+      documentDisposition: { atLeast: 'WARNING', atMost: 'WARNING' },
+      findings: [
+        { code: 'CDX-E-LEGAL-CATEGORY-UNLISTED', atLeast: 'WARNING', atMost: 'WARNING' },
+        { code: 'CDX-E-BLOCK-TYPE-UNKNOWN-NAMESPACED', atLeast: 'IGNORE', atMost: 'IGNORE' },
+      ],
+    },
+  },
+  {
     name: 'positive-extension-presentation',
     description: 'Every presentation block and mark type with every field its schema defines, all well formed: a supporting reader reports nothing.',
     layer: 'document',

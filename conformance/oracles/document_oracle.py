@@ -2943,6 +2943,44 @@ def _semantic_reference_findings(data, cd):
     return out
 
 
+def legal_category_unlisted(data, cd):
+    """A `legal:cite` whose category no Table of Authorities lists (Legal Extension section 5)."""
+    content = _content_value(data, cd)
+    if content is None or "cdx.legal" not in _supported_extensions(manifest_obj(data, cd)):
+        return False
+    unjudged = _unjudged(content, _unsupported_types(data, cd))
+    cited = set()
+    tables = []
+
+    def walk(node, in_marks, at=None):
+        if isinstance(node, list):
+            for x in node:
+                walk(x, in_marks, _element_at(at))
+            return
+        if not isinstance(node, dict):
+            return
+        t = node.get("type")
+        if in_marks and t == "legal:cite" and id(node) not in unjudged and isinstance(node.get("category"), str):
+            cited.add(node["category"])
+        if not in_marks and t == "legal:tableOfAuthorities":
+            tables.append(node)
+        for key, child in node.items():
+            if key != CONTENT_BARRIER_KEY and not _is_deleted(node, key, at, False):
+                walk(child, key == "marks" and isinstance(child, list), _member_at(node, key, at))
+
+    walk(content, False)
+    if all(id(table) in unjudged for table in tables):
+        return False
+    listed = set()
+    for table in tables:
+        entries = table.get("categories")
+        keys = [e.get("key") if isinstance(e, dict) else None for e in entries] if isinstance(entries, list) else [None]
+        if not all(isinstance(k, str) for k in keys):
+            return False  # it lists every category, or its list is malformed
+        listed.update(keys)
+    return bool(cited - listed)
+
+
 def _footnote_findings(data, cd):
     """{'dangling', 'ambiguous'} for the footnote defects present (Semantic Extension 4.5.2).
 
@@ -3074,6 +3112,7 @@ CONFIRMERS = {
     "CDX-E-PRESENTATION-REFERENCE-DANGLING": _presentation_reference_findings,
     "CDX-E-CONFIG-PART-MISSING": config_part_missing,
     "CDX-E-CONFIG-FILE-HASH-MISMATCH": config_file_hash_mismatch,
+    "CDX-E-LEGAL-CATEGORY-UNLISTED": legal_category_unlisted,
     "CDX-E-CITATION-REFERENCE-DANGLING": lambda data, cd: "citation" in _semantic_reference_findings(data, cd),
     "CDX-E-GLOSSARY-REFERENCE-DANGLING": lambda data, cd: "glossary" in _semantic_reference_findings(data, cd),
     "CDX-E-MANIFEST-FIELD-MISSING": manifest_field_missing,
@@ -3253,6 +3292,8 @@ def confirm_clean(name, data, tolerated=frozenset()):
     semantic = _semantic_reference_findings(data, cd)
     if semantic:
         return f"clean case has dangling cross-reference(s): {sorted(semantic)}"
+    if legal_category_unlisted(data, cd):
+        return "clean case cites a legal category that no Table of Authorities lists"
     # Without this arm the positive footnote fixture had NO independent confirmation: the
     # footnote confirmer was wired into CONFIRMERS (which only ever checks that an EXPECTED
     # defect is present) but not here, so a clean fixture whose footnotes silently stopped
@@ -3512,6 +3553,8 @@ CLEAN_GUARD_CASES = (
     # --- semantic cross-references, footnotes, and the hash/id recomputes ---
     ("warn-citation-and-glossary-dangling", "dangling cross-reference(s): ['citation', 'glossary']",
      "dangling citation and glossary references"),
+    ("warn-legal-category-unlisted", "cites a legal category that no Table of Authorities lists",
+     "a citation whose category no Table of Authorities lists"),
     ("warn-footnote-reference-dangling", "footnote resolution defect(s): ['dangling']",
      "a footnote mark resolving to no block"),
     ("warn-footnote-reference-ambiguous", "footnote resolution defect(s): ['ambiguous']",
@@ -3751,6 +3794,35 @@ UNREAD_REFERENCE_PROBES = (
      _semantic_reference_findings, "a citation in deleted `crdt` state"),
     ([{"type": "paragraph", "children": [], "crdt": {"x": {"type": "semantic:term", "see": ["gone"]}}}],
      _semantic_reference_findings, "a `see` in deleted `crdt` state"),
+)
+
+_LEGAL_CITE = _marked({"type": "legal:cite", "category": "statutes"})
+
+
+def _legal_table(**fields):
+    return {"type": "legal:tableOfAuthorities", **fields}
+
+
+_CASES_TABLE = _legal_table(categories=[{"name": "Cases", "key": "cases"}])
+
+# (content blocks, whether the category of the citation in them is reported)
+LEGAL_CATEGORY_PROBES = (
+    ([_CASES_TABLE, *_LEGAL_CITE], True),
+    ([_legal_table(categories=[]), *_LEGAL_CITE], True),
+    (_LEGAL_CITE, False),
+    ([_CASES_TABLE, _legal_table(), *_LEGAL_CITE], False),
+    ([_CASES_TABLE, _legal_table(categories=[{"name": "Statutes"}]), *_LEGAL_CITE], False),
+    ([_CASES_TABLE, {"type": "paragraph", "children": [], "crdt": {"x": _LEGAL_CITE}}], False),
+    ([_CASES_TABLE, {"type": "vendor:x", "children": _LEGAL_CITE}], False),
+    ([{"type": "vendor:x", "children": [_CASES_TABLE]}, *_LEGAL_CITE], False),
+    ([_CASES_TABLE, {"type": "vendor:x", "children": [_legal_table()]}, *_LEGAL_CITE], False),
+    ([_CASES_TABLE, {"type": "vendor:x", "children": [_CASES_TABLE]}, *_LEGAL_CITE], True),
+    ([_CASES_TABLE, _legal_table(categories=[None]), *_LEGAL_CITE], False),
+    ([_CASES_TABLE, _legal_table(categories="x"), *_LEGAL_CITE], False),
+    ([_CASES_TABLE, {"type": "paragraph", "children": [], "attributes": {"semantic": {"@type": "Q", "n": _LEGAL_CITE}}}], False),
+    ([_CASES_TABLE, *_marked({"type": "legal:cite"})], False),
+    ([_CASES_TABLE, {"type": "semantic:bibliography", "entries": [{"type": "legal:cite", "category": "statutes"}]}], False),
+    ([_CASES_TABLE, *_marked(_legal_table(categories=[{"name": "Statutes", "key": "statutes"}])), *_LEGAL_CITE], True),
 )
 
 # (fixture whose category index is absent or unusable, function that must not report, finding)
@@ -3995,6 +4067,10 @@ def selftest():
             data = _with_blocks(blocks)
             if reports(data, parse_cd(data)):
                 failures.append(f"{finding} was reported")
+        for blocks, reported in LEGAL_CATEGORY_PROBES:
+            data = _with_blocks(blocks)
+            if legal_category_unlisted(data, parse_cd(data)) != reported:
+                failures.append(f"the category of the citation in {json.dumps(blocks)} should be {'reported' if reported else 'accepted'}")
         hidden = {"type": "paragraph", "crdt": {"x": {"type": "semantic:term", "id": "t"}},
                   "children": _marked({"type": "glossary", "ref": "t"})[0]["children"]}
         data = _with_blocks([hidden])
