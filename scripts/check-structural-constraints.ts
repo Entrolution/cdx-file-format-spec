@@ -26,10 +26,12 @@
  *    (count = top-level asset entries; totalSize = every asset and variant size),
  *    and a declared `index` path equals the derived `assets/<category>/index.json`
  *    after normalization (Asset Embedding section 3.1).
+ *  - asset-file-consistency:  each file an asset index lists is present, and has
+ *    its declared size and type (Asset Embedding sections 11.1 and 11.3).
  *  - id-uniqueness:  `bibliographyEntry.id` / `glossaryTerm.id` values are unique
  *    within their file.
  *
- * Every rule is a pure function over parsed JSON, so the self-test at the end can
+ * Every rule is a pure function, so the self-test at the end can
  * feed each one an in-memory violating instance and assert it is flagged — the
  * gate is proven to have teeth even while the shipped corpus is clean.
  */
@@ -38,6 +40,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { loadSchema } from './lib/ajv-utils.js';
 import { derivedIndexPath } from './lib/asset-index.js';
+import { isOfDeclaredType } from './lib/asset-type.js';
 import { normalizePath, isValidPathSegment } from './lib/canonicalize.js';
 import {
   type Finding,
@@ -149,9 +152,36 @@ function checkAssetIndexPath(
   }
 }
 
+function checkAssetFile(entry: Record<string, unknown>, type: unknown, file: Buffer | null, where: string, findings: Finding[]): void {
+  const report = (message: string): void => {
+    findings.push({ rule: 'asset-file-consistency', where, message: `${String(entry.path)} ${message}` });
+  };
+  if (file === null) {
+    // An alias need not store its own copy (05 §10.2).
+    if (entry.aliasOf === undefined) report('is listed in the index but does not exist');
+    return;
+  }
+  if (entry.size !== file.length) report(`has ${file.length} bytes, but the index declares ${String(entry.size)}`);
+  if (typeof type === 'string' && !isOfDeclaredType(type, file)) report(`is not of its declared type ${type}`);
+}
+
+/** Check every asset and image variant that an index lists, and return how many there are. */
+function checkAssetFiles(index: unknown, read: (path: string) => Buffer | null, where: string, findings: Finding[]): number {
+  if (!isRecord(index) || !Array.isArray(index.assets)) return 0;
+  let checked = 0;
+  for (const asset of index.assets.filter(isRecord)) {
+    const variants = Array.isArray(asset.variants) ? asset.variants.filter(isRecord) : [];
+    for (const entry of [asset, ...variants]) {
+      checkAssetFile(entry, asset.type, read(String(entry.path)), where, findings);
+      checked++;
+    }
+  }
+  return checked;
+}
+
 // --- corpus + spec scan ----------------------------------------------------
 function scanCorpus(findings: Finding[]): Record<string, number> {
-  const counts = { contentTrees: 0, jsonFiles: 0, assetCategories: 0, layouts: 0, semanticFiles: 0 };
+  const counts = { contentTrees: 0, jsonFiles: 0, assetCategories: 0, assetFiles: 0, layouts: 0, semanticFiles: 0 };
   const docDirs = fs
     .readdirSync(examplesDir, { withFileTypes: true })
     .filter((d) => d.isDirectory())
@@ -228,7 +258,13 @@ function scanCorpus(findings: Finding[]): Record<string, number> {
             continue;
           }
           counts.assetCategories++;
-          checkAssetCategory(categoryName, category, index, path.relative(rootDir, indexPath), findings);
+          const indexRel = path.relative(rootDir, indexPath);
+          checkAssetCategory(categoryName, category, index, indexRel, findings);
+          const read = (listed: string): Buffer | null => {
+            const file = path.join(path.dirname(indexPath), listed);
+            return fs.existsSync(file) ? fs.readFileSync(file) : null;
+          };
+          counts.assetFiles += checkAssetFiles(index, read, indexRel, findings);
         }
       }
     }
@@ -469,6 +505,21 @@ function selfTest(): string[] {
     'asset-index-consistency',
   );
 
+  // asset-file-consistency
+  const fileFindings = (entry: Record<string, unknown>, file: string | null): Finding[] => {
+    const f: Finding[] = [];
+    const asset = { path: 'whole', type: 'font/woff2', size: 4, variants: [{ path: 'part', size: 4, ...entry }] };
+    const read = (listed: string): Buffer | null =>
+      listed === 'whole' ? Buffer.from('wOF2') : file === null ? null : Buffer.from(file);
+    checkAssetFiles({ assets: [asset] }, read, 'test', f);
+    return f;
+  };
+  expectFires('listed asset file that does not exist', fileFindings({}, null), 'asset-file-consistency');
+  expectClean('alias that stores no copy of its own', fileFindings({ aliasOf: 'whole' }, null), 'asset-file-consistency');
+  expectFires('asset file of another size', fileFindings({ size: 3 }, 'wOF2'), 'asset-file-consistency');
+  expectFires('asset file of another type', fileFindings({}, 'text'), 'asset-file-consistency');
+  expectClean('asset file of its declared size and type', fileFindings({}, 'wOF2'), 'asset-file-consistency');
+
   // id-uniqueness
   const idFindings = (items: unknown): Finding[] => {
     const f: Finding[] = [];
@@ -492,7 +543,7 @@ function main(): void {
 
   console.log(
     `Corpus: ${corpus.contentTrees} content tree(s), ${corpus.jsonFiles} JSON file(s) scanned for anchors, ` +
-      `${corpus.assetCategories} asset categor(y/ies), ${corpus.layouts} precise layout(s), ` +
+      `${corpus.assetCategories} asset categor(y/ies), ${corpus.assetFiles} asset file(s), ${corpus.layouts} precise layout(s), ` +
       `${corpus.semanticFiles} semantic file(s).`,
   );
   console.log(`Spec: ${spec.fences} JSON fence(s) across ${spec.files} markdown file(s).\n`);
@@ -502,6 +553,9 @@ function main(): void {
     console.log('\n✗ self-test failed (a rule is not enforcing):');
     for (const s of selfTestFailures) console.log(`    ${s}`);
   }
+
+  // No self-test reaches the scan's own call of the file rule.
+  if (corpus.assetFiles === 0) findings.push({ rule: 'asset-file-consistency', where: 'examples', message: 'no asset file was checked' });
 
   if (findings.length > 0) {
     const byRule = new Map<string, Finding[]>();

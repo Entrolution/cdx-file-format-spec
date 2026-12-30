@@ -1,0 +1,46 @@
+{
+  "description": "An asset declared as `image/avif` starts with an `ftyp` box, as an AVIF file does, but the box lists no AVIF brand. No content refers to the asset.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document"
+  ],
+  "clause": "Asset Embedding section 11.3; State Machine section 5.4.2",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:5d69e5acc01e8b76df35531f9199eda7f594a972eec7d5718071842062fb39cc\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"assets\":{\"images\":{\"count\":1,\"totalSize\":24,\"index\":\"assets/images/index.json\",\"hash\":\"sha256:e3489be9efcc44e1a31fe8265080fc2e4341c3f27214f877a1d559f2d2d310a1\"}}}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"HEIC Declared as AVIF\",\"creator\":\"A. Author\"}}"
+      },
+      {
+        "name": "assets/images/index.json",
+        "text": "{\"version\":\"0.1\",\"assets\":[{\"id\":\"photo\",\"path\":\"photo.avif\",\"type\":\"image/avif\",\"size\":24,\"hash\":\"sha256:99fa2182f97726a156cf1b7b591a8988b928f7f8c6e1f32c9e0182bbcfce36fc\"}]}"
+      },
+      {
+        "name": "assets/images/photo.avif",
+        "base64": "AAAAGGZ0eXBoZWljAAAAAG1pZjFoZWlj"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "WARNING",
+      "atMost": "WARNING"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-ASSET-TYPE-MISMATCH",
+        "atLeast": "WARNING",
+        "atMost": "WARNING"
+      }
+    ]
+  }
+}

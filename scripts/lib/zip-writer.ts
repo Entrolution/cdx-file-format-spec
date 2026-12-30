@@ -45,6 +45,8 @@ export interface ZipEntryRecipe {
   nameBytesBase64?: string;
   /** Entry content as UTF-8 text (default: empty). */
   text?: string;
+  /** Entry content as base64, for a binary file. Overrides `text`. */
+  base64?: string;
   /** Compression method. Default `store`. `deflate` is non-deterministic across
    *  zlib builds — use it only where the assertion is on decompressed content.
    *  `zstd` (method 93) is permitted by Container §3.2 and RECOMMENDED there; it needs a
@@ -153,8 +155,8 @@ function u64(v: number): Buffer {
   return b;
 }
 
-function entryBytes(e: ZipEntryRecipe): Buffer {
-  return Buffer.from(e.text ?? '', 'utf8');
+export function entryBytes(e: ZipEntryRecipe): Buffer {
+  return e.base64 !== undefined ? Buffer.from(e.base64, 'base64') : Buffer.from(e.text ?? '', 'utf8');
 }
 
 function entryNameBytes(name: string | undefined, nameBytesBase64: string | undefined): Buffer {

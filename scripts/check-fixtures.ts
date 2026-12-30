@@ -37,7 +37,7 @@ import { isValidContentHash, algorithmOf, hashBytes, CanonicalizationError } fro
 import { isFileReference } from './lib/manifest-projection.js';
 import { createAjv } from './lib/ajv-utils.js';
 import { FIXTURE_CORPUS, caseJson } from './lib/fixture-corpus.js';
-import { buildZip } from './lib/zip-writer.js';
+import { buildZip, entryBytes } from './lib/zip-writer.js';
 import { readArchive, crcMatches, CODE } from './lib/zip-reader.js';
 import { CODE as DOC_CODE, documentVerdict } from './lib/document-verdict.js';
 import { ASSET_CODE } from './lib/asset-index.js';
@@ -223,9 +223,8 @@ console.log('\nFixture hash coherence:');
         continue;
       }
       const entry = c.recipe.entries.find((e) => e.name === ref.path);
-      // An entry with no `text` is a real ZERO-BYTE part — zip-writer stores `e.text ?? ''` —
-      // so its declared hash is comparable against the digest of the empty string. Only a
-      // reference whose target the archive omits entirely is uncomparable.
+      // An entry with no content is a real ZERO-BYTE part, so its declared hash is comparable.
+      // Only a reference whose target the archive omits entirely is uncomparable.
       if (entry === undefined) { declined.push(`${c.name}:${ref.where} (target absent)`); continue; }
       // Forward-looking: no document fixture manipulates its stored bytes today (the three
       // recipes that do are container-layer, which this loop never reaches). Kept so that
@@ -268,7 +267,7 @@ console.log('\nFixture hash coherence:');
         // deliberately tolerates it rather than reporting. An uncomputable digest is a limit of
         // this runtime, not an incoherent fixture, so it is declined here too. Uncaught it
         // would abort the whole gate and take checks 5-8, including BOTH oracles, with it.
-        actual = hashBytes(algorithmOf(ref.hash), Buffer.from(entry.text ?? '', 'utf8'));
+        actual = hashBytes(algorithmOf(ref.hash), entryBytes(entry));
       } catch (err) {
         // ONLY an uncomputable algorithm is declinable. Swallowing every throw would let a
         // future fault here be silently reclassified as one — the sibling call sites at

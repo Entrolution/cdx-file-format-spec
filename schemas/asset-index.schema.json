@@ -48,7 +48,7 @@
         "size": {
           "type": "integer",
           "minimum": 0,
-          "description": "File size in bytes"
+          "description": "File size in bytes, before any ZIP compression"
         },
         "hash": {
           "description": "Content hash",
@@ -68,7 +68,7 @@
         },
         "variants": {
           "type": "array",
-          "description": "Resolution variants (for images)",
+          "description": "Resolution variants (for images), each of the same type as the asset",
           "items": {
             "$ref": "#/$defs/imageVariant"
           }
@@ -92,7 +92,7 @@
         "size": {
           "type": "integer",
           "minimum": 0,
-          "description": "Variant file size in bytes"
+          "description": "Variant file size in bytes, before any ZIP compression"
         },
         "hash": {
           "description": "Content hash of the variant file, using the parent asset's hash algorithm. A renderer that selects a variant displays the variant, not the parent, so the variant carries its own integrity binding; it is verified on load (Asset Embedding §4.3) and attested transitively via the hash-pinned asset index (Security Extension §9.7).",

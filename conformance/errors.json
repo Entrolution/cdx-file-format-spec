@@ -1,7 +1,7 @@
 {
   "normative": false,
   "$comment": "NON-NORMATIVE. This vocabulary is a conformance-suite diagnostic aid, not part of the CDX specification. The specification mandates DISPOSITIONS (State Machine section 5.4) and lineage OUTCOMES (Provenance and Lineage section 3.3) \u2014 never error identifiers. A conforming implementation is free to use its own internal errors and map them to these codes in its conformance adapter; it is never required to adopt this vocabulary. A code sharpens a failure report and is never by itself the pass criterion for a MUST \u2014 the normative assertion is the `disposition` each entry records.",
-  "version": "0.20",
+  "version": "0.21",
   "specVersion": "0.1",
   "compatibilityPolicy": {
     "summary": "Codes are append-only and permanently stable once published.",
@@ -563,6 +563,20 @@
       "disposition": "WARNING",
       "dispositionClause": "Asset Embedding section 4.3 (\"Missing variants SHOULD produce a warning but MUST NOT prevent the image from being displayed\"), whose severity maps onto the WARNING disposition of State Machine section 5.4.",
       "note": "STATE-INVARIANT, and deliberately NOT the escalating CDX-E-PART-MISSING-BOUND row that a missing top-level asset earns. Asset Embedding section 4.3 requires the reader to fall back to the full-resolution image, so the document still renders exactly the content it asserts: the absence degrades resolution selection, it does not withhold bound material. A variant that IS present but mismatched is a different matter and is CDX-E-ASSET-HASH-MISMATCH."
+    },
+    "CDX-E-ASSET-SIZE-MISMATCH": {
+      "summary": "An asset's stored file, or an image variant's, does not have the `size` that the category index declares for it.",
+      "clause": "Asset Embedding section 11.1; State Machine section 5.4.2",
+      "disposition": "WARNING",
+      "dispositionClause": "State Machine section 5.4.2 (Asset or image variant whose size differs from its declared `size` \u2014 WARNING in every state)",
+      "note": "STATE-INVARIANT. The size is that of the file, not of its compressed ZIP entry. Independent of CDX-E-ASSET-HASH-MISMATCH: a file that fails both is reported under both."
+    },
+    "CDX-E-ASSET-TYPE-MISMATCH": {
+      "summary": "An asset's stored file, or an image variant's, is not of the MIME type that the category index declares for the asset.",
+      "clause": "Asset Embedding sections 4.3, 11.3; State Machine section 5.4.2",
+      "disposition": "WARNING",
+      "dispositionClause": "State Machine section 5.4.2 (Asset or image variant that is not of its declared MIME type \u2014 WARNING in every state)",
+      "note": "STATE-INVARIANT. Not reported for a declared type that Asset Embedding section 11.3 does not list."
     },
     "CDX-E-ASSET-INDEX-PATH-DIVERGENT": {
       "summary": "A declared `manifest.assets.<category>.index` path differs from the derived location `assets/<category>/index.json`.",

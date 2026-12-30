@@ -26,10 +26,11 @@ For a clean case (no findings) it confirms the archive is a readable ZIP whose
 manifest and referenced content part both parse as JSON and carry no duplicate key
 — so a "reject-everything" reader could not pass it.
 
-Usage: document_oracle.py check | classify | rules
+Usage: document_oracle.py check | classify [core] | rules | types
 """
 
 import ast
+import base64
 import hashlib
 import io
 import json
@@ -2476,9 +2477,9 @@ def asset_index_hash_mismatch(data, cd):
     return False
 
 
-def asset_hash_mismatch(data, cd):
-    """An asset's — or a present variant's — bytes differ from the index's declared hash.
-    A path listed under different hashes is `asset_index_unusable` instead."""
+def _listed_files(data, cd):
+    """(index entry, its type, stored bytes, whether its path is listed under different hashes)
+    of each asset and variant an index lists. An absent file is a different row."""
     cdm = cd_map(cd)
     for category in _asset_categories(data, cd):
         index = _asset_index(data, cd, category)
@@ -2486,23 +2487,101 @@ def asset_hash_mismatch(data, cd):
             continue
         conflicting = _conflicting_asset_paths(category, index)
         for a in _asset_entries(index):
-            targets = [(a.get("path"), a.get("hash"))]
-            if isinstance(a.get("variants"), list):
-                targets += [(v.get("path"), v.get("hash")) for v in a["variants"] if isinstance(v, dict)]
-            for path, declared in targets:
-                if not isinstance(path, str) or not is_valid_content_hash(declared):
+            variants = a.get("variants") if isinstance(a.get("variants"), list) else []
+            for entry in [a] + [v for v in variants if isinstance(v, dict)]:
+                if not isinstance(entry.get("path"), str):
                     continue
-                archive_path = _normalize_path(f"assets/{category}/{path}")
-                e = cdm.get(archive_path)
-                if e is None or archive_path in conflicting:
-                    continue  # each is a different row
-                raw = store_bytes(data, e)
-                if raw is None:
+                archive_path = _normalize_path(f"assets/{category}/{entry['path']}")
+                if archive_path not in cdm:
                     continue
-                real = _hash_of(declared.split(":", 1)[0], raw)
-                if real is not None and real != declared:
-                    return True
+                raw = store_bytes(data, cdm[archive_path])
+                if raw is not None:
+                    yield entry, a.get("type"), raw, archive_path in conflicting
+
+
+def asset_hash_mismatch(data, cd):
+    for entry, _, raw, conflicting in _listed_files(data, cd):
+        declared = entry.get("hash")
+        if not conflicting and is_valid_content_hash(declared):
+            real = _hash_of(declared.split(":", 1)[0], raw)
+            if real is not None and real != declared:
+                return True
     return False
+
+
+def asset_size_mismatch(data, cd):
+    for entry, _, raw, _ in _listed_files(data, cd):
+        size = entry.get("size")
+        if isinstance(size, (int, float)) and not isinstance(size, bool) and size != len(raw):
+            return True
+    return False
+
+
+def asset_type_mismatch(data, cd):
+    return any(isinstance(mime, str) and not _is_of_type(mime, raw) for _, mime, raw, _ in _listed_files(data, cd))
+
+
+# --- a file's declared type (Asset Embedding section 11.3) -----------------
+
+_SIGNATURES = {
+    "image/png": (b"\x89PNG\r\n\x1a\n",),
+    "image/jpeg": (b"\xff\xd8\xff",),
+    "font/woff2": (b"wOF2",),
+    "font/woff": (b"wOFF",),
+    "font/ttf": (b"\x00\x01\x00\x00",),
+    "font/otf": (b"\x00\x01\x00\x00", b"OTTO"),
+}
+
+
+def _is_of_type(mime, raw):
+    mime = mime.lower()
+    if mime in _SIGNATURES:
+        return raw.startswith(_SIGNATURES[mime])
+    if mime == "image/webp":
+        return raw[:4] + raw[8:12] == b"RIFFWEBP"
+    if mime == "image/avif":
+        box = int.from_bytes(raw[:4], "big")
+        brands = [raw[8:12]] + [raw[i:i + 4] for i in range(16, min(box, len(raw)) - 3, 4)]
+        return raw[4:8] == b"ftyp" and (b"avif" in brands or b"avis" in brands)
+    if mime == "image/svg+xml":
+        prefix, colon, local = (_first_element(raw) or "").partition(":")
+        return (prefix == "svg" and not colon) or (prefix != "" and local == "svg")
+    return True
+
+
+_XML_CLOSERS = {"<?": "?>", "<!--": "-->", '"': '"', "'": "'"}
+_XML_PROLOG = re.compile(r"[ \t\r\n]*(<\?|<!--|<!DOCTYPE)")
+_XML_DOCTYPE = re.compile(r"<\?|<!--|[\"'\[\]>]")
+_XML_ELEMENT = re.compile(r"[ \t\r\n]*<([^ \t\r\n/>]+)[ \t\r\n/>]")
+
+
+def _first_element(raw):
+    """The name of an XML file's first element, or None. The file need not be well formed."""
+    if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        text = raw.decode("utf-16", "replace")
+    else:
+        text = raw.removeprefix(b"\xef\xbb\xbf").decode("latin-1")
+    at = 0
+    in_doctype = in_subset = False
+    while True:
+        m = _XML_DOCTYPE.search(text, at) if in_doctype else _XML_PROLOG.match(text, at)
+        if m is None:
+            break
+        at = m.end()
+        token = m[m.lastindex or 0]
+        if token in _XML_CLOSERS:
+            at = text.find(_XML_CLOSERS[token], at)
+            if at < 0:
+                return None
+            at += len(_XML_CLOSERS[token])
+        elif token == "<!DOCTYPE":
+            in_doctype = True
+        elif token in "[]":
+            in_subset = token == "["
+        elif not in_subset:
+            in_doctype = False
+    m = None if in_doctype else _XML_ELEMENT.match(text, at)
+    return m[1] if m else None
 
 
 def asset_variant_missing(data, cd):
@@ -2981,6 +3060,8 @@ CONFIRMERS = {
     "CDX-E-ASSET-INDEX-HASH-MISMATCH": asset_index_hash_mismatch,
     "CDX-E-ASSET-HASH-MISMATCH": asset_hash_mismatch,
     "CDX-E-ASSET-VARIANT-MISSING": asset_variant_missing,
+    "CDX-E-ASSET-SIZE-MISMATCH": asset_size_mismatch,
+    "CDX-E-ASSET-TYPE-MISMATCH": asset_type_mismatch,
     "CDX-E-ASSET-INDEX-PATH-DIVERGENT": asset_index_path_divergent,
     "CDX-E-ASSET-REFERENCE-DANGLING": _asset_reference_findings,
     "CDX-E-PRESENTATION-HASH-MISMATCH": presentation_hash_mismatch,
@@ -3145,6 +3226,10 @@ def confirm_clean(name, data, tolerated=frozenset()):
         return "clean case asset or variant does not match its declared hash"
     if asset_variant_missing(data, cd):
         return "clean case lists an image variant the archive omits"
+    if asset_size_mismatch(data, cd):
+        return "clean case asset or variant is not of its declared size"
+    if asset_type_mismatch(data, cd):
+        return "clean case asset or variant is not of its declared type"
     if _asset_reference_findings(data, cd):
         return "clean case content references an asset that resolves to no registered asset"
     if presentation_hash_mismatch(data, cd):
@@ -3231,9 +3316,11 @@ def check_case(name, codes, data):
         else:
             failures.append(f"could not independently confirm {code} in case.cdx")
     # The suite's own comparison tolerates an unexpected finding (ADAPTER.md, Level 1).
-    if "CDX-E-ASSET-HASH-MISMATCH" not in codes and asset_hash_mismatch(data, cd):
-        failures.append("an asset does not match the hash its index declares, and the case does not expect "
-                        "CDX-E-ASSET-HASH-MISMATCH")
+    for code, declared in (("CDX-E-ASSET-HASH-MISMATCH", "hash"), ("CDX-E-ASSET-SIZE-MISMATCH", "size"),
+                           ("CDX-E-ASSET-TYPE-MISMATCH", "type")):
+        if code not in codes and CONFIRMERS[code](data, cd):
+            failures.append(f"an asset does not match the {declared} its index declares, and the case does not "
+                            f"expect {code}")
     # What a reader ignores leaves the document loadable, so all else must be clean.
     ignored = set(codes) - {"CDX-E-EXTENSION-OPTIONAL-UNSUPPORTED"}
     if ignored <= set(IGNORED_TYPE_CLASSES):
@@ -3400,6 +3487,10 @@ CLEAN_GUARD_CASES = (
      "an asset whose bytes do not match its declared hash"),
     ("warn-asset-variant-missing", "lists an image variant the archive omits",
      "a listed image variant the archive omits"),
+    ("warn-asset-size-mismatch", "asset or variant is not of its declared size",
+     "an asset one byte smaller than its declared size"),
+    ("warn-asset-type-mismatch", "asset or variant is not of its declared type",
+     "an SVG image declared as a PNG image"),
     ("warn-asset-reference-dangling", "references an asset that resolves to no registered asset",
      "content referencing an unregistered asset"),
     ("warn-presentation-hash-mismatch", "presentation layer does not match its declared hash",
@@ -3669,11 +3760,24 @@ def _altered(raw):
     return raw + b" "
 
 
+def _altered_in_place(raw):
+    return raw[:-1] + b" "
+
+
 def _relisted(raw):
     """An asset index with its first entry listed again under another hash."""
     index = json.loads(raw)
     index["assets"].append({**index["assets"][0], "hash": _PROBE_HASH})
     return json.dumps(index).encode("utf-8")
+
+
+def _declaring(**fields):
+    """An asset index whose first entry declares `fields`."""
+    def edit(raw):
+        index = json.loads(raw)
+        index["assets"][0].update(fields)
+        return json.dumps(index).encode("utf-8")
+    return edit
 
 
 def _unknown_block_and_mark(_raw):
@@ -3683,7 +3787,7 @@ def _unknown_block_and_mark(_raw):
 
 # (fixture, part edits, codes the case expects, how many are confirmed, failure fragment or None)
 CASE_PROBES = (
-    ("integrity-error-id-collision-distinct-assets", {"assets/images/fig2.svg": _altered},
+    ("integrity-error-id-collision-distinct-assets", {"assets/images/fig2.svg": _altered_in_place},
      ["CDX-E-ID-COLLISION"], 1, "does not match the hash its index declares"),
     ("positive-asset-variant-resolved", {"assets/images/fig1-4.svg": _altered},
      [], 0, "asset or variant does not match its declared hash"),
@@ -3702,6 +3806,12 @@ CASE_PROBES = (
     ("positive-asset-resolved", {}, ["CDX-E-NO-SUCH-CODE"], 0, "no independent confirmer"),
     ("positive-asset-resolved", {"assets/images/index.json": _relisted},
      ["CDX-E-ASSET-INDEX-UNUSABLE"], 1, None),
+    ("positive-asset-resolved", {"assets/images/index.json": _declaring(size=61)},
+     ["CDX-E-ASSET-INDEX-HASH-MISMATCH"], 1, "does not match the size its index declares"),
+    ("positive-asset-resolved", {"assets/images/index.json": _declaring(type="image/png")},
+     ["CDX-E-ASSET-INDEX-HASH-MISMATCH"], 1, "does not match the type its index declares"),
+    ("positive-asset-resolved", {"assets/images/index.json": _declaring(size="61", type=7)},
+     ["CDX-E-ASSET-INDEX-HASH-MISMATCH"], 1, None),
 )
 
 
@@ -3949,7 +4059,10 @@ def main():
                           "strings": sorted(ALLOWED_STRINGS), "fields": sorted(FIELD_NAMES),
                           "refusedInId": [c for c in range(sys.maxunicode + 1) if _refused_in_id(chr(c))]}))
         return
-    print("usage: document_oracle.py check | classify [core] | rules", file=sys.stderr)
+    if len(sys.argv) >= 2 and sys.argv[1] == "types":
+        print(json.dumps([_is_of_type(mime, base64.b64decode(raw)) for mime, raw in json.load(sys.stdin)]))
+        return
+    print("usage: document_oracle.py check | classify [core] | rules | types", file=sys.stderr)
     sys.exit(2)
 
 

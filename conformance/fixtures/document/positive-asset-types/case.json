@@ -1,0 +1,96 @@
+{
+  "description": "One file of each type that Asset Embedding section 11.3 lists, each declared correctly. An AVIF file may name its brand only among the compatible brands, and a `font/otf` file may hold TrueType outlines. A type that the section does not list is not checked: the last file is a PNG image declared as `application/octet-stream`.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document"
+  ],
+  "clause": "Asset Embedding section 11.3; State Machine section 5.4.2",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:5d69e5acc01e8b76df35531f9199eda7f594a972eec7d5718071842062fb39cc\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"assets\":{\"images\":{\"count\":6,\"totalSize\":1076,\"index\":\"assets/images/index.json\",\"hash\":\"sha256:7877f33c3de9e3558f44aac11e3314da630ce85970a62685ec8dcbc09804cc0d\"},\"fonts\":{\"count\":5,\"totalSize\":2768,\"index\":\"assets/fonts/index.json\",\"hash\":\"sha256:53cbabea628d4fc6260bf066c9bab34390477b0c2b69376095fdbde509ac38ba\"},\"embeds\":{\"count\":2,\"totalSize\":89,\"index\":\"assets/embeds/index.json\",\"hash\":\"sha256:2ce7ac63dabc570abf5d4b5c44aca07b9154573597027b481a83d7a45dc57c5b\"}}}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Asset Types\",\"creator\":\"A. Author\"}}"
+      },
+      {
+        "name": "assets/images/index.json",
+        "text": "{\"version\":\"0.1\",\"assets\":[{\"id\":\"png\",\"path\":\"dot.png\",\"type\":\"image/png\",\"size\":69,\"hash\":\"sha256:a32393543759cd58a1b5dbb5078eccd45fd69814cd60e3773e37e259f068e4ae\"},{\"id\":\"jpeg\",\"path\":\"dot.jpg\",\"type\":\"image/jpeg\",\"size\":287,\"hash\":\"sha256:2a5b5ee6a0b8ee03dd02f72ba69c0ba19b2bb5a2179a29ac9b72f9d944b19def\"},{\"id\":\"webp\",\"path\":\"dot.webp\",\"type\":\"image/webp\",\"size\":38,\"hash\":\"sha256:c9db2ae49b1e395faea1f7d1f09f7cc383207d53bf0fabd96dd0b3409480cba1\"},{\"id\":\"avif\",\"path\":\"dot.avif\",\"type\":\"image/avif\",\"size\":310,\"hash\":\"sha256:2bf7d22d3376a4a358bd68bee08778440911e18bd0037174f172f07445830e70\"},{\"id\":\"avif-compatible\",\"path\":\"dot-mif1.avif\",\"type\":\"image/avif\",\"size\":310,\"hash\":\"sha256:e4969ae890a19e661125db13fb836fd3ecab5c5fd737a5f32dc224bae66b877c\"},{\"id\":\"svg\",\"path\":\"fig1.svg\",\"type\":\"image/svg+xml\",\"size\":62,\"hash\":\"sha256:a5a035f4bdc412baf68e606049b8953e4295f276ce8e014b6e40e72c8e99bb86\"}]}"
+      },
+      {
+        "name": "assets/images/dot.png",
+        "base64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGM4IScHAAK2AQU0pnWqAAAAAElFTkSuQmCC"
+      },
+      {
+        "name": "assets/images/dot.jpg",
+        "base64": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDACgcHiMeGSgjISMtKygwPGRBPDc3PHtYXUlkkYCZlo+AjIqgtObDoKrarYqMyP/L2u71////m8H////6/+b9//j/2wBDASstLTw1PHZBQXb4pYyl+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAT/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAAAwX/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCYASg//9k="
+      },
+      {
+        "name": "assets/images/dot.webp",
+        "base64": "UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAdQjyLXo/+BiOh/AAA="
+      },
+      {
+        "name": "assets/images/dot.avif",
+        "base64": "AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADrbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQAAAEAAQAAAAEAAAETAAAAIwAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEAAGF2MDFDb2xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAAAAQAAAAEAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBAAwAAAAAE2NvbHJuY2x4AAEADQAGgAAAABdpcG1hAAAAAAAAAAEAAQQBAoMEAAAAK21kYXQSAAoIGAAGiAhoNCAyFR7Hh4VZ3///4sAAAJA1jjxnR0yXTA=="
+      },
+      {
+        "name": "assets/images/dot-mif1.avif",
+        "base64": "AAAAIGZ0eXBtaWYxAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADrbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQAAAEAAQAAAAEAAAETAAAAIwAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEAAGF2MDFDb2xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAAAAQAAAAEAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBAAwAAAAAE2NvbHJuY2x4AAEADQAGgAAAABdpcG1hAAAAAAAAAAEAAQQBAoMEAAAAK21kYXQSAAoIGAAGiAhoNCAyFR7Hh4VZ3///4sAAAJA1jjxnR0yXTA=="
+      },
+      {
+        "name": "assets/images/fig1.svg",
+        "text": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\"/>"
+      },
+      {
+        "name": "assets/fonts/index.json",
+        "text": "{\"version\":\"0.1\",\"assets\":[{\"id\":\"ttf\",\"path\":\"tiny.ttf\",\"type\":\"font/ttf\",\"size\":640,\"hash\":\"sha256:310bfc57f2d6bdcfdba3ff307dfe7843cdfe402883c98094d0bc52e9599b49eb\"},{\"id\":\"otf\",\"path\":\"tiny.otf\",\"type\":\"font/otf\",\"size\":620,\"hash\":\"sha256:de076391cdd3c778b3e63e60a628235ffe2a14d918fc9d324a33f03c7263a27d\"},{\"id\":\"otf-truetype\",\"path\":\"tiny-truetype.otf\",\"type\":\"font/otf\",\"size\":640,\"hash\":\"sha256:310bfc57f2d6bdcfdba3ff307dfe7843cdfe402883c98094d0bc52e9599b49eb\"},{\"id\":\"woff\",\"path\":\"tiny.woff\",\"type\":\"font/woff\",\"size\":588,\"hash\":\"sha256:e06bf117063fc0c12f042647c475e1b348fd30f9e493f88ab97475d3e7d6e4b6\"},{\"id\":\"woff2\",\"path\":\"tiny.woff2\",\"type\":\"font/woff2\",\"size\":280,\"hash\":\"sha256:00ec663df11f576e30a12c7e0c21d3a4cc8961507a6e6de8438d582979bbc0d4\"}]}"
+      },
+      {
+        "name": "assets/fonts/tiny.ttf",
+        "base64": "AAEAAAAKAIAAAwAgT1MvMkUgRJkAAAEoAAAAYGNtYXAADACUAAABkAAAADRnbHlmTde31gAAAcwAAAA0aGVhZChJO5wAAACsAAAANmhoZWEFFgFgAAAA5AAAACRobXR4AlgAMgAAAYgAAAAGbG9jYQAaAA0AAAHEAAAABm1heHAABAAGAAABCAAAACBuYW1lBJsRJwAAAgAAAABYcG9zdAAoAAAAAAJYAAAAJgABAAAAAQAAFmAFyV8PPPUAAwPoAAAAAOOffAAAAAAA4598AAAyAAABwgK8AAAAAwACAAAAAAAAAAEAAAMg/zgAAAH0ADIAMgHCAAEAAAAAAAAAAAAAAAAAAAABAAEAAAACAAQAAQAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAwH0AZAABQAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAPz8/PwAAAEEAQQMgAAAAAAMgAMgAAAAAAAAAAAAAAAAAAAAgAAAB9AAyAGQAAAAAAAIAAAADAAAAFAADAAEAAAAUAAQAIAAAAAQABAABAAAAQf//AAAAQf///8AAAQAAAAAAAAANABoAAAABADIAAAHCArwAAwAAMxEhETIBkAK8/UQAAAEAZAAAAZACvAADAAAzESERZAEsArz9RAAAAAADACoAAwABBAkAAQAIAAAAAwABBAkAAgAOAAgAAwABBAkABgAYABYAVABpAG4AeQBSAGUAZwB1AGwAYQByAFQAaQBuAHkALQBSAGUAZwB1AGwAYQByAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAACQAAA=="
+      },
+      {
+        "name": "assets/fonts/tiny.otf",
+        "base64": "T1RUTwAJAIAAAwAQQ0ZGIFu3W4wAAAIMAAAAV09TLzJFIESZAAABAAAAAGBjbWFwAAwAlAAAAbgAAAA0aGVhZChJO5wAAACcAAAANmhoZWEFFgFgAAAA1AAAACRobXR4AlgAMgAAAmQAAAAGbWF4cAACUAAAAAD4AAAABm5hbWUEmxEnAAABYAAAAFhwb3N0AAMAAAAAAewAAAAgAAEAAAABAAA8ZWLSXw889QADA+gAAAAA4598AAAAAADjn3wAADIAAAHCArwAAAADAAIAAAAAAAAAAQAAAyD/OAAAAfQAMgAyAcIAAQAAAAAAAAAAAAAAAAAAAAEAAFAAAAIAAAADAfQBkAAFAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAA/Pz8/AAAAQQBBAyAAAAAAAyAAyAAAAAAAAAAAAAAAAAAAACAAAAAAAAMAKgADAAEECQABAAgAAAADAAEECQACAA4ACAADAAEECQAGABgAFgBUAGkAbgB5AFIAZQBnAHUAbABhAHIAVABpAG4AeQAtAFIAZQBnAHUAbABhAHIAAAACAAAAAwAAABQAAwABAAAAFAAEACAAAAAEAAQAAQAAAEH//wAAAEH////AAAEAAAAAAAMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAQBAAEBAQ1UaW55LVJlZ3VsYXIAAQEBEvgbAr2L+Fb5UAXBD4viEsQRAAEBAQVUaW55AAAAACIAAgEBDRn4iL0W+VD4JP1QBw74iO8W+VD3wP1QBw4AAfQAMgBkAAA="
+      },
+      {
+        "name": "assets/fonts/tiny-truetype.otf",
+        "base64": "AAEAAAAKAIAAAwAgT1MvMkUgRJkAAAEoAAAAYGNtYXAADACUAAABkAAAADRnbHlmTde31gAAAcwAAAA0aGVhZChJO5wAAACsAAAANmhoZWEFFgFgAAAA5AAAACRobXR4AlgAMgAAAYgAAAAGbG9jYQAaAA0AAAHEAAAABm1heHAABAAGAAABCAAAACBuYW1lBJsRJwAAAgAAAABYcG9zdAAoAAAAAAJYAAAAJgABAAAAAQAAFmAFyV8PPPUAAwPoAAAAAOOffAAAAAAA4598AAAyAAABwgK8AAAAAwACAAAAAAAAAAEAAAMg/zgAAAH0ADIAMgHCAAEAAAAAAAAAAAAAAAAAAAABAAEAAAACAAQAAQAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAwH0AZAABQAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAPz8/PwAAAEEAQQMgAAAAAAMgAMgAAAAAAAAAAAAAAAAAAAAgAAAB9AAyAGQAAAAAAAIAAAADAAAAFAADAAEAAAAUAAQAIAAAAAQABAABAAAAQf//AAAAQf///8AAAQAAAAAAAAANABoAAAABADIAAAHCArwAAwAAMxEhETIBkAK8/UQAAAEAZAAAAZACvAADAAAzESERZAEsArz9RAAAAAADACoAAwABBAkAAQAIAAAAAwABBAkAAgAOAAgAAwABBAkABgAYABYAVABpAG4AeQBSAGUAZwB1AGwAYQByAFQAaQBuAHkALQBSAGUAZwB1AGwAYQByAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAACQAAA=="
+      },
+      {
+        "name": "assets/fonts/tiny.woff",
+        "base64": "d09GRgABAAAAAAJMAAoAAAAAAoAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAABPUy8yAAABZAAAACkAAABgRSBEmWNtYXAAAAGYAAAAKQAAADQADACUZ2x5ZgAAAcwAAAAvAAAANE3Xt9ZoZWFkAAAA9AAAADYAAAA2KEk7nGhoZWEAAAEsAAAAIAAAACQFFgFgaG10eAAAAZAAAAAGAAAABgJYADJsb2NhAAABxAAAAAYAAAAGABoADW1heHAAAAFMAAAAFgAAACAABAAGbmFtZQAAAfwAAABAAAAAWASbESdwb3N0AAACPAAAAA8AAAAmACgAAAABAAAAAQAAFmAFyV8PPPUAAwPoAAAAAOOffAAAAAAA4598AAAyAAABwgK8AAAAAwACAAAAAAAAeJxjYGRgYFb4b8HAwPiFwYjBiPEQA1AEBTACAFfTA3p4nGNgZGBgYGJgYQDRIBYaAAABEgALAAB4nGNgZvzCOIGBlYGFgTBgRObYAwGQcmRwZFYA8YHkCTT1QHEA2k8EQAAAAAH0ADIAZAAAeJxjYGBgYmBgYAZiESDJCKZZGBSANAsQgviO//9DyP8HwHwGAFKXBp0AAAAAAAANABoAAHicY2BkMGJgYDzEtIeBmYHBWFBR0IhxAtOevy5AQYYUIDEBIZPCqAOWAQDhGgmtAHicY2BgYGbQAmJGFk4GRgYOBgYom4mBD8iDsNkYJBjEGEIYMhnyGCoZghhSGdIZShlyGBIZiuCiuqjiAP9cCc94nGNgYsAPQPIqAACeACkA"
+      },
+      {
+        "name": "assets/fonts/tiny.woff2",
+        "base64": "d09GMgABAAAAAAEYAAoAAAAAAoQAAADSAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAABmAANAo4QAE2AiQDBgsGAAQgBVgHJhvRARAeh3EssqSzYvUWD/3fm3fezG5qxUrBz6ngAVzBNA4tWEg+pYv34xvebyze5gzjGkeGpGQoQ/4D47jB8UTTIDLOmI80DzwO6aCDx7A8PCuvfJQxibGBEg3I+RlcktyD3PMBANgDDYlNKbCp7KGUwOUUHAsADRQaZjEPKBCiamGwpMWuH/dGPfVAIHh4u09bOfmfzfyDz8drcDriqfVIDQS5N42Y6HTxJAAAMesRQFMCsOrSsRQ1J8yCNctmJ0O7tl0p46mQTnO7EDuByn8cAQ=="
+      },
+      {
+        "name": "assets/embeds/index.json",
+        "text": "{\"version\":\"0.1\",\"assets\":[{\"id\":\"csv\",\"path\":\"totals.csv\",\"type\":\"text/csv\",\"size\":20,\"hash\":\"sha256:3775e807a4b74a4a3e430f123846e9e0520177283a2652397286595a595ee298\"},{\"id\":\"unlabelled\",\"path\":\"scan.bin\",\"type\":\"application/octet-stream\",\"size\":69,\"hash\":\"sha256:a32393543759cd58a1b5dbb5078eccd45fd69814cd60e3773e37e259f068e4ae\"}]}"
+      },
+      {
+        "name": "assets/embeds/totals.csv",
+        "text": "quarter,total\nQ1,12\n"
+      },
+      {
+        "name": "assets/embeds/scan.bin",
+        "base64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGM4IScHAAK2AQU0pnWqAAAAAElFTkSuQmCC"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "IGNORE",
+      "atMost": "IGNORE"
+    },
+    "findings": []
+  }
+}

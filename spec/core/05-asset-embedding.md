@@ -66,8 +66,8 @@ Each asset category declared in the manifest MUST have its own index file locate
 |-------|------|----------|-------------|
 | `id` | string | Yes | Unique identifier for referencing |
 | `path` | string | Yes | File path relative to category directory |
-| `type` | string | Yes | MIME type |
-| `size` | integer | Yes | File size in bytes |
+| `type` | string | Yes | MIME type (section 11.3) |
+| `size` | integer | Yes | File size in bytes, before any ZIP compression |
 | `hash` | string | Yes | Content hash |
 | `metadata` | object | No | Type-specific metadata |
 
@@ -155,6 +155,8 @@ For responsive images, multiple resolutions can be provided:
 ```
 
 **Variant integrity**: Each variant carries its own `hash`, computed with the parent asset's hash algorithm. A renderer selects a variant by display size (below), so the variant — not the parent — is what a viewer sees; without its own binding a swapped variant would substitute displayed content while the parent hash, the document ID, and any signature all still verify. Implementations MUST verify a variant's bytes against its `hash` before displaying it, applying the same state-keyed disposition as any asset hash (section 8.1): a mismatch is a WARNING in `draft`/`review` and an INTEGRITY-ERROR in `frozen`/`published`. Variant hashes ride in the asset index, which is itself hash-pinned by the manifest and bound into a manifest-covering signature (section 3.1), so a variant is tamper-evident on a signed document.
+
+**Variant type**: A variant MUST be of the same type as its asset (section 11.3).
 
 **Variant selection**: Renderers SHOULD select the variant closest to the display size. If displaying at 800px width, the 640px variant would be used (or the 1280px variant if the renderer prefers to scale down rather than up). If no variant is a good match, fall back to the full-resolution image.
 
@@ -443,7 +445,7 @@ Identical assets (same hash) SHOULD be stored only once:
 ### 11.1 Required Validation
 
 1. All referenced assets exist in archive
-2. MIME types match file contents
+2. MIME types match file contents (section 11.3)
 3. Hashes verify correctly
 4. Sizes match actual file sizes
 
@@ -452,6 +454,26 @@ Identical assets (same hash) SHOULD be stored only once:
 1. Images are valid and can be decoded
 2. Fonts are valid and contain declared glyphs
 3. Embedded files are not malicious
+
+### 11.3 Declared Types
+
+A reader MUST check the type of every asset and image variant that an asset category's index lists. A file is of its declared type when it meets the condition for that type:
+
+| MIME Type | Condition |
+|-----------|-----------|
+| `image/avif` | The file starts with an `ftyp` box that lists `avif` or `avis` as its major brand or a compatible brand |
+| `image/webp` | Bytes 0–3 are `RIFF`, and bytes 8–11 are `WEBP` |
+| `image/png` | The file starts with the bytes `89 50 4E 47 0D 0A 1A 0A` |
+| `image/jpeg` | The file starts with the bytes `FF D8 FF` |
+| `image/svg+xml` | The first element is `svg`, with or without a namespace prefix |
+| `font/woff2` | The file starts with `wOF2` |
+| `font/woff` | The file starts with `wOFF` |
+| `font/ttf` | The file starts with the bytes `00 01 00 00` |
+| `font/otf` | The file starts with the bytes `00 01 00 00` or with `OTTO` |
+
+In an SVG file, a byte order mark, an XML declaration, white space, comments, processing instructions and a document type declaration can come before the first element.
+
+A reader does not check a file of any other declared type. A file that meets its condition can still fail to decode (section 11.2).
 
 ## 12. Examples
 

@@ -1,0 +1,46 @@
+{
+  "description": "An asset declared as `image/svg+xml` holds an HTML page. The page contains an `svg` element, but that is not its first element.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document"
+  ],
+  "clause": "Asset Embedding section 11.3; State Machine section 5.4.2",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:d4f68c68e67a9fff2870e84432e4e7572cc3ff2a8a784522d08298317bf52a4e\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"assets\":{\"images\":{\"count\":1,\"totalSize\":104,\"index\":\"assets/images/index.json\",\"hash\":\"sha256:5e00ebb903232e7b638e4f45ec3c22fa6ac2ea03127c9ffdad98b16cd10a1be5\"}}}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"image\",\"id\":\"img1\",\"src\":\"assets/images/fig1.svg\",\"alt\":\"Figure 1\"}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"HTML Declared as SVG\",\"creator\":\"A. Author\"}}"
+      },
+      {
+        "name": "assets/images/index.json",
+        "text": "{\"version\":\"0.1\",\"assets\":[{\"id\":\"fig1\",\"path\":\"fig1.svg\",\"type\":\"image/svg+xml\",\"size\":104,\"hash\":\"sha256:b5dde214994e713daaa7548caaf3f077f7e6c4bcc954831aeb336a64875abad3\"}]}"
+      },
+      {
+        "name": "assets/images/fig1.svg",
+        "text": "<!DOCTYPE html>\n<html><body><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\"/></body></html>"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "WARNING",
+      "atMost": "WARNING"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-ASSET-TYPE-MISMATCH",
+        "atLeast": "WARNING",
+        "atMost": "WARNING"
+      }
+    ]
+  }
+}

@@ -7,7 +7,7 @@
  *   - Loading each declared category's index from the DERIVED path (05 §3.1);
  *   - the three-step hash chain of 05 §8.1 — the index file against
  *     `manifest.assets[<category>].hash`, then each asset and each image variant against
- *     its own `hash` in the index;
+ *     its own `hash` in the index, and the `size` and type declared for it;
  *   - the presence of every asset the index lists;
  *   - producing the raw index TEXTS the document-ID recompute needs
  *     (`DocumentParts.assetIndexes`) and the resolved path→hash map the content walk and
@@ -47,6 +47,7 @@
 
 import { findEntry, hasEntry, type PartLoad } from './part-loader.js';
 import { inflateEntry, type ArchiveEntry } from './zip-reader.js';
+import { isOfDeclaredType } from './asset-type.js';
 import {
   buildAssetMap,
   isPlainObject,
@@ -64,6 +65,8 @@ export const ASSET_CODE = {
   ASSET_INDEX_HASH_MISMATCH: 'CDX-E-ASSET-INDEX-HASH-MISMATCH',
   ASSET_HASH_MISMATCH: 'CDX-E-ASSET-HASH-MISMATCH',
   ASSET_VARIANT_MISSING: 'CDX-E-ASSET-VARIANT-MISSING',
+  ASSET_SIZE_MISMATCH: 'CDX-E-ASSET-SIZE-MISMATCH',
+  ASSET_TYPE_MISMATCH: 'CDX-E-ASSET-TYPE-MISMATCH',
   ASSET_INDEX_PATH_DIVERGENT: 'CDX-E-ASSET-INDEX-PATH-DIVERGENT',
   // A malformed `manifest.assets` declaration is a mistyped required manifest field
   // (§5.4.2), which these two published codes already name — `assetCategory` requires
@@ -166,6 +169,7 @@ export function verifyAssetIndexes(
     return { indexTexts, assetMap: new Map(), unresolvable, findings };
   }
 
+  const listings = new Map<string, Listing[]>();
   for (const category of Object.keys(assets)) {
     const declared = assets[category];
     const indexPath = derivedIndexPath(category);
@@ -232,7 +236,7 @@ export function verifyAssetIndexes(
     // let a tampered one escape the row by ALSO being malformed.
     const declaredIndexHash = isPlainObject(declared) ? declared.hash : undefined;
     if (isValidContentHash(declaredIndexHash)) {
-      const actual = hashOrNull(declaredIndexHash, index.bytes);
+      const actual = hashOrNull(algorithmOf(declaredIndexHash), index.bytes);
       if (actual !== null && actual !== declaredIndexHash) {
         findings.push({
           code: ASSET_CODE.ASSET_INDEX_HASH_MISMATCH,
@@ -278,11 +282,12 @@ export function verifyAssetIndexes(
     // per-asset hashes it carries are still checkable, and reporting both defects is more
     // informative than reporting the outer one alone. It does mean a tampered index can
     // make honest assets look wrong — which is exactly why the index hash is reported too.
+    const conflictingPaths = conflictingPathsIn(category, index.value.assets);
     for (const asset of index.value.assets) {
-      if (!isPlainObject(asset)) continue;
-      verifyAssetEntry(category, asset, entries, bytes, findings, conflictingPathsIn(category, index.value.assets));
+      if (isPlainObject(asset)) listFiles(category, asset, entries, findings, conflictingPaths, listings);
     }
   }
+  for (const [archivePath, listed] of listings) checkStoredFile(archivePath, listed, entries, bytes, findings);
 
   // `buildAssetMap` is the SINGLE definition of the path→hash mapping (canonicalize.ts), so
   // it is called rather than re-derived. It rejects an index whose entries carry a malformed
@@ -344,15 +349,41 @@ function conflictingPathsIn(category: string, entries: readonly unknown[]): Set<
   return conflicting;
 }
 
-/** Verify one index entry's bytes, and those of every image variant it declares. */
-function verifyAssetEntry(
+/** `compute`, run once for each key. */
+function remember<T>(compute: (key: string) => T): (key: string) => T {
+  const known = new Map<string, T>();
+  return (key) => {
+    if (!known.has(key)) known.set(key, compute(key));
+    return known.get(key) as T;
+  };
+}
+
+/** What one index entry declares of a stored file. */
+interface Listing {
+  declared: Record<string, unknown>;
+  /** In lower case. */
+  type: string | undefined;
+  /** The path is listed under different hashes, so its hash is not compared. */
+  conflicting: boolean;
+  label: string;
+}
+
+/** Add an index entry and its image variants to `listings`, by archive path. */
+function listFiles(
   category: string,
   asset: Record<string, unknown>,
   entries: readonly ArchiveEntry[],
-  bytes: Buffer,
   findings: AssetFinding[],
   conflictingPaths: ReadonlySet<string>,
+  listings: Map<string, Listing[]>,
 ): void {
+  const type = typeof asset.type === 'string' ? asset.type.toLowerCase() : undefined;
+  const list = (archivePath: string, declared: Record<string, unknown>, label: string): void => {
+    const listing = { declared, type, conflicting: conflictingPaths.has(archivePath), label };
+    const others = listings.get(archivePath);
+    if (others) others.push(listing);
+    else listings.set(archivePath, [listing]);
+  };
   const label = typeof asset.id === 'string' ? asset.id : String(asset.path ?? '?');
 
   if (typeof asset.path === 'string') {
@@ -375,8 +406,8 @@ function verifyAssetEntry(
           detail: `asset "${label}" in category "${category}" is listed in the index but absent from the archive`,
         });
       }
-    } else if (isValidContentHash(asset.hash) && !conflictingPaths.has(archivePath)) {
-      compareStoredHash(archivePath, asset.hash, entries, bytes, findings, `asset "${label}" in category "${category}"`);
+    } else {
+      list(archivePath, asset, `asset "${label}" in category "${category}"`);
     }
   }
 
@@ -396,24 +427,24 @@ function verifyAssetEntry(
       });
       continue;
     }
-    if (isValidContentHash(variant.hash) && !conflictingPaths.has(variantPath)) {
-      // A variant that IS present must match its own hash: 05 §4.3 makes the variant, not
-      // the parent, what a viewer actually sees, so an unbound swap would substitute
-      // displayed content while the parent hash, the document ID and every signature still
-      // verify.
-      compareStoredHash(variantPath, variant.hash, entries, bytes, findings, `variant "${variant.path}" of asset "${label}"`);
-    }
+    // A variant that IS present must match its own hash: 05 §4.3 makes the variant, not
+    // the parent, what a viewer actually sees, so an unbound swap would substitute
+    // displayed content while the parent hash, the document ID and every signature still
+    // verify.
+    list(variantPath, variant, `variant "${variant.path}" of asset "${label}"`);
   }
 }
 
-/** Hash an archive entry's stored bytes and report a mismatch against `declared`. */
-function compareStoredHash(
+/**
+ * Compare a stored file with the hash, size and type that each entry listing it declares.
+ * The file is read once, and hashed once per algorithm: an index can list one file many times.
+ */
+function checkStoredFile(
   archivePath: string,
-  declared: string,
+  listings: readonly Listing[],
   entries: readonly ArchiveEntry[],
   bytes: Buffer,
   findings: AssetFinding[],
-  label: string,
 ): void {
   const entry = findEntry(entries, archivePath);
   if (entry === undefined) return;
@@ -436,25 +467,45 @@ function compareStoredHash(
     // module double-reporting it under an asset code that would misdescribe it.
     return;
   }
-  const actual = hashOrNull(declared, stored);
-  if (actual !== null && actual !== declared) {
-    findings.push({
-      code: ASSET_CODE.ASSET_HASH_MISMATCH,
-      where: archivePath,
-      detail: `${label} hashes to ${actual}, not the declared ${declared}`,
-    });
+  const hashBy = remember((algorithm) => hashOrNull(algorithm, stored));
+  const isOfType = remember((type) => isOfDeclaredType(type, stored));
+  for (const { declared, type, conflicting, label } of listings) {
+    if (!conflicting && isValidContentHash(declared.hash)) {
+      const actual = hashBy(algorithmOf(declared.hash));
+      if (actual !== null && actual !== declared.hash) {
+        findings.push({
+          code: ASSET_CODE.ASSET_HASH_MISMATCH,
+          where: archivePath,
+          detail: `${label} hashes to ${actual}, not the declared ${declared.hash}`,
+        });
+      }
+    }
+    if (typeof declared.size === 'number' && declared.size !== stored.length) {
+      findings.push({
+        code: ASSET_CODE.ASSET_SIZE_MISMATCH,
+        where: archivePath,
+        detail: `${label} is ${stored.length} bytes long, not the declared ${declared.size}`,
+      });
+    }
+    if (type !== undefined && !isOfType(type)) {
+      findings.push({
+        code: ASSET_CODE.ASSET_TYPE_MISMATCH,
+        where: archivePath,
+        detail: `${label} is not of the declared type ${type}`,
+      });
+    }
   }
 }
 
 /**
- * Digest `data` under the algorithm named by `declared`'s own prefix, or null when this
- * runtime cannot compute it (blake3). An uncomputable algorithm makes the hash
- * INDETERMINATE — not a mismatch and not clean — so the caller emits nothing, the same
- * treatment the content part's file hash gets (document-verdict.ts).
+ * Digest `data` under `algorithm`, or null when this runtime cannot compute it (blake3).
+ * An uncomputable algorithm makes the hash INDETERMINATE — not a mismatch and not clean —
+ * so the caller emits nothing, the same treatment the content part's file hash gets
+ * (document-verdict.ts).
  */
-function hashOrNull(declared: string, data: Buffer): string | null {
+function hashOrNull(algorithm: string, data: Buffer): string | null {
   try {
-    return hashBytes(algorithmOf(declared), data);
+    return hashBytes(algorithm, data);
   } catch (err) {
     if (!(err instanceof CanonicalizationError)) throw err;
     return null;

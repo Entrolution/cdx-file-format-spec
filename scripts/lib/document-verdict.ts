@@ -55,7 +55,7 @@
  * SCOPE (B1b-3b-2, Tier 3 part 3): the hash-BOUND material outside the content part —
  *   - asset categories (asset-index.ts): each category's index is loaded from its DERIVED
  *     path (05 §3.1) and hash-verified, then every asset and image variant it lists is
- *     verified against its own hash and checked for presence (05 §8.1). A category whose
+ *     checked for presence and against its own hash, size and type (05 §11.1). A category whose
  *     index cannot be loaded is INDETERMINATE, which suspends both its asset references and
  *     the document-ID recompute rather than reporting defects the document may not have;
  *   - the document-ID recompute now RECEIVES those index texts. Before this slice it passed
@@ -84,10 +84,8 @@
  *     Content Anchor URIs, plus the ContentAnchor objects of the out-of-hash annotation
  *     layers. Out-of-bounds WARNs; the structural arm carries no disposition, because
  *     §7.2's severity table does not tabulate it.
- * Still deferred: the declared-MIME-mismatch row (§5.4.2 row for 05 §11.1, which needs
- * magic-byte sniffing), asset `size` against actual bytes (05 §11.1 item 4, no §5.4.2 row),
- * the manifest/file presentation `type` agreement (04 §13.3, likewise no row), and 04 §13.5's
- * precise-layout coverage gap.
+ * Still deferred: the manifest/file presentation `type` agreement (04 §13.3, no row), and 04
+ * §13.5's precise-layout coverage gap.
  * Every FROZEN/PUBLISHED INTEGRITY-ERROR escalation is B3.
  * The disposition VALUES are authoritative in errors.json, never invented here.
  */

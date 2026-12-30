@@ -1,5 +1,5 @@
 {
-  "description": "The index file's stored bytes (one `size` field edited) do not match the hash the manifest declares for the category. Asset Embedding §8.1 step 3 makes `manifest.assets.<category>.hash` the index's declared hash, and §3.1 makes that one hash the transitive anchor for the whole category. The `manifest.id` here is recomputed over the TAMPERED index text — the bytes that actually enter the id basis — so the fixture isolates the index-hash row instead of also tripping the document-ID row.",
+  "description": "The index file's stored bytes (one `id` field edited) do not match the hash the manifest declares for the category. Asset Embedding §8.1 step 3 makes `manifest.assets.<category>.hash` the index's declared hash, and §3.1 makes that one hash the transitive anchor for the whole category.",
   "layer": "document",
   "requires": [
     "container",
@@ -22,7 +22,7 @@
       },
       {
         "name": "assets/images/index.json",
-        "text": "{\"version\":\"0.1\",\"assets\":[{\"id\":\"fig1\",\"path\":\"fig1.svg\",\"type\":\"image/svg+xml\",\"size\":63,\"hash\":\"sha256:a5a035f4bdc412baf68e606049b8953e4295f276ce8e014b6e40e72c8e99bb86\"}]}"
+        "text": "{\"version\":\"0.1\",\"assets\":[{\"id\":\"fig2\",\"path\":\"fig1.svg\",\"type\":\"image/svg+xml\",\"size\":62,\"hash\":\"sha256:a5a035f4bdc412baf68e606049b8953e4295f276ce8e014b6e40e72c8e99bb86\"}]}"
       },
       {
         "name": "assets/images/fig1.svg",

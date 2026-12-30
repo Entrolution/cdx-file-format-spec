@@ -35,9 +35,11 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { execFileSync } from 'child_process';
+import { deflateRawSync } from 'zlib';
 import { buildZip, type ZipEntryRecipe } from './lib/zip-writer.js';
 import { readArchive } from './lib/zip-reader.js';
 import { documentVerdict, type ReaderSupport } from './lib/document-verdict.js';
+import { isOfDeclaredType } from './lib/asset-type.js';
 import { loadSchema } from './lib/ajv-utils.js';
 import { classifyContent, deriveContentVocabulary, supportedVocabulary } from './lib/content-classifier.js';
 import { collectConfigFileReferences, scanConfigFileReferences } from './lib/manifest-projection.js';
@@ -343,6 +345,157 @@ test("a stored variant is checked against its own hash, not only the full-size i
   ]);
   assert.ok(codesWithVariantHash(`sha256:${'0'.repeat(64)}`).has('CDX-E-ASSET-HASH-MISMATCH'));
   assert.ok(!codesWithVariantHash(FIG1_HASH).has('CDX-E-ASSET-HASH-MISMATCH'));
+});
+
+// --- the declared type and size of an asset file (05 §11.1, §11.3) -----------
+
+const latin1 = (text: string): Buffer => Buffer.from(text, 'latin1');
+const utf16be = (text: string): Buffer => Buffer.from(`\ufeff${text}`, 'utf16le').swap16();
+const ftyp = (size: number, major: string, ...compatible: string[]): Buffer => {
+  const box = latin1(`....ftyp${major}\0\0\0\0${compatible.join('')}`);
+  box.writeUInt32BE(size);
+  return box;
+};
+
+const TYPE_CASES: [type: string, file: Buffer, matches: boolean][] = [
+  ['image/avif', ftyp(16, 'avif'), true],
+  ['image/avif', ftyp(16, 'avis'), true],
+  ['image/avif', ftyp(24, 'mif1', 'miaf', 'avis'), true],
+  ['image/avif', ftyp(16, 'mif1', 'avif'), false], // past the end of the box
+  ['image/avif', ftyp(99, 'mif1', 'avif'), true],
+  ['image/avif', ftyp(20, 'mif1', 'avi'), false],
+  ['image/avif', ftyp(24, 'mif1', 'xxav', 'ifxx'), false],
+  ['image/avif', latin1('....ftyp....avif'), false], // the version of the major brand
+  ['image/avif', latin1('....ftypavi'), false],
+  ['image/avif', latin1('ftypavif'), false],
+  ['image/webp', latin1('RIFF\0\0\0\0WEBPVP8 '), true],
+  ['image/webp', latin1('RIFF\0\0\0\0WAVEfmt '), false],
+  ['image/webp', latin1('....\0\0\0\0WEBP'), false],
+  ['image/png', latin1('\x89PNG\r\n\x1a\n'), true],
+  ['image/png', latin1('\x89PNG\n\x1a\n'), false],
+  ['image/png', latin1(''), false],
+  ['image/PNG', latin1('GIF89a'), false],
+  ['image/jpeg', latin1('\xff\xd8\xff\xe1'), true],
+  ['image/jpeg', latin1('\xff\xd8'), false],
+  ['font/woff2', latin1('wOF2'), true],
+  ['font/woff2', latin1('wOFF'), false],
+  ['font/woff', latin1('wOFF'), true],
+  ['font/woff', latin1('wOF2'), false],
+  ['font/ttf', latin1('\0\x01\0\0'), true],
+  ['font/ttf', latin1('OTTO'), false],
+  ['font/otf', latin1('OTTO'), true],
+  ['font/otf', latin1('\0\x01\0\0'), true],
+  ['font/otf', latin1('ttcf'), false],
+  ['image/gif', latin1('not a GIF'), true], // not a type that §11.3 lists
+  ['application/pdf', latin1(''), true],
+  ...([
+    ['<svg/>', true],
+    ['<svg>', true],
+    [' \t\r\n<svg\n/>', true],
+    ['<s:svg/>', true],
+    ['<!-- <html> > --><svg/>', true],
+    ['<!--><svg/>', false],
+    ['<?a ?><?b > ?><svg/>', true],
+    ['<!DOCTYPE svg><svg/>', true],
+    ['<!DOCTYPE svg SYSTEM "a>b"><svg/>', true],
+    ["<!DOCTYPE svg [<!ENTITY a ']>\"'>]><svg/>", true],
+    ['<!DOCTYPE svg [<!-- it\'s ]> --><?p ]>"?>] ><svg/>', true],
+    ['<!DOCTYPE svg [<!ENTITY a "b">><svg/>', false],
+    ['<!DOCTYPE svg [<!-- ]> <svg/>', false],
+    ['<!DOCTYPE svg "><svg/>', false],
+    ['<?xml <svg/>', false],
+    ['<?><svg/>', false],
+    ['<?><?x?><svg/>', true],
+    ['text<svg/>', false],
+    ['xsvg/>', false],
+    ['<html><svg/></html>', false],
+    ['<!doctype html><svg/>', false],
+    ['</svg>', false],
+    ['< svg/>', false],
+    ['<svg', false],
+    ['<svgs/>', false],
+    ['<SVG/>', false],
+    ['<:svg/>', false],
+    ['<a:b:svg/>', false],
+    ['<svg:a/>', false],
+    ['\x1f\x8b\x08', false], // gzip
+    ['', false],
+  ] as const).flatMap(([text, matches]): [string, Buffer, boolean][] => [
+    ['image/svg+xml', latin1(text), matches],
+    ['image/svg+xml', latin1(`\xef\xbb\xbf${text}`), matches],
+    ['image/svg+xml', utf16be(text), matches],
+    ['image/svg+xml', Buffer.concat([Buffer.from(`\ufeff${text}`, 'utf16le'), latin1('x')]), matches],
+  ]),
+  ['image/svg+xml', Buffer.from('\ufeff<!-- \u2d2d\u2d2d\u3e3e<html> --><svg/>', 'utf16le'), true],
+  ['image/svg+xml', Buffer.from('\ufeff\u3c3csvg/>', 'utf16le'), false],
+];
+
+test("a file's type is recognized from its contents, by both readers", () => {
+  const oracle = path.join(__dirname, '..', 'conformance', 'oracles', 'document_oracle.py');
+  const input = JSON.stringify(TYPE_CASES.map(([type, file]) => [type, file.toString('base64')]));
+  const answers = JSON.parse(execFileSync('python3', [oracle, 'types'], { input, encoding: 'utf8' })) as boolean[];
+  assert.equal(answers.length, TYPE_CASES.length);
+  TYPE_CASES.forEach(([type, file, matches], i) => {
+    const what = `${type} ${JSON.stringify(file.toString('latin1'))}`;
+    assert.equal(isOfDeclaredType(type, file), matches, what);
+    assert.equal(answers[i], matches, `the Python reader: ${what}`);
+  });
+});
+
+test('a crafted asset does not hold up a reader', () => {
+  const svg = Buffer.from(`<!DOCTYPE svg [${' '.repeat(4 << 20)}]><svg/>`);
+  const file = { path: 'a.svg', size: svg.length, hash: `sha256:${createHash('sha256').update(svg).digest('hex')}` };
+  const cpuTime = (assets: unknown[]): number => {
+    const start = process.cpuUsage();
+    codesFor([
+      { name: 'manifest.json', text: manifest({ assets: imagesCategory }) },
+      ...body(),
+      { name: 'assets/images/index.json', text: JSON.stringify({ version: '0.1', assets }) },
+      { name: 'assets/images/a.svg', text: svg.toString(), method: 'deflate' },
+    ]);
+    const { user, system } = process.cpuUsage(start);
+    return user + system;
+  };
+  const unchecked = [{ ...file, type: 'text/plain' }];
+  cpuTime(unchecked);
+  const limit = 10 * cpuTime(unchecked);
+  const inCase = (i: number): string => [...'image/svg+xml'].map((c, k) => ((i >> k) & 1 ? c.toUpperCase() : c)).join('');
+  const oftenListed = Array.from({ length: 400 }, (_, i) => ({ ...file, type: inCase(i) }));
+  assert.ok(cpuTime(oftenListed) < limit, 'one file listed many times');
+  const longType = [{ ...file, type: 'x'.repeat(1 << 20), variants: Array(4000).fill(file) }];
+  assert.ok(cpuTime(longType) < limit, 'a long type and many variants');
+});
+
+test('the size and type of an asset are those of its file, whatever else is wrong with it', () => {
+  const SIZE = 'CDX-E-ASSET-SIZE-MISMATCH';
+  const TYPE = 'CDX-E-ASSET-TYPE-MISMATCH';
+  const HASH = 'CDX-E-ASSET-HASH-MISMATCH';
+  const wrongHash = `sha256:${'0'.repeat(64)}`;
+  const svg = { id: 'a', path: 'fig1.svg', type: 'image/svg+xml', size: 62, hash: FIG1_HASH };
+  const reported = (assets: unknown[], file: Partial<ZipEntryRecipe> = {}): string[] => {
+    const codes = codesFor([
+      { name: 'manifest.json', text: manifest({ assets: imagesCategory }) },
+      ...body(),
+      { name: 'assets/images/index.json', text: JSON.stringify({ version: '0.1', assets }) },
+      { name: 'assets/images/fig1.svg', text: FIG1, ...file },
+    ]);
+    return [SIZE, TYPE, HASH].filter((c) => codes.has(c));
+  };
+  const compressed = deflateRawSync(FIG1).length;
+  assert.notEqual(compressed, 62);
+  assert.deepEqual(reported([svg]), []);
+  assert.deepEqual(reported([svg], { method: 'deflate' }), []);
+  assert.deepEqual(reported([{ ...svg, size: compressed }], { method: 'deflate' }), [SIZE]);
+  assert.deepEqual(reported([{ ...svg, size: 61, type: 'image/png', hash: wrongHash }]), [SIZE, TYPE, HASH]);
+  assert.deepEqual(reported([{ ...svg, size: '61', type: 7 }]), []);
+  assert.deepEqual(reported([{ ...svg, size: 61, hash: 'sha256:XYZ' }]), [SIZE]);
+  assert.deepEqual(reported([svg, { ...svg, id: 'b', type: 'image/png' }]), [TYPE]);
+  assert.deepEqual(reported([svg, { ...svg, id: 'b', type: 'text/plain' }]), []);
+  const sha512 = `sha512:${createHash('sha512').update(FIG1).digest('hex')}`;
+  assert.deepEqual(reported([{ ...svg, variants: [{ path: 'fig1.svg', width: 4, size: 62, hash: sha512 }] }]), []);
+  const ambiguous = { ...svg, id: 'b', hash: wrongHash };
+  assert.deepEqual(reported([{ ...svg, size: 61, type: 'image/png' }, ambiguous]), [SIZE, TYPE]);
+  assert.deepEqual(reported([{ ...svg, variants: [{ path: 'fig1.svg', width: 4, size: 61, hash: wrongHash }] }, ambiguous]), [SIZE]);
 });
 
 test('a PATH-ONLY side file still establishes its namespace', () => {
@@ -1881,7 +2034,7 @@ test('a canonicalization failure with a row of its own is reported under that co
 
 test('an asset category named `__proto__` is an ordinary category', () => {
   const sha = (text: string): string => 'sha256:' + createHash('sha256').update(Buffer.from(text, 'utf8')).digest('hex');
-  const index = JSON.stringify({ version: '0.1', assets: [{ id: 'a', type: 'image/png', path: 'a.png', size: 1, hash: sha('x') }] });
+  const index = JSON.stringify({ version: '0.1', assets: [{ id: 'a', type: 'text/plain', path: 'a.png', size: 1, hash: sha('x') }] });
   const hash = sha(index);
   const path = 'assets/__proto__/index.json';
   for (const [id, expected] of [['pending', []], [FABRICATED_ID, ['CDX-E-DOCUMENT-ID-MISMATCH']]] as const) {
