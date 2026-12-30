@@ -546,7 +546,7 @@ This document records key design decisions made during the CDX format specificat
 
 **Decision**: Whether the `id` of an array item is in the shared identifier namespace is decided by the array's field name (Document Hashing section 4.3.1 item 5). The id of an item of an extension block's own data array is outside it and is left as authored.
 
-**The problem**: Item 5 put the `id` of every block in the namespace and also excluded an extension block's own data array "even when shaped like a namespace member". A CSL entry carries a `type`, so it is shaped like a block, and the two sentences disagree about it. Relabeling it gives two documents with different citation keys one document ID, and a signature over one then verifies the other.
+**The problem**: Item 5 put the `id` of every block in the namespace and also excluded an extension block's own data array "even when shaped like a namespace member". A CSL entry carries a `type`, so it is shaped like a block, and the two sentences disagree about it. Relabeling it gives two documents with different citation keys one document ID.
 
 **Alternatives Considered**:
 1. Exclude ids on singular fields too, as a literal reading of the text allows
