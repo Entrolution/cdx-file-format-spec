@@ -1,0 +1,39 @@
+{
+  "description": "The Table of Authorities that lists `statutes` is inside a block of an unrecognized type. A category listed there can be what a citation elsewhere resolves to.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document",
+    "ext:legal"
+  ],
+  "clause": "State Machine section 5.4.3; Legal Extension section 5",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:b635da9fa6497401664328d389bf5e56673e5e89042e237c5333f730dcf700d5\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"extensions\":[{\"id\":\"cdx.legal\",\"version\":\"0.1\",\"required\":true}]}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"legal:tableOfAuthorities\",\"categories\":[{\"name\":\"Cases\",\"key\":\"cases\"}]},{\"type\":\"vendor:panel\",\"children\":[{\"type\":\"legal:tableOfAuthorities\",\"categories\":[{\"name\":\"Statutes\",\"key\":\"statutes\"}]}]},{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"Section 1983\",\"marks\":[{\"type\":\"legal:cite\",\"category\":\"statutes\",\"form\":\"code\",\"title\":\"42\",\"code\":\"U.S.C.\",\"section\":\"1983\"}]}]}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Table Inside Unrecognized Block\",\"creator\":\"A. Author\"}}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "IGNORE",
+      "atMost": "IGNORE"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-BLOCK-TYPE-UNKNOWN-NAMESPACED",
+        "atLeast": "IGNORE",
+        "atMost": "IGNORE"
+      }
+    ]
+  }
+}

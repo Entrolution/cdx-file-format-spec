@@ -95,6 +95,7 @@ export const RESOLVER_CODE = {
   GLOSSARY_REFERENCE_DANGLING: 'CDX-E-GLOSSARY-REFERENCE-DANGLING',
   FOOTNOTE_REFERENCE_DANGLING: 'CDX-E-FOOTNOTE-REFERENCE-DANGLING',
   FOOTNOTE_REFERENCE_AMBIGUOUS: 'CDX-E-FOOTNOTE-REFERENCE-AMBIGUOUS',
+  LEGAL_CATEGORY_UNLISTED: 'CDX-E-LEGAL-CATEGORY-UNLISTED',
   ANCHOR_POSITION_INVALID: 'CDX-E-ANCHOR-POSITION-INVALID',
   ANCHOR_POSITION_OUT_OF_RANGE: 'CDX-E-ANCHOR-POSITION-OUT-OF-RANGE',
   BLOCK_REFERENCE_POSITION_OUT_OF_RANGE: 'CDX-E-BLOCK-REFERENCE-POSITION-OUT-OF-RANGE',
@@ -1075,5 +1076,58 @@ export function resolveSemanticReferences(
     { rawInput: true, assetMap, isUnrecognized: recognizer(vocab) },
   );
 
+  return findings;
+}
+
+/**
+ * The categories that the document's Tables of Authorities list, or null when a citation of
+ * any category is in place (Legal Extension §5, DD-034).
+ */
+function listedLegalCategories(
+  content: unknown,
+  vocab: ContentVocabulary,
+  assetMap?: ReadonlyMap<string, string>,
+): ReadonlySet<string> | null {
+  const listed = new Set<string>();
+  let judged = false;
+  let everyCategory = false;
+  walkContentNodes(
+    content,
+    (node, ctx) => {
+      if (ctx.blocked || ctx.inMarks || node.type !== 'legal:tableOfAuthorities') return;
+      if (!ctx.unrecognized) judged = true;
+      const keys = Array.isArray(node.categories) ? node.categories.map((c) => (isPlainObject(c) ? c.key : undefined)) : [undefined];
+      for (const key of keys) {
+        if (typeof key === 'string') listed.add(key);
+        else everyCategory = true;
+      }
+    },
+    { rawInput: true, assetMap, isUnrecognized: recognizer(vocab) },
+  );
+  return judged && !everyCategory ? listed : null;
+}
+
+/** Report each `legal:cite` whose category no Table of Authorities lists (Legal Extension §5). */
+export function resolveLegalCitations(
+  content: unknown,
+  vocab: ContentVocabulary,
+  assetMap?: ReadonlyMap<string, string>,
+): ResolverFinding[] {
+  const listed = listedLegalCategories(content, vocab, assetMap);
+  if (listed === null) return [];
+  const findings: ResolverFinding[] = [];
+  walkContentNodes(
+    content,
+    (node, ctx) => {
+      if (ctx.blocked || ctx.unrecognized || !ctx.inMarks || node.type !== 'legal:cite') return;
+      if (typeof node.category !== 'string' || listed.has(node.category)) return;
+      findings.push({
+        code: RESOLVER_CODE.LEGAL_CATEGORY_UNLISTED,
+        where: 'legal:cite.category',
+        detail: `no Table of Authorities lists the category "${node.category}"`,
+      });
+    },
+    { rawInput: true, assetMap, isUnrecognized: recognizer(vocab) },
+  );
   return findings;
 }

@@ -1552,6 +1552,52 @@ test('a reference defect reported in the body is not reported beneath `attribute
   }
 });
 
+test('a legal citation is reported only if no Table of Authorities lists its category', () => {
+  const mark = { type: 'legal:cite', category: 'statutes', form: 'code', title: '42', code: 'U.S.C.', section: '1983' };
+  const table = (...keys: string[]) => ({ type: 'legal:tableOfAuthorities', categories: keys.map((key) => ({ name: key, key })) });
+  const every = { type: 'legal:tableOfAuthorities' };
+  const withCategories = (categories: unknown) => ({ ...every, categories });
+  const withMark = (m: unknown) => ({ type: 'paragraph', children: [{ type: 'text', value: 'x', marks: [m] }] });
+  const cite = withMark(mark);
+  const unknown = (...children: unknown[]) => ({ type: 'vendor:x', children });
+  const beneath = (node: unknown) => ({ type: 'paragraph', attributes: { semantic: { '@type': 'Q', n: [node] } }, children: [] });
+  const deleted = (node: unknown) => ({ type: 'paragraph', crdt: { x: node }, children: [] });
+  const unlisted = (...blocks: unknown[]) => codesFor(anchorDoc(blocks)).has('CDX-E-LEGAL-CATEGORY-UNLISTED');
+
+  for (const [label, blocks] of [
+    ['one table', [table('cases'), cite]],
+    ['a table after the citation', [cite, table('cases')]],
+    ['two tables', [table('cases'), table('rules'), cite]],
+    ['a table with no entries', [table(), cite]],
+    ['a table that lists it beneath `attributes`', [table('cases'), beneath(table('statutes')), cite]],
+    ['a table that lists it in deleted state', [table('cases'), deleted(table('statutes')), cite]],
+    ['a table that lists it among marks', [table('cases'), withMark(table('statutes')), cite]],
+    ['another category listed inside an unrecognized block', [table('cases'), unknown(table('rules')), cite]],
+  ] as const) {
+    assert.ok(unlisted(...blocks), label);
+  }
+  for (const [label, blocks] of [
+    ['no table', [cite]],
+    ['listed by the second table', [table('cases'), table('statutes'), cite]],
+    ['a table without `categories`', [table('cases'), every, cite]],
+    ['listed inside an unrecognized block', [table('cases'), unknown(table('statutes')), cite]],
+    ['a table without `categories` inside an unrecognized block', [table('cases'), unknown(every), cite]],
+    ['the only table is inside an unrecognized block', [unknown(table('cases')), cite]],
+    ['a citation inside an unrecognized block', [table('cases'), unknown(cite)]],
+    ['a citation beneath `attributes`', [table('cases'), beneath(cite)]],
+    ['a citation in deleted state', [table('cases'), deleted(cite)]],
+    ['a category that nothing cites', [table('cases', 'statutes'), cite]],
+    ['an entry without a `key`', [table('cases'), withCategories([{ name: 'Statutes' }]), cite]],
+    ['an entry that is not an object', [table('cases'), withCategories([null]), cite]],
+    ['`categories` that is not an array', [table('cases'), withCategories('rules'), cite]],
+    ['a citation without a category', [table('cases'), withMark({ ...mark, category: undefined })]],
+    ['an entry of another block that looks like a citation', [table('cases'), { type: 'semantic:bibliography', entries: [mark] }]],
+  ] as const) {
+    assert.ok(!unlisted(...blocks), label);
+  }
+  assert.ok(!codesFor(anchorDoc([table('cases'), cite]), without('cdx.legal')).has('CDX-E-LEGAL-CATEGORY-UNLISTED'), 'extension not supported');
+});
+
 test('a body reference to an id beneath `attributes` is checked against it', () => {
   const holder = { type: 'paragraph', attributes: { semantic: { '@type': 'Q', n: { type: 'paragraph', id: 'k', children: [{ type: 'text', value: 'abc' }] } } }, children: [] };
   const link = (href: string) => ({ type: 'paragraph', children: [{ type: 'text', value: 'x', marks: [{ type: 'link', href }] }] });

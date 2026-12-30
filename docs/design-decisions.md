@@ -800,6 +800,27 @@ This document records key design decisions made during the CDX format specificat
 
 ---
 
+## DD-034: A Citation Is Matched Against All Tables of Authorities Together
+
+**Decision**: A reader warns about a `legal:cite` only if no Table of Authorities in the document lists its category (Legal Extension section 5). A table without `categories` lists every category. A category that is listed but not cited is not a defect.
+
+**The problem**: The rule was written for a document with one table. It did not say what a second table, or a table without `categories`, changes. It also made a listed category that nothing cites a warning.
+
+**Alternatives Considered**:
+1. Match a citation against each table separately
+2. Match it against all the tables together (chosen)
+
+**Rationale**:
+- **Alternative 1 warns about a normal document.** With one table for cases and one for statutes, every citation is missing from one of them.
+- **A template lists categories that a document may not use.** A warning about each would hide the ones that matter.
+
+**Consequences**:
+- **A document without a Table of Authorities gets no warning.** There is nothing for the citation to be missing from.
+- **A table inside a block of an unrecognized type can list a category, but is no reason to report one**, as for the definitions in DD-027.
+- **A `categories` field that is not an array, or has an entry without a string `key`, counts as listing every category.** Which category was meant is not known.
+
+---
+
 ## Open Questions
 
 ### OQ-001: Binary Variant

@@ -1,0 +1,33 @@
+{
+  "description": "A Table of Authorities without `categories` lists every category, so a citation of a statute is in place although the other table lists `cases` only.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document",
+    "ext:legal"
+  ],
+  "clause": "Legal Extension section 5",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:e3e6ba36c84cb6ec3e4367272dd866e07d8cb89e99e04429cb1a34bac6c89f1c\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"extensions\":[{\"id\":\"cdx.legal\",\"version\":\"0.1\",\"required\":true}]}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"legal:tableOfAuthorities\",\"categories\":[{\"name\":\"Cases\",\"key\":\"cases\"}]},{\"type\":\"legal:tableOfAuthorities\"},{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"Section 1983\",\"marks\":[{\"type\":\"legal:cite\",\"category\":\"statutes\",\"form\":\"code\",\"title\":\"42\",\"code\":\"U.S.C.\",\"section\":\"1983\"}]}]}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Table Without Categories\",\"creator\":\"A. Author\"}}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "IGNORE",
+      "atMost": "IGNORE"
+    },
+    "findings": []
+  }
+}
