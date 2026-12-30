@@ -240,6 +240,12 @@ const BIBLIOGRAPHY = '{"version":"0.1","entries":[{"id":"smith2020","type":"book
 const BIBLIOGRAPHY_HASH = 'sha256:2769581d4c19da11daed52e0e62e81e95a791adaba0eb6b6777c23c9211b2136';
 const GLOSSARY = '{"version":"0.1","terms":[{"id":"entropy","term":"Entropy","definition":"A measure."}]}';
 const GLOSSARY_HASH = 'sha256:5f8f47e6a8e441be2e21e215fb2a10656b0dac93a5c038c189e397b8c418b67d';
+const GLOSSARY_OTHER_TERM = '{"version":"0.1","terms":[{"id":"enthalpy","term":"Enthalpy","definition":"A total heat content."}]}';
+const GLOSSARY_OTHER_TERM_HASH = 'sha256:dba4f05fcfeffad4271440e1eb7fa71310c5e8169869d069be42b7f9bce7a32f';
+const BIBLIOGRAPHY_NEWER_MAJOR = '{"version":"1.0","items":[{"id":"smith2020","type":"book","title":"A Book"}]}';
+const BIBLIOGRAPHY_NEWER_MAJOR_HASH = 'sha256:1a047a492e7ff80ce2d5983063de6eba2ba024d848820dacaaf2c8ec77f563c1';
+const BIBLIOGRAPHY_NEWER_MINOR = '{"version":"0.2","entries":[{"id":"jones2021","type":"book","title":"A Book"}]}';
+const BIBLIOGRAPHY_NEWER_MINOR_HASH = 'sha256:ca02ad3013f3375e925507053187e323ab274afb1733060991325428671778a3';
 
 const PRESENTATION_OK =
   '{"version":"0.1","type":"paginated","pages":[{"number":1,"elements":[{"blockId":"p1","position":{"x":0,"y":0,"width":100,"height":20}}]}]}';
@@ -3221,6 +3227,91 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
         { code: 'CDX-E-GLOSSARY-REFERENCE-DANGLING', atLeast: 'WARNING', atMost: 'WARNING' },
       ],
     },
+  },
+  {
+    name: 'warn-extension-data-version-newer-major',
+    description: 'The manifest declares `cdx.semantic` 0.1 as required, and its bibliography is of version 1.0. The manifest\'s version decides that the extension is supported, so the document is not refused. The reader does not use the bibliography, and so cannot say whether the citation resolves. It does use the glossary, which does not have the term that the glossary mark names.',
+    layer: 'document',
+    requires: ['container', 'document', 'ext:semantic'],
+    clause: 'Extensions overview, "Reader behavior on version skew"; State Machine section 5.4.2',
+    recipe: documentArchive(
+      manifestJson({
+        content: { path: 'content/document.json', hash: CONTENT_SEMANTIC_HASH },
+        extensions: [{ id: 'cdx.semantic', version: '0.1', required: true }],
+        semantic: {
+          bibliography: { path: 'semantic/bibliography.json', hash: BIBLIOGRAPHY_NEWER_MAJOR_HASH },
+          glossary: { path: 'semantic/glossary.json', hash: GLOSSARY_OTHER_TERM_HASH },
+        },
+      }),
+      [
+        ...contentBody(CONTENT_SEMANTIC, 'Newer Bibliography'),
+        { name: 'semantic/bibliography.json', text: BIBLIOGRAPHY_NEWER_MAJOR },
+        { name: 'semantic/glossary.json', text: GLOSSARY_OTHER_TERM },
+      ],
+    ),
+    expect: {
+      documentDisposition: { atLeast: 'WARNING', atMost: 'WARNING' },
+      findings: [
+        { code: 'CDX-E-EXTENSION-DATA-VERSION-MISMATCH', atLeast: 'WARNING', atMost: 'WARNING' },
+        { code: 'CDX-E-GLOSSARY-REFERENCE-DANGLING', atLeast: 'WARNING', atMost: 'WARNING' },
+      ],
+    },
+  },
+  {
+    name: 'warn-extension-data-version-newer-major-unbound',
+    description: 'The manifest declares `cdx.forms` 0.1 as required, and `forms/2026/answers.json` is of version 1.0. No hash or signature binds that file, so its version must not be able to get the document refused.',
+    layer: 'document',
+    requires: ['container', 'document', 'ext:forms'],
+    clause: 'Extensions overview, "Reader behavior on version skew"; State Machine section 5.4.2',
+    recipe: documentArchive(
+      manifestJson({ extensions: [{ id: 'cdx.forms', version: '0.1', required: true }] }),
+      [...cleanBody('Newer Form Data'), { name: 'forms/2026/answers.json', text: '{"version":"1.0","answers":[]}' }],
+    ),
+    expect: warnOnly('CDX-E-EXTENSION-DATA-VERSION-MISMATCH'),
+  },
+  {
+    name: 'warn-extension-data-version-newer',
+    description: 'The manifest declares `cdx.semantic` 0.1 and its bibliography is of version 0.2, a later minor version. The reader uses the bibliography, and so finds that the citation names no entry in it.',
+    layer: 'document',
+    requires: ['container', 'document', 'ext:semantic'],
+    clause: 'Extensions overview, "Reader behavior on version skew"; State Machine section 5.4.2',
+    recipe: documentArchive(
+      manifestJson({
+        content: { path: 'content/document.json', hash: CONTENT_SEMANTIC_HASH },
+        extensions: [{ id: 'cdx.semantic', version: '0.1', required: false }],
+        semantic: {
+          bibliography: { path: 'semantic/bibliography.json', hash: BIBLIOGRAPHY_NEWER_MINOR_HASH },
+          glossary: { path: 'semantic/glossary.json', hash: GLOSSARY_HASH },
+        },
+      }),
+      [
+        ...contentBody(CONTENT_SEMANTIC, 'Newer Minor Bibliography'),
+        { name: 'semantic/bibliography.json', text: BIBLIOGRAPHY_NEWER_MINOR },
+        { name: 'semantic/glossary.json', text: GLOSSARY },
+      ],
+    ),
+    expect: {
+      documentDisposition: { atLeast: 'WARNING', atMost: 'WARNING' },
+      findings: [
+        { code: 'CDX-E-EXTENSION-DATA-VERSION-MISMATCH', atLeast: 'WARNING', atMost: 'WARNING' },
+        { code: 'CDX-E-CITATION-REFERENCE-DANGLING', atLeast: 'WARNING', atMost: 'WARNING' },
+      ],
+    },
+  },
+  {
+    name: 'warn-extension-data-version-older',
+    description: 'The manifest declares `cdx.semantic` 0.2 and its glossary is of version 0.1. The reader uses the glossary, and points out the difference.',
+    layer: 'document',
+    requires: ['container', 'document', 'ext:semantic'],
+    clause: 'Extensions overview, "Reader behavior on version skew"; State Machine section 5.4.2',
+    recipe: documentArchive(
+      manifestJson({
+        extensions: [{ id: 'cdx.semantic', version: '0.2', required: false }],
+        semantic: { glossary: { path: 'semantic/glossary.json', hash: GLOSSARY_HASH } },
+      }),
+      [...cleanBody('Older Glossary'), { name: 'semantic/glossary.json', text: GLOSSARY }],
+    ),
+    expect: warnOnly('CDX-E-EXTENSION-DATA-VERSION-MISMATCH'),
   },
   {
     name: 'positive-footnote-resolved',

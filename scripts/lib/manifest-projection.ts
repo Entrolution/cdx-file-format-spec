@@ -183,6 +183,23 @@ export function manifestPaths(manifest: Record<string, unknown>): string[] {
   ].filter((ref): ref is string => typeof ref === 'string');
 }
 
+/** The extension data files the manifest names, each with the extension it belongs to. */
+export function extensionDataFiles(manifest: Record<string, unknown>): Array<{ extension: string; path: string }> {
+  const { security, semantic, academic, collaboration, phantoms } = manifest;
+  const files: Array<[string, unknown]> = [
+    ['cdx.security', memberOf(security, 'signatures')],
+    ['cdx.security', memberOf(security, 'encryption')],
+    ['cdx.security', memberOf(memberOf(security, 'accessControl'), 'path')],
+    ['cdx.semantic', memberOf(memberOf(semantic, 'bibliography'), 'path')],
+    ['cdx.semantic', memberOf(memberOf(semantic, 'glossary'), 'path')],
+    ['cdx.academic', memberOf(memberOf(academic, 'numbering'), 'path')],
+    ['cdx.collaboration', memberOf(collaboration, 'comments')],
+    ['cdx.collaboration', memberOf(collaboration, 'changes')],
+    ['cdx.phantoms', memberOf(phantoms, 'clusters')],
+  ];
+  return files.flatMap(([extension, path]) => (typeof path === 'string' ? [{ extension, path }] : []));
+}
+
 /** A config-slot declaration that yields no usable hash binding. */
 export type ConfigReferenceDefect = {
   /** The slot member holding the declaration, such as `semantic.glossary`. */

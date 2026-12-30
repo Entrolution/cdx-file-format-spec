@@ -450,17 +450,90 @@ def minor_unsupported(data, cd):
     return mm is not None and mm[0] == SUPPORTED_MAJOR and mm[1] > SUPPORTED_MINOR
 
 
+def _major(version):
+    """The major version `version` starts with, or None if it starts with none."""
+    major = version.split(".")[0] if isinstance(version, str) else ""
+    # int() refuses a very long number, and its first digits are enough to compare it.
+    return int(major.lstrip("0")[:9] or "0") if re.fullmatch("[0-9]+", major) else None
+
+
 def _supported_extensions(m):
     """The supported extensions, less any `m` declares at a later major version (extensions
     overview, "Reader behavior on version skew")."""
     out = set(SUPPORTED_EXTENSIONS)
     exts = m.get("extensions") if m else None
     for e in exts if isinstance(exts, list) else []:
-        if isinstance(e, dict) and isinstance(e.get("id"), str) and isinstance(e.get("version"), str):
-            major = e["version"].split(".")[0]
-            if re.fullmatch("[0-9]+", major) and int(major) > SUPPORTED_EXTENSIONS.get(e["id"], int(major)):
+        if isinstance(e, dict) and isinstance(e.get("id"), str):
+            major = _major(e.get("version"))
+            if major is not None and major > SUPPORTED_EXTENSIONS.get(e["id"], major):
                 out.discard(e["id"])
     return out
+
+
+# (extension, where the manifest names a data file of it)
+_NAMED_DATA_FILES = (
+    ("cdx.semantic", ("semantic", "bibliography", "path")),
+    ("cdx.semantic", ("semantic", "glossary", "path")),
+    ("cdx.academic", ("academic", "numbering", "path")),
+    ("cdx.collaboration", ("collaboration", "comments")),
+    ("cdx.collaboration", ("collaboration", "changes")),
+    ("cdx.phantoms", ("phantoms", "clusters")),
+    ("cdx.security", ("security", "signatures")),
+    ("cdx.security", ("security", "encryption")),
+    ("cdx.security", ("security", "accessControl", "path")),
+)
+
+
+def _data_file_versions(data, cd):
+    """(extension, path, version) of each extension data file that has a version."""
+    m = manifest_obj(data, cd) or {}
+    files = set()
+    for extension, members in _NAMED_DATA_FILES:
+        path = m
+        for member in members:
+            path = path.get(member) if isinstance(path, dict) else None
+        if isinstance(path, str):
+            files.add((extension, path))
+    content = m.get("content")
+    named = {content.get("path") if isinstance(content, dict) else None, *_manifest_paths(m)}
+    for name in {e["name"] for e in cd} - named:
+        # An index of phantom assets has a version of its own kind.
+        if name.endswith(".json") and name.startswith(_OUT_OF_HASH_DIRS) and not name.startswith("phantoms/assets/"):
+            files.add(("cdx." + name.split("/")[0], name))
+    cdm = cd_map(cd)
+    out = []
+    for extension, path in sorted(files):
+        text = part_text(data, cdm, path)
+        if text is None or has_duplicate_key(text):
+            continue
+        try:
+            value = json.loads(text, parse_int=float)  # int() refuses a very long number
+        except ValueError:
+            continue
+        if isinstance(value, dict) and isinstance(value.get("version"), str):
+            out.append((extension, path, value["version"]))
+    return out
+
+
+def _version_unsupported(extension, version):
+    return (_major(version) or 0) > SUPPORTED_EXTENSIONS.get(extension, 0)
+
+
+def _set_aside(data, cd):
+    """The data files whose own version is of a later major version than this reader reads
+    (extensions overview, "Reader behavior on version skew")."""
+    return {path for extension, path, version in _data_file_versions(data, cd) if _version_unsupported(extension, version)}
+
+
+def extension_data_version_mismatch(data, cd):
+    m = manifest_obj(data, cd) or {}
+    supported = _supported_extensions(m)
+    entries = [e for e in m.get("extensions") or [] if isinstance(e, dict)] if isinstance(m.get("extensions"), list) else []
+    for extension, _path, version in _data_file_versions(data, cd):
+        declared = [e["version"] for e in entries if e.get("id") == extension and isinstance(e.get("version"), str)]
+        if extension in supported and (_version_unsupported(extension, version) or (declared and version not in declared)):
+            return True
+    return False
 
 
 def _types_outside(supported):
@@ -2166,7 +2239,7 @@ def _annotation_paths(data, cd):
     for ref in (collab.get("comments"), collab.get("changes"), phantoms.get("clusters")):
         if isinstance(ref, str):
             paths.add(ref)
-    return paths
+    return paths - _set_aside(data, cd)
 
 
 def annotation_anchor_position_invalid(data, cd):
@@ -2602,7 +2675,7 @@ def _config_value(data, cd, slot_key, member):
     if not isinstance(path, str):
         return False, None
     text = part_text(data, cd_map(cd), path)
-    if text is None:
+    if text is None or path in _set_aside(data, cd):
         return True, None
     try:
         return True, json.loads(text)
@@ -2703,7 +2776,7 @@ def _presentation_reference_findings(data, cd):
 
 def _semantic_reference_findings(data, cd):
     """{'citation', 'glossary'} for the namespaces that have a dangling reference. A
-    DECLARED-but-unloadable side file leaves its namespace indeterminate, so nothing in it
+    DECLARED-but-unusable side file leaves its namespace indeterminate, so nothing in it
     is reported."""
     content = _content_value(data, cd)
     if content is None or "cdx.semantic" not in _supported_extensions(manifest_obj(data, cd)):
@@ -2714,7 +2787,7 @@ def _semantic_reference_findings(data, cd):
     # PRECEDENCE, not union (Semantic Extension sections 4.4 and 8.3): a DECLARED external
     # side file is the single authoritative source and the in-document fallback is not
     # consulted; with no declaration, the in-document source IS the namespace. `None` means
-    # indeterminate — declared but unloadable.
+    # indeterminate — declared but not usable.
     def walk_blocks(node, visit, at=None):
         if isinstance(node, list):
             for x in node:
@@ -2937,6 +3010,7 @@ CONFIRMERS = {
     "CDX-E-VERSION-MINOR-UNSUPPORTED": minor_unsupported,
     "CDX-E-EXTENSION-REQUIRED-UNSUPPORTED": required_extension_unsupported,
     "CDX-E-EXTENSION-OPTIONAL-UNSUPPORTED": optional_extension_unsupported,
+    "CDX-E-EXTENSION-DATA-VERSION-MISMATCH": extension_data_version_mismatch,
     "CDX-E-FILE-HASH-MISMATCH": file_hash_mismatch,
     "CDX-E-DOCUMENT-ID-MISMATCH": document_id_mismatch,
     "CDX-E-DOCUMENT-ID-UNCOMPUTABLE": document_id_uncomputable,
@@ -3034,6 +3108,8 @@ def confirm_clean(name, data, tolerated=frozenset()):
         return "clean case declares a path-only part reference that the archive omits"
     if extension_data_part_unparseable(data, cd):
         return "clean case has an unparseable out-of-hash extension data part"
+    if extension_data_version_mismatch(data, cd):
+        return "clean case has an extension data file of another version than the manifest declares"
     if annotation_anchor_dangling(data, cd):
         return "clean case has an out-of-hash annotation anchored at no content id"
     refs = _content_reference_findings(data, cd)
@@ -3284,6 +3360,8 @@ CLEAN_GUARD_CASES = (
      "a path-only part reference the archive omits"),
     ("warn-extension-data-part-unparseable", "unparseable out-of-hash extension data part",
      "an unparseable out-of-hash extension data part"),
+    ("warn-extension-data-version-newer", "extension data file of another version",
+     "an extension data file newer than the manifest declares"),
     ("warn-annotation-anchor-dangling", "out-of-hash annotation anchored at no content id",
      "an out-of-hash annotation anchored at no content id"),
     # One row per reference tag, for the same reason the position rows carry their kind.
@@ -3394,8 +3472,8 @@ def _with_config_probe(slot, member):
     return _with_manifest_edit(lambda manifest: manifest.setdefault(slot, {}).update(probe=member))
 
 
-def _edited(fixture, edits):
-    """A fixture's bytes with each {part: function} in `edits` applied to that part's bytes."""
+def _edited(fixture, edits, added={}):
+    """A fixture's bytes with each {part: function} in `edits` applied to that part's bytes, and the {part: text} in `added`."""
     out = io.BytesIO()
     with zipfile.ZipFile(os.path.join(FIXTURES, fixture, "case.cdx")) as src, \
             zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as dst:
@@ -3404,6 +3482,8 @@ def _edited(fixture, edits):
         for info in src.infolist():
             raw = src.read(info)
             dst.writestr(info.filename, edits[info.filename](raw) if info.filename in edits else raw)
+        for part, text in added.items():
+            dst.writestr(part, text)
     return out.getvalue()
 
 
@@ -3507,6 +3587,35 @@ CONTENT_PROBES = (
 SILENT_SEE_PROBES = (
     ("entropy", {}),
     ("gone", {"semantic/glossary.json": lambda _: b"{"}),
+)
+
+# (version of a data file no extension declaration covers, whether a reader uses the file)
+DATA_FILE_VERSION_PROBES = (("0.9", True), ("1.0", False))
+
+# (fixture, a data file in it that the manifest does not name)
+DATA_DIRECTORY_PROBES = (
+    ("warn-extension-data-part-unparseable", "collaboration/comments.json"),
+    ("warn-extension-data-version-newer-major-unbound", "forms/2026/answers.json"),
+)
+
+_SHARED = {"semantic": {"glossary": {"path": "x.json"}}, "academic": {"numbering": {"path": "x.json"}}}
+# (manifest members, a file, its version, whether the file is set aside, whether a difference is reported)
+DATA_FILE_SCOPE_PROBES = (
+    ({}, "phantoms/clusters.json", "1.0", True, False),
+    ({}, "phantoms/assets/index.json", "1.0", False, False),
+    ({}, "security/annotations.json", "1.0", False, False),
+    ({}, "forms/data.txt", "1.0", False, False),
+    ({"content": {"path": "forms/data.json"}}, "forms/data.json", "1.0", False, False),
+    ({"metadata": {"dublinCore": "forms/data.json"}}, "forms/data.json", "1.0", False, False),
+    ({"presentation": [{"path": "forms/data.json"}]}, "forms/data.json", "1.0", False, False),
+    ({"extensions": [{"id": "cdx.forms", "version": "0.1"}]}, "collaboration/other.json", "0.2", False, False),
+    ({"extensions": [{"id": "cdx.forms", "version": "1.0"}]}, "forms/data.json", "0.1", False, False),
+    ({}, "forms/data.json", "draft", False, False),
+    ({}, "forms/data.json", "0000000000.1", False, False),
+    ({}, "forms/data.json", "0000000001.0", True, True),
+    ({"extensions": [{"id": "cdx.forms", "version": "0.1"}, {"id": "cdx.forms", "version": "0.2"}]}, "forms/data.json", "0.2", False, False),
+    ({**_SHARED, "extensions": [{"id": "cdx.semantic", "version": "0.1"}, {"id": "cdx.academic", "version": "0.2"}]}, "x.json", "0.2", False, True),
+    ({**_SHARED, "extensions": [{"id": "cdx.semantic", "version": "0.2"}, {"id": "cdx.academic", "version": "0.1"}]}, "x.json", "0.2", False, True),
 )
 
 # (a block holding a dangling link inside an object of an unknown namespaced type, whether the
@@ -3677,6 +3786,47 @@ def selftest():
             data = _with_blocks(_term_seeing(see), edits)
             if _semantic_reference_findings(data, parse_cd(data)):
                 failures.append(f"`see` naming {see!r} was reported dangling with {list(edits)} edited")
+        for version, used in DATA_FILE_VERSION_PROBES:
+            shared = "semantic/glossary.json"
+            part = {"version": version, "terms": [], "comments": [{"anchor": {"blockId": "gone"}}]}
+            data = _edited(CONFIG_PROBE_FIXTURE, {
+                "manifest.json": lambda raw: json.dumps({**json.loads(raw), "collaboration": {"comments": shared}}).encode("utf-8"),
+                shared: lambda _, part=part: json.dumps(part).encode("utf-8"),
+            })
+            cd = parse_cd(data)
+            found = {"a dangling glossary mark": "glossary" in _semantic_reference_findings(data, cd),
+                     "a dangling comment anchor": annotation_anchor_dangling(data, cd),
+                     "the file's version": not extension_data_version_mismatch(data, cd)}
+            failures += [f"a data file of version {version}: wrong result for {what}" for what, ok in found.items() if ok != used]
+        for extension, members in _NAMED_DATA_FILES:
+            named = "semantic/glossary.json"
+            for member in reversed(members):
+                named = {member: named}
+            for version, id_, declared in (("1.0", extension, "0.1"), ("0.2", extension, "0.1"), ("0.1", extension, "0.1"),
+                                           ("0.2", extension, "0.2"), ("0.1", "cdx.other", "0.2")):
+                manifest = {"extensions": [{"id": id_, "version": declared}, {"id": id_, "version": "0.3"}], **named}
+                data = _edited(CONFIG_PROBE_FIXTURE, {
+                    "manifest.json": lambda raw, m=manifest: json.dumps(
+                        {**{k: v for k, v in json.loads(raw).items() if k != "semantic"}, **m}).encode("utf-8"),
+                    "semantic/glossary.json": lambda _, v=version: json.dumps({"version": v}).encode("utf-8"),
+                })
+                cd = parse_cd(data)
+                differs = version != declared and id_ == extension
+                got = (extension_data_version_mismatch(data, cd), bool(_set_aside(data, cd)))
+                if got != (differs and extension in SUPPORTED_EXTENSIONS, version == "1.0"):
+                    failures.append(f"{'.'.join(members)}: version {version} against {id_} {declared} gave {got}")
+        for fixture, part in DATA_DIRECTORY_PROBES:
+            for text in ('{"version":"1.0"}', '{"version":"%s"}' % ("9" * 5000), '{"version":"1.0","n":%s}' % ("9" * 5000)):
+                data = _edited(fixture, {part: lambda _, t=text: t.encode("utf-8")})
+                if _set_aside(data, parse_cd(data)) != {part}:
+                    failures.append(f"{fixture}: {part} was used although its major version is not supported")
+        for members, path, version, unused, differs in DATA_FILE_SCOPE_PROBES:
+            data = _edited(CONFIG_PROBE_FIXTURE, {"manifest.json": lambda raw, m=members: json.dumps({**json.loads(raw), **m}).encode("utf-8")},
+                           {path: json.dumps({"version": version})})
+            cd = parse_cd(data)
+            got = (path in _set_aside(data, cd), extension_data_version_mismatch(data, cd))
+            if got != (unused, differs):
+                failures.append(f"{path} of version {version} beside {json.dumps(members)} gave {got}")
         for block, is_block in UNRECOGNIZED_POSITION_PROBES:
             data = _with_blocks([block])
             if ("anchor" in _content_reference_findings(data, parse_cd(data))) == is_block:

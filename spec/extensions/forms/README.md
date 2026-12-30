@@ -433,7 +433,7 @@ Form values are stored in `forms/data.json`, scoped per form:
 
 Submission state is likewise per form: `submitted` maps each form's id to whether that form has been submitted, and `submittedAt` maps a submitted form's id to its ISO 8601 submission timestamp, so each form tracks its own submission independently. `version` and `lastModified` describe the data file as a whole and stay at the top level.
 
-The `version` field follows the extension version contract in the CDX Extensions overview (Versioning): a higher minor is processed with unrecognized fields ignored; a higher major — or a reader without forms support — follows the manifest `required` flag; and because `forms/data.json` is outside the document hash, a version mismatch degrades rendering (a WARNING), never an integrity error.
+The `version` field follows the extension version contract in the CDX Extensions overview (Versioning): a higher minor is processed with unrecognized fields ignored; a reader does not use a file of a higher major than it supports; and because `forms/data.json` is outside the document hash, a version mismatch degrades rendering (a WARNING), never an integrity error.
 
 ### 5.2 Submission
 

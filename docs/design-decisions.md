@@ -727,6 +727,30 @@ This document records key design decisions made during the CDX format specificat
 
 ---
 
+## DD-031: A Newer Data File Does Not Decide Whether an Extension Is Supported
+
+**Decision**: The version the manifest declares decides whether a reader supports an extension. A reader does not use a data file of a later major version than it supports, and warns (Extensions overview, "Reader behavior on version skew").
+
+**The problem**: A reader had to apply the higher of the two versions to the whole extension. With a later major version in one data file, it had to refuse a document that requires the extension, or ignore every block of an optional one.
+
+**Alternatives Considered**:
+1. Keep the rule
+2. Keep it for a file the manifest pins by hash, and set any other file aside
+3. Set only the newer file aside (chosen)
+
+**Rationale**:
+- **Some data files are bound by no signature** (Extensions overview, "Integrity Status of Extension Data"). Under alternative 1, an edit to form data could get a signed document refused.
+- **The manifest's declaration is signed on a frozen or published document**, and it describes the blocks in the content.
+- **Alternative 2 is two rules**, and a reader can use the rest of the extension in either case.
+
+**Consequences**:
+- **A reference into the file is not judged**, as when the file cannot be loaded.
+- **A signature in the file does not count as present.** The rows for a missing signature still apply, so a changed version cannot lower an integrity error to a warning.
+- **An encrypted document is not reported as missing its parts** when the reader does not use the encryption metadata (State Machine §5.4.2, note 5).
+- **The suite has one code for both cases**, a WARNING in every state.
+
+---
+
 ## Open Questions
 
 ### OQ-001: Binary Variant

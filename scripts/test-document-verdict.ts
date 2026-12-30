@@ -2061,5 +2061,172 @@ for (const slot of ['academic', 'semantic', 'legal', 'collaboration']) {
   });
 }
 
+// --- the version of an extension data file ---
+
+const DATA_FILES: Array<[string, string, Record<string, unknown>]> = [
+  ['cdx.semantic', 'x/bibliography.json', { semantic: { bibliography: { path: 'x/bibliography.json' } } }],
+  ['cdx.semantic', 'x/glossary.json', { semantic: { glossary: { path: 'x/glossary.json' } } }],
+  ['cdx.academic', 'x/numbering.json', { academic: { numbering: { path: 'x/numbering.json' } } }],
+  ['cdx.security', 'x/signatures.json', { security: { signatures: 'x/signatures.json' } }],
+  ['cdx.security', 'x/encryption.json', { security: { encryption: 'x/encryption.json' } }],
+  ['cdx.security', 'x/access.json', { security: { accessControl: { path: 'x/access.json' } } }],
+  ['cdx.collaboration', 'x/comments.json', { collaboration: { comments: 'x/comments.json' } }],
+  ['cdx.collaboration', 'x/changes.json', { collaboration: { changes: 'x/changes.json' } }],
+  ['cdx.phantoms', 'x/clusters.json', { phantoms: { clusters: 'x/clusters.json' } }],
+  ['cdx.collaboration', 'collaboration/comments.json', {}],
+  ['cdx.collaboration', 'collaboration/changes.json', {}],
+  ['cdx.phantoms', 'phantoms/clusters.json', {}],
+  ['cdx.forms', 'forms/data.json', {}],
+  ['cdx.collaboration', 'collaboration/older/comments.json', {}],
+  ['cdx.forms', 'forms/older/answers.json', {}],
+];
+const VERSION_MISMATCH = 'CDX-E-EXTENSION-DATA-VERSION-MISMATCH';
+const ALL_SUPPORTED: ReaderSupport = {
+  ...SUPPORT, extensions: new Map([...EXTENSIONS, 'cdx.security', 'cdx.collaboration', 'cdx.phantoms'].map((e) => [e, 0])),
+};
+/** The codes for a document that declares `declared` versions of an extension and has a data file of it. */
+const dataFileCodes = (extension: string, path: string, slots: Record<string, unknown>, declared: unknown[], file: unknown, support = ALL_SUPPORTED): string[] => {
+  const doc = withManifest(anchorDoc([para('p1', 'x')]), (m) => {
+    Object.assign(m, slots, { extensions: declared.map((version) => ({ id: extension, version, required: true })) });
+  });
+  return sorted(codesFor([...doc, { name: path, text: JSON.stringify(file) }], support));
+};
+
+for (const [extension, path, slots] of DATA_FILES) {
+  test(`the version of ${path} (${extension}) is compared with the manifest's`, () => {
+    const codes = (declared: unknown[], version: unknown): string[] => dataFileCodes(extension, path, slots, declared, { version });
+    for (const version of ['0.2', '0.0', '1.0', '10.0', '1']) assert.deepEqual(codes(['0.1'], version), [VERSION_MISMATCH], version);
+    for (const version of ['0.1', undefined, 1, null]) assert.deepEqual(codes(['0.1'], version), [], String(version));
+    for (const version of ['0.1', '0.2']) assert.deepEqual(codes(['0.1', '0.2'], version), [], `one of two declarations, ${version}`);
+  });
+
+  test(`the version of ${path} (${extension}) without a usable declaration`, () => {
+    const codes = (declared: unknown[], version: string): string[] => dataFileCodes(extension, path, slots, declared, { version });
+    for (const declared of [[], [1]]) {
+      assert.deepEqual(codes(declared, '0.2'), []);
+      assert.deepEqual(codes(declared, '1.0'), [VERSION_MISMATCH]);
+    }
+  });
+
+  test(`the version of ${path} is not reported where ${extension} is unsupported`, () => {
+    const required = ['CDX-E-EXTENSION-REQUIRED-UNSUPPORTED'];
+    for (const version of ['0.1', '1.0']) assert.deepEqual(dataFileCodes(extension, path, slots, ['1.0'], { version }), required, version);
+    const extensions = new Map([...ALL_SUPPORTED.extensions].filter(([e]) => e !== extension));
+    assert.deepEqual(dataFileCodes(extension, path, slots, ['0.1'], { version: '1.0' }, { ...ALL_SUPPORTED, extensions }), required);
+  });
+}
+
+test('a data file is read up to the major version the reader supports', () => {
+  const extensions = new Map([['cdx.forms', 1]]);
+  const codes = (version: string): string[] => dataFileCodes('cdx.forms', 'forms/data.json', {}, [], { version }, { ...SUPPORT, extensions });
+  assert.deepEqual(codes('1.0'), []);
+  assert.deepEqual(codes('2.0'), [VERSION_MISMATCH]);
+});
+
+test('a file two extensions name is compared with the version of each', () => {
+  const slots = { semantic: { glossary: { path: 'x.json' } }, academic: { numbering: { path: 'x.json' } } };
+  for (const [semantic, academic] of [['0.1', '0.2'], ['0.2', '0.1']]) {
+    const doc = withManifest(anchorDoc([para('p1', 'x')]), (m) => {
+      Object.assign(m, slots, { extensions: [{ id: 'cdx.semantic', version: semantic }, { id: 'cdx.academic', version: academic }] });
+    });
+    assert.deepEqual(sorted(codesFor([...doc, { name: 'x.json', text: '{"version":"0.2"}' }])), [VERSION_MISMATCH], semantic);
+  }
+  for (const extension of ['cdx.semantic', 'cdx.academic']) {
+    const support = { ...SUPPORT, extensions: new Map([[extension, 0]]) };
+    assert.deepEqual(dataFileCodes(extension, 'x.json', slots, ['0.1'], { version: '1.0' }, support), [VERSION_MISMATCH], extension);
+  }
+});
+
+test('a reference into a data file that is set aside is not judged', () => {
+  const marked = (mark: unknown): unknown => para('p1', 'x', [mark]);
+  const files: Array<[string, unknown, string]> = [
+    ['bibliography', { type: 'citation', refs: ['gone'] }, 'CDX-E-CITATION-REFERENCE-DANGLING'],
+    ['glossary', { type: 'glossary', ref: 'gone' }, 'CDX-E-GLOSSARY-REFERENCE-DANGLING'],
+  ];
+  for (const [member, mark, dangling] of files) {
+    const path = `semantic/${member}.json`;
+    const codes = (version: string): string[] => sorted(codesFor([
+      ...withManifest(anchorDoc([marked(mark)]), (m) => { m.semantic = { [member]: { path } }; }),
+      { name: path, text: JSON.stringify({ version, entries: [], terms: [] }) },
+    ]));
+    assert.deepEqual(codes('0.9'), [dangling]);
+    assert.deepEqual(codes('1.0'), [VERSION_MISMATCH]);
+  }
+});
+
+test('the anchors in a data file that is set aside are not judged', () => {
+  const anchored = { anchor: { blockId: 'gone' } };
+  for (const [path, array] of [['collaboration/comments.json', 'comments'], ['collaboration/changes.json', 'changes'], ['phantoms/clusters.json', 'clusters']]) {
+    const codes = (version: string, support?: ReaderSupport): string[] =>
+      sorted(codesFor([...anchorDoc([para('p1', 'x')]), { name: path, text: JSON.stringify({ version, [array]: [anchored] }) }], support));
+    assert.deepEqual(codes('0.9'), ['CDX-E-ANNOTATION-ANCHOR-DANGLING'], path);
+    assert.deepEqual(codes('1.0'), [], path);
+    assert.deepEqual(codes('1.0', ALL_SUPPORTED), [VERSION_MISMATCH], path);
+  }
+});
+
+test('a data file is compared with the declaration of its own extension', () => {
+  const doc = withManifest(anchorDoc([para('p1', 'x')]), (m) => {
+    m.extensions = [{ id: 'cdx.semantic', version: '0.1', required: true }, { id: 'cdx.forms', version: '0.2', required: true }];
+  });
+  const codes = (version: string): string[] => sorted(codesFor([...doc, { name: 'forms/data.json', text: JSON.stringify({ version }) }]));
+  assert.deepEqual(codes('0.1'), [VERSION_MISMATCH]);
+  assert.deepEqual(codes('0.2'), []);
+});
+
+test('setting one data file aside leaves the others in use', () => {
+  const marks = [{ type: 'citation', refs: ['gone'] }, { type: 'glossary', ref: 'gone' }];
+  const anchors = JSON.stringify([{ anchor: { blockId: 'gone' } }]);
+  const doc = withManifest(anchorDoc([para('p1', 'x', marks)]), (m) => {
+    m.semantic = { bibliography: { path: 'semantic/bibliography.json' }, glossary: { path: 'semantic/glossary.json' } };
+  });
+  const codes = (newer: string): string[] => {
+    const version = (file: string): string => (file === newer ? '1.0' : '0.1');
+    return sorted(codesFor([
+      ...doc,
+      { name: 'semantic/bibliography.json', text: `{"version":"${version('bibliography')}","entries":[]}` },
+      { name: 'semantic/glossary.json', text: `{"version":"${version('glossary')}","terms":[]}` },
+      { name: 'collaboration/comments.json', text: `{"version":"${version('comments')}","comments":${anchors}}` },
+      { name: 'forms/data.json', text: `{"version":"${version('forms')}"}` },
+    ]));
+  };
+  const [ANCHOR, CITATION, GLOSSARY] = ['CDX-E-ANNOTATION-ANCHOR-DANGLING', 'CDX-E-CITATION-REFERENCE-DANGLING', 'CDX-E-GLOSSARY-REFERENCE-DANGLING'];
+  assert.deepEqual(codes('forms'), [ANCHOR, CITATION, VERSION_MISMATCH, GLOSSARY].sort());
+  assert.deepEqual(codes('bibliography'), [ANCHOR, VERSION_MISMATCH, GLOSSARY].sort());
+  assert.deepEqual(codes('glossary'), [ANCHOR, CITATION, VERSION_MISMATCH].sort());
+  assert.deepEqual(codes('comments'), [CITATION, GLOSSARY]);
+});
+
+test('a data file whose version names no major version is read', () => {
+  const doc = withManifest(anchorDoc([para('p1', 'x', [{ type: 'citation', refs: ['gone'] }])]), (m) => { m.semantic = { bibliography: { path: 'x.json' } }; });
+  for (const version of ['', 'draft', 'v1', '-1.0', '1-beta']) {
+    assert.deepEqual(sorted(codesFor([...doc, { name: 'x.json', text: JSON.stringify({ version, entries: [] }) }])), ['CDX-E-CITATION-REFERENCE-DANGLING'], version);
+  }
+});
+
+test('a file that is not a data file is not compared, wherever it is stored', () => {
+  const doc = anchorDoc([para('p1', 'x')]);
+  const others = ['phantoms/assets/index.json', 'phantoms/sketch.svg', 'security/annotations.json', 'semantic/other.json', 'other.json'];
+  assert.deepEqual(sorted(codesFor([...doc, ...others.map((name) => ({ name, text: '{"version":"9.0"}' }))], ALL_SUPPORTED)), []);
+  const name = 'forms/other.json';
+  const elsewhere: Array<(m: Record<string, unknown>) => void> = [
+    (m) => { m.content = { ...(m.content as object), path: name }; },
+    (m) => { m.metadata = { dublinCore: name }; },
+    (m) => { m.provenance = name; },
+    (m) => { m.presentation = [{ type: 'paginated', path: name }]; },
+  ];
+  for (const use of elsewhere) assert.ok(!codesFor([...withManifest(doc, use), { name, text: '{"version":"9.0","blocks":[]}' }], ALL_SUPPORTED).has(VERSION_MISMATCH));
+});
+
+test('a data file at an unsafe path is not used either', () => {
+  const doc = withManifest(anchorDoc([para('p1', 'x', [{ type: 'glossary', ref: 'gone' }])]), (m) => { m.semantic = { glossary: { path: 'a b.json' } }; });
+  assert.deepEqual(sorted(codesFor([...doc, { name: 'a b.json', text: '{"version":"1.0","terms":[]}' }])), [VERSION_MISMATCH, 'CDX-E-MANIFEST-PATH-TRAVERSAL']);
+});
+
+test('a data file of a later major version is still held to its hash', () => {
+  const doc = withManifest(anchorDoc([para('p1', 'x')]), (m) => { m.semantic = { glossary: { path: 'x.json', hash: WRONG_HASH } }; });
+  assert.deepEqual(sorted(codesFor([...doc, { name: 'x.json', text: '{"version":"1.0"}' }])), ['CDX-E-CONFIG-FILE-HASH-MISMATCH', VERSION_MISMATCH]);
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);
