@@ -213,7 +213,7 @@
       "properties": {
         "id": { "type": "string", "description": "Asset identifier" },
         "path": {
-          "description": "Archive-relative path to the asset",
+          "description": "File path relative to `phantoms/assets/`",
           "$ref": "https://cdx.dev/schemas/anchor.schema.json#/$defs/relativePath"
         },
         "type": {

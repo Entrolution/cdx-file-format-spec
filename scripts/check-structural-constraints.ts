@@ -165,6 +165,14 @@ function checkAssetFile(entry: Record<string, unknown>, type: unknown, file: Buf
   if (typeof type === 'string' && !isOfDeclaredType(type, file)) report(`is not of its declared type ${type}`);
 }
 
+/** Reads a file from the folder that holds an index. */
+const readerBeside =
+  (indexPath: string) =>
+  (listed: string): Buffer | null => {
+    const file = path.join(path.dirname(indexPath), listed);
+    return fs.existsSync(file) ? fs.readFileSync(file) : null;
+  };
+
 /** Check every asset and image variant that an index lists, and return how many there are. */
 function checkAssetFiles(index: unknown, read: (path: string) => Buffer | null, where: string, findings: Finding[]): number {
   if (!isRecord(index) || !Array.isArray(index.assets)) return 0;
@@ -181,7 +189,7 @@ function checkAssetFiles(index: unknown, read: (path: string) => Buffer | null, 
 
 // --- corpus + spec scan ----------------------------------------------------
 function scanCorpus(findings: Finding[]): Record<string, number> {
-  const counts = { contentTrees: 0, jsonFiles: 0, assetCategories: 0, assetFiles: 0, layouts: 0, semanticFiles: 0 };
+  const counts = { contentTrees: 0, jsonFiles: 0, assetCategories: 0, assetFiles: 0, phantomFiles: 0, layouts: 0, semanticFiles: 0 };
   const docDirs = fs
     .readdirSync(examplesDir, { withFileTypes: true })
     .filter((d) => d.isDirectory())
@@ -226,6 +234,10 @@ function scanCorpus(findings: Finding[]): Record<string, number> {
         checkUniqueIds(json.terms, 'id', 'glossaryTerm', rel, findings);
       }
 
+      if (/\/phantoms\/assets\/index\.json$/.test(relForward)) {
+        counts.phantomFiles += checkAssetFiles(json, readerBeside(file), rel, findings);
+      }
+
       if (/\/manifest\.json$/.test(relForward) && isRecord(json) && isRecord(json.assets)) {
         for (const [categoryName, category] of Object.entries(json.assets)) {
           // Not gated on `category.index` any more: the index is located from the category
@@ -260,11 +272,7 @@ function scanCorpus(findings: Finding[]): Record<string, number> {
           counts.assetCategories++;
           const indexRel = path.relative(rootDir, indexPath);
           checkAssetCategory(categoryName, category, index, indexRel, findings);
-          const read = (listed: string): Buffer | null => {
-            const file = path.join(path.dirname(indexPath), listed);
-            return fs.existsSync(file) ? fs.readFileSync(file) : null;
-          };
-          counts.assetFiles += checkAssetFiles(index, read, indexRel, findings);
+          counts.assetFiles += checkAssetFiles(index, readerBeside(indexPath), indexRel, findings);
         }
       }
     }
@@ -543,7 +551,7 @@ function main(): void {
 
   console.log(
     `Corpus: ${corpus.contentTrees} content tree(s), ${corpus.jsonFiles} JSON file(s) scanned for anchors, ` +
-      `${corpus.assetCategories} asset categor(y/ies), ${corpus.assetFiles} asset file(s), ${corpus.layouts} precise layout(s), ` +
+      `${corpus.assetCategories} asset categor(y/ies), ${corpus.assetFiles} asset file(s), ${corpus.phantomFiles} phantom asset file(s), ${corpus.layouts} precise layout(s), ` +
       `${corpus.semanticFiles} semantic file(s).`,
   );
   console.log(`Spec: ${spec.fences} JSON fence(s) across ${spec.files} markdown file(s).\n`);
@@ -555,7 +563,9 @@ function main(): void {
   }
 
   // No self-test reaches the scan's own call of the file rule.
-  if (corpus.assetFiles === 0) findings.push({ rule: 'asset-file-consistency', where: 'examples', message: 'no asset file was checked' });
+  if (corpus.assetFiles === 0 || corpus.phantomFiles === 0) {
+    findings.push({ rule: 'asset-file-consistency', where: 'examples', message: 'no file was checked for an asset index or a phantom asset index' });
+  }
 
   if (findings.length > 0) {
     const byRule = new Map<string, Finding[]>();

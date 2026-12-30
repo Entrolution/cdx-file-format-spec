@@ -46,7 +46,7 @@ Signature = JWS(signing key, JCS(scope))      // scope.documentId is always pres
 This means:
 - Signatures verify document content integrity
 - Multiple signatures can attest to the same content
-- Re-packaging doesn't invalidate signatures (only content changes do)
+- Re-packaging the same content and manifest doesn't invalidate signatures
 
 The document ID binds the document's semantic content only. It does **not** bind the rest of the manifest — the lifecycle state, the content and presentation part hashes, the required-extension set, or the lineage — so a content-only signature leaves those unauthenticated. To authenticate them, a signature covers the **manifest projection** (Section 9.7). A signature on a `frozen` or `published` document MUST cover the manifest projection (Section 9.8).
 

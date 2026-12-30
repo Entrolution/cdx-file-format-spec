@@ -2,9 +2,9 @@
   "assets": [
     {
       "id": "sketch",
-      "path": "phantoms/assets/sketch.png",
+      "path": "sketch.png",
       "type": "image/png",
-      "size": 15360
+      "size": 184
     }
   ]
 }
