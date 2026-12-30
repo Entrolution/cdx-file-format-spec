@@ -121,9 +121,8 @@
       "required": ["blockId"],
       "properties": {
         "blockId": {
-          "type": "string",
           "description": "Target block ID or named anchor ID",
-          "pattern": "^[A-Za-z0-9._-]+$"
+          "$ref": "#/$defs/identifier"
         },
         "offset": {
           "type": "integer",
@@ -176,10 +175,15 @@
       ],
       "additionalProperties": false
     },
+    "identifier": {
+      "type": "string",
+      "description": "An identifier of a block, anchor mark, sub-block or footnote: one or more characters, none of them '/', '#', '%', white space, a control character or an invisible character (Anchors and References section 2.1). The pattern allows the invisible characters above U+FFFF, which some regular expression engines cannot name in a class.",
+      "pattern": "^[^\\x00-\\x20#%/\\x7F-\\xA0\\xAD\u034F\u061C\u115F\u1160\u1680\u17B4\u17B5\u180B-\u180F\u2000-\u200F\u2028-\u202F\u205F-\u206F\u3000\u3164\uFE00-\uFE0F\uFEFF\uFFA0\uFFF0-\uFFF8]+$"
+    },
     "contentAnchorUri": {
       "type": "string",
       "description": "Content Anchor URI string for inline references. Format: #blockId, #blockId/offset, or #blockId/start-end",
-      "pattern": "^#[A-Za-z0-9._-]+(/[0-9]+(-[0-9]+)?)?$"
+      "pattern": "^#[^\\x00-\\x20#%/\\x7F-\\xA0\\xAD\u034F\u061C\u115F\u1160\u1680\u17B4\u17B5\u180B-\u180F\u2000-\u200F\u2028-\u202F\u205F-\u206F\u3000\u3164\uFE00-\uFE0F\uFEFF\uFFA0\uFFF0-\uFFF8]+(/[0-9]+(-[0-9]+)?)?$"
     }
   }
 }

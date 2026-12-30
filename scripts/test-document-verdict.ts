@@ -978,6 +978,57 @@ test('each field Content Blocks §4 requires is reported when it is missing', ()
   }
 });
 
+test('the id pattern in the schema refuses the characters Anchors and References §2.1 names up to U+FFFF, and no others', () => {
+  const { identifier, contentAnchorUri } = (loadSchema('anchor.schema.json') as { $defs: Record<string, { pattern: string }> }).$defs;
+  const id = new RegExp(identifier.pattern, 'u');
+  const named = /[/#%\p{White_Space}\p{Cc}\p{Default_Ignorable_Code_Point}]/u;
+  const wrong = Array.from({ length: 0x110000 }, (_, c) => String.fromCodePoint(c)).filter((c) => id.test(c) === (c.length === 1 && named.test(c)));
+  assert.deepEqual(wrong.map((c) => c.codePointAt(0)!.toString(16)), []);
+  assert.equal(contentAnchorUri.pattern, `^#${identifier.pattern.slice(1, -1)}(/[0-9]+(-[0-9]+)?)?$`);
+  assert.ok(!id.test(''));
+  // Some engines read a pattern as UTF-16 units, and PCRE2 has no `\u`.
+  for (const { pattern } of [identifier, contentAnchorUri]) {
+    assert.ok(new RegExp(pattern).test('#第😀'.slice(pattern === identifier.pattern ? 1 : 0)));
+    assert.ok(!pattern.includes('\\u'));
+  }
+});
+
+const idCodes = (id: string, uses: string): string[] => classifyContent({ blocks: [
+  { type: 'paragraph', children: [{ type: 'text', value: 'x', marks: [{ type: 'anchor', id }] }] },
+  { type: 'academic:theorem', variant: 'lemma', uses: [uses], children: [] },
+] }, VOCAB).map((f) => f.code);
+const BAD_ID = 'CDX-E-MARK-MALFORMED';
+const BAD_REFERENCE = 'CDX-E-EXTENSION-BLOCK-MALFORMED';
+
+test('an anchor mark and a reference are held to the id grammar', () => {
+  for (const id of ['第一章', 'sec:intro', '"<&']) for (const position of ['', '/0', '/0-2']) assert.deepEqual(idCodes(id, `#${id}${position}`), [], id + position);
+  for (const id of ['', 'a b', 'a/b', 'a#b', 'a%20b']) assert.deepEqual(idCodes(id, '#a'), [BAD_ID], id);
+  for (const uses of ['', 'abc', '#', '#/0', '#a b', '#a#b', '#a%20b/0']) assert.deepEqual(idCodes('a', uses), [BAD_REFERENCE], uses);
+});
+
+test('a very long id gets a verdict', () => {
+  const id = '第'.repeat(9_000_000);
+  assert.deepEqual(idCodes(id, `#${id}`), []);
+  assert.deepEqual(idCodes(`${id}%`, `#${id}%`), [BAD_ID, BAD_REFERENCE]);
+});
+
+test('only a path is held to the ASCII pattern that ids had', () => {
+  const found: string[] = [];
+  const walk = (node: unknown, where: string): void => {
+    if (typeof node !== 'object' || node === null) return;
+    for (const [key, value] of Object.entries(node)) {
+      if (key === 'pattern' && typeof value === 'string') {
+        const accepts = (id: string): boolean => new RegExp(value, 'u').test(id);
+        if (accepts('a.b_c-1') && !accepts('第一章')) found.push(where);
+      }
+      walk(value, `${where}/${key}`);
+    }
+  };
+  const schemas = path.join(__dirname, '../schemas');
+  for (const file of fs.readdirSync(schemas).filter((f) => f.endsWith('.json'))) walk(loadSchema(file), file);
+  assert.deepEqual(found, ['anchor.schema.json/$defs/relativePath']);
+});
+
 test('a value just outside a bound in Content Blocks §4 is reported', () => {
   const cell = (span: object): unknown => inTable({ type: 'tableRow', children: [{ type: 'tableCell', ...span, children: [] }] });
   const outside: unknown[] = [

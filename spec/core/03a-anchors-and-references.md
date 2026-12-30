@@ -45,11 +45,15 @@ Content Anchor URIs are used in marks and inline references where a compact stri
 
 ```
 content-anchor-uri = "#" anchor-id [ "/" offset-or-range ]
-anchor-id          = 1*( ALPHA / DIGIT / "-" / "_" / "." )
+anchor-id          = 1*id-char
+id-char            = <any Unicode character except "/", "#", "%",
+                     white space, a control character or an invisible character>
 offset-or-range    = offset / range
 offset             = 1*DIGIT
 range              = 1*DIGIT "-" 1*DIGIT
 ```
+
+White space has the Unicode property `White_Space`, a control character has the general category `Cc`, and an invisible character has the property `Default_Ignorable_Code_Point`, all as in Unicode 17.0. The schema permits the invisible characters above U+FFFF, so a consumer enforces their exclusion as a validation rule. An id is written in a Content Anchor URI as it is, not percent-encoded.
 
 The `#` prefix distinguishes internal Content Anchor URIs from external URLs.
 
@@ -169,7 +173,7 @@ Authors can place explicit, stable anchor points within text using the `anchor` 
 - Every ID in this namespace MUST be unique across all of block IDs, anchor IDs, equation-line ids, and subfigure ids
 - A text node's `id` is not in this namespace: it is content rather than a label, and is preserved unchanged by canonicalization (Document Hashing, section 4.3.1 items 4 and 5)
 - Document Hashing section 4.3.1 item 5 gives which array items are in this namespace. A Content Anchor URI does not resolve to the `id` of one that is not
-- Anchor IDs MUST use URL-safe characters
+- Anchor IDs MUST match `anchor-id` in the grammar of section 2.1
 - Named anchors can be referenced by Content Anchor URIs (e.g., `#def-key-concept`) and ContentAnchor objects (e.g., `{ "blockId": "def-key-concept" }`)
 
 Named anchors are the preferred mechanism for positions that must survive arbitrary edits, since they move with their containing text naturally (see section 6).

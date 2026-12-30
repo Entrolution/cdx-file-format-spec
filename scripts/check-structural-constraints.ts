@@ -371,8 +371,10 @@ function selfTest(): string[] {
   expectFires('inverted range anchor object', anchorFindings({ blockId: 'x', start: 10, end: 5 }), 'anchor-range');
   expectFires('empty range anchor object', anchorFindings({ blockId: 'x', start: 7, end: 7 }), 'anchor-range');
   expectFires('inverted range anchor URI', anchorFindings('#intro/10-5'), 'anchor-range');
+  expectFires('inverted range anchor URI with an id that is not ASCII', anchorFindings('#第一章/10-5'), 'anchor-range');
   expectClean('valid range anchor object', anchorFindings({ blockId: 'x', start: 1, end: 2 }), 'anchor-range');
   expectClean('valid range anchor URI', anchorFindings('#intro/10-25'), 'anchor-range');
+  expectClean('text that is not an anchor URI', anchorFindings('#1 of 3/10-5'), 'anchor-range');
   const annotated = { type: 'paragraph', attributes: { semantic: { r: '#intro/10-5', o: { start: 10, end: 5 } } } };
   expectClean('inverted ranges beneath `attributes`', anchorFindings(annotated), 'anchor-range');
   expectFires('the same ranges in another field', anchorFindings({ ...annotated, attributes: undefined, data: annotated.attributes }), 'anchor-range');

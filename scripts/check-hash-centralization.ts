@@ -37,7 +37,7 @@ const SOURCE_PATH = '/$defs/contentHash/pattern';
 // class (`^[\da-f]{64}$`) evade the offender check, so the detector now flags any
 // char class carrying an `a-f`/`A-F` hex-letter range and, independently, any
 // digest-length quantifier. Non-hash patterns (orcid `[0-9]{4}`, principal
-// `user:`, version `\d+\.\d+`, ids `[A-Za-z0-9._-]` — an `A-Z` range, not `A-F`)
+// `user:`, version `\d+\.\d+`, paths `[A-Za-z0-9._-]` — an `A-Z` range, not `A-F`)
 // contain none of these signals, so this does not false-positive.
 function isHashPattern(p: string): boolean {
   return (

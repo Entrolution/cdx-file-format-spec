@@ -578,6 +578,17 @@
       "expectedId": "sha256:e91e3f0d9b8d596e26dadd927cadbc299db1b54408271180af81589bcfe9904d"
     },
     {
+      "name": "relabel-ids-not-ascii",
+      "description": "Ids that are not ASCII, one of them above U+FFFF, and one with a colon are relabeled like any other, and so are the links to them (§4.3.1 item 5).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"heading\",\"id\":\"第一章\",\"level\":1,\"children\":[{\"type\":\"text\",\"value\":\"Intro\"}]},{\"type\":\"paragraph\",\"id\":\"𠀀\",\"children\":[{\"type\":\"text\",\"value\":\"point\",\"marks\":[{\"type\":\"anchor\",\"id\":\"sec:intro\"}]}]},{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"a\",\"marks\":[{\"type\":\"link\",\"href\":\"#第一章/0-2\"}]},{\"type\":\"text\",\"value\":\"b\",\"marks\":[{\"type\":\"link\",\"href\":\"#sec:intro\"}]},{\"type\":\"text\",\"value\":\"c\",\"marks\":[{\"type\":\"link\",\"href\":\"#𠀀\"}]}]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"children\":[{\"type\":\"text\",\"value\":\"Intro\"}],\"id\":\"b0\",\"level\":1,\"type\":\"heading\"},{\"children\":[{\"marks\":[{\"id\":\"b2\",\"type\":\"anchor\"}],\"type\":\"text\",\"value\":\"point\"}],\"id\":\"b1\",\"type\":\"paragraph\"},{\"children\":[{\"marks\":[{\"href\":\"#b0/0-2\",\"type\":\"link\"}],\"type\":\"text\",\"value\":\"a\"},{\"marks\":[{\"href\":\"#b2\",\"type\":\"link\"}],\"type\":\"text\",\"value\":\"b\"},{\"marks\":[{\"href\":\"#b1\",\"type\":\"link\"}],\"type\":\"text\",\"value\":\"c\"}],\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:98d3c11fef821c3cc9d22511142eef3b11eff727c7f627af30d2e9063f25eb0d"
+    },
+    {
       "name": "relabel-marks-resort-after-rewrite",
       "description": "Rewriting hrefs can change mark sort order, so marks are re-sorted after rewriting: input [#k,#m] rewrites to [#b1,#b0] then re-sorts to [#b0,#b1] (§4.3.1 items 3, 5).",
       "parts": {

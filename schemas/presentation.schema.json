@@ -186,9 +186,8 @@
       "required": ["blockId", "position"],
       "properties": {
         "blockId": {
-          "type": "string",
           "description": "Reference to content block ID",
-          "pattern": "^[A-Za-z0-9._-]+$"
+          "$ref": "https://cdx.dev/schemas/anchor.schema.json#/$defs/identifier"
         },
         "position": {
           "$ref": "#/$defs/position"
@@ -221,7 +220,7 @@
         "blockIds": {
           "type": "array",
           "description": "Content block IDs that flow across the regions, in order",
-          "items": { "type": "string", "pattern": "^[A-Za-z0-9._-]+$" }
+          "items": { "$ref": "https://cdx.dev/schemas/anchor.schema.json#/$defs/identifier" }
         },
         "columns": {
           "type": "integer",
@@ -343,7 +342,7 @@
       "properties": {
         "blockRefs": {
           "type": "array",
-          "items": { "type": "string", "pattern": "^[A-Za-z0-9._-]+$" },
+          "items": { "$ref": "https://cdx.dev/schemas/anchor.schema.json#/$defs/identifier" },
           "description": "References to content block IDs"
         },
         "style": {
@@ -901,7 +900,7 @@
       "required": ["type", "content"],
       "properties": {
         "type": { "const": "presentation:footnote" },
-        "id": { "type": "string", "description": "Footnote identifier", "pattern": "^[A-Za-z0-9._-]+$" },
+        "id": { "description": "Footnote identifier", "$ref": "https://cdx.dev/schemas/anchor.schema.json#/$defs/identifier" },
         "content": {
           "type": "array",
           "description": "Footnote content blocks",

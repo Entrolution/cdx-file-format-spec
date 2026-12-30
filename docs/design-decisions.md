@@ -716,7 +716,7 @@ This document records key design decisions made during the CDX format specificat
 - **A malformed block is an integrity error once a document is frozen** (State Machine section 5.4.2). Under alternative 1, a malformed `display` would raise one on a validly signed document, over a field a renderer must not treat as authoritative (Renderer Safety section 6).
 - **The document ID does not cover these fields.** Under alternative 1, documents with the same ID would get different verdicts.
 - **Alternative 2 needs a severity row and a code of its own.**
-- **A block's `id` SHOULD use URL-safe characters** (Content Blocks section 3.2). An anchor mark's `id` MUST (Anchors and References section 4), so that one is checked.
+- **A block's `id` SHOULD match the id grammar** (Content Blocks section 3.2). An anchor mark's `id` MUST (Anchors and References section 4), so that one is checked.
 
 **What the suite does not check**: what DD-029 lists, and the safety of an image's `fallback` path.
 
@@ -748,6 +748,31 @@ This document records key design decisions made during the CDX format specificat
 - **A signature in the file does not count as present.** The rows for a missing signature still apply, so a changed version cannot lower an integrity error to a warning.
 - **An encrypted document is not reported as missing its parts** when the reader does not use the encryption metadata (State Machine §5.4.2, note 5).
 - **The suite has one code for both cases**, a WARNING in every state.
+
+---
+
+## DD-032: Ids Are Not Limited to ASCII
+
+**Decision**: An id can hold any character except `/`, `#`, `%`, white space, control characters and invisible characters (Anchors and References section 2.1).
+
+**The problem**: The grammar allowed ASCII letters, digits, `-`, `_` and `.`. Converters make an id from the text of a heading, so a document in French or Chinese broke the rule, and so did an id such as `sec:intro`.
+
+**Alternatives Considered**:
+1. Keep the ASCII rule, and have converters rename ids
+2. Allow any string
+3. Allow any visible character that a link does not need for itself (chosen)
+
+**Rationale**:
+- **Alternative 1 changes the author's ids** for no gain to a reader, which compares ids byte for byte (Anchors and References section 7.1).
+- **Under alternative 2, a link could not name every id.** `/` starts a position, and `#` starts the URI.
+- **`%` is left out** because software that percent-encodes a link would make it ambiguous.
+- **Two ids that look the same but differ in an invisible character** would send a reader to the wrong place.
+
+**Consequences**:
+- **A renderer escapes an id** (Renderer Safety section 3.5), since it can now hold a quotation mark or `<`.
+- **Ids that look alike in different scripts are still allowed.**
+- **A word spelt with a zero-width joiner or non-joiner**, as some are in Persian and Sinhala, cannot be an id as it stands.
+- **The pattern in the schema is looser than the rule.** Some regular expression engines cannot compile a class that names characters above U+FFFF, so the pattern allows the invisible ones there.
 
 ---
 
