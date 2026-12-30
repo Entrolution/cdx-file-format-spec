@@ -14,18 +14,14 @@
  * namespace that drifted from the canonicalizer's would resolve references against a set
  * the document ID was never computed over.
  *
- * FOUR ROWS, THREE DISPOSITIONS. §5.4.2's preamble splits references by whether they are
+ * §5.4.2's preamble splits references by whether they are
  * part of the document's addressing layer or resolved at render time, and the frozen
  * column differs:
  *   - a CORE ANCHOR (a `link` mark `href` beginning `#`) is signed content's internal
  *     consistency → WARNING in draft/review, INTEGRITY-ERROR when frozen (B3);
  *   - an EXTENSION-BLOCK TARGET FIELD (`academic:proof.of`, `academic:theorem.uses[]`,
- *     `semantic:ref.target`, `presentation:reference.target`) is carried under the same
- *     row, but under a SEPARATE code — §5.4.2's preamble names only *marks* in its
- *     extension-cross-reference carve-out while 03a §11 groups these block fields with the
- *     cross-reference mechanisms, so which side they fall on is genuinely contested. Two
- *     codes let B3 settle the frozen column without re-pointing a published code
- *     (conformance/errors.json is append-only);
+ *     `semantic:ref.target`, `presentation:reference.target`) is an extension
+ *     cross-reference (§5.4.2) → WARNING in EVERY state;
  *   - an EXTENSION CROSS-REFERENCE MARK (`academic:theorem-ref`/`equation-ref`/
  *     `algorithm-ref` `target`) resolves at render time to inject a label or number, so a
  *     dangling one degrades rendering only → WARNING in EVERY state;
@@ -47,21 +43,19 @@
  * §5.4's dispositions — the one INTEGRITY-ERROR this layer can assign without B2/B3 trust
  * material, since it is state-invariant.
  *
- * A POSITION defect takes the SAME ROW as a dangle in the field carrying it, which is why
- * the out-of-range arm has one code per row rather than one code (`POSITION_OUT_OF_RANGE_CODE`).
- * The row is a property of the field — of what the reference is FOR — not of which half of it
- * failed, so a reference whose target is missing and one whose offset is stale are disposed of
- * alike. The structural arm is the exception, and only because §5.4.2 assigns it no row at all.
+ * An out-of-range POSITION is disposed of as a dangle in the same field is, by the kind of
+ * reference that carries it (`POSITION_OUT_OF_RANGE_CODE`). §5.4.2 assigns no row to a
+ * structurally invalid position.
  *
  * THE REFERENCE SET MIRRORS `rewriteIds`. `canonicalize.ts` `rewriteIds` enumerates
  * exactly which fields hold a Content Anchor URI; MARK_REFERENCE_FIELDS and
- * BLOCK_REFERENCE_FIELDS below are that same enumeration, split by §5.4.2 row. Keep the two
+ * BLOCK_REFERENCE_FIELDS below are that same enumeration, split by code. Keep the two
  * in step: a field the canonicalizer rewrites but this module ignores is a reference that can
  * dangle unreported, and one this module resolves but the canonicalizer leaves alone
  * addresses a different namespace and would be reported dangling wrongly. Only ONE direction
  * is guarded — `test-document-verdict.ts`'s per-row table fails if a field is dropped from
  * the tables below, but nothing catches a field added to `rewriteIds` alone, and the cost of
- * that drift rose when these tables started deciding which §5.4.2 row a position defect takes.
+ * that drift rose when these tables started deciding which code a position defect takes.
  * Beneath `attributes` the canonicalizer rewrites these fields and this module skips them (DD-025).
  *
  * Extension-block interiors are walked because the canonicalizer relabels ids in them. What is
@@ -309,10 +303,7 @@ function anchorTargetId(value: string): string | null {
 }
 
 /**
- * The three §5.4.2 rows a Content Anchor URI field can take, named by the dangling code
- * each row carries. A field's row is a property of the FIELD, not of what goes wrong in
- * it: the same row disposes of a target that does not exist and of a position that runs
- * off the end of one that does.
+ * The kinds of Content Anchor URI field, each named by the code a dangling one takes.
  */
 type ReferenceRowCode =
   | typeof RESOLVER_CODE.ANCHOR_DANGLING
@@ -330,7 +321,7 @@ interface ReferenceField {
 }
 
 /**
- * The Content Anchor URI fields of `canonicalize.ts` `rewriteIds`, split by §5.4.2 row.
+ * The Content Anchor URI fields of `canonicalize.ts` `rewriteIds`, split by code.
  * `anchor` mark `id` is absent by design: it DEFINES an id, it does not reference one.
  */
 const MARK_REFERENCE_FIELDS: ReferenceField[] = [
@@ -348,36 +339,16 @@ const BLOCK_REFERENCE_FIELDS: ReferenceField[] = [
 ];
 
 /**
- * The OUT-OF-RANGE code each row carries — three, mirroring the three dangling codes,
- * because the disposition of an out-of-range position follows the FIELD's §5.4.2 row and
- * those rows do not agree once B3 lights the frozen column.
+ * The OUT-OF-RANGE code for each dangling code. A core anchor escalates when frozen and an
+ * extension cross-reference does not (§5.4.2), so they cannot share one.
  *
- * A `link` href takes the core-anchor row, which ESCALATES to INTEGRITY-ERROR when frozen
- * (03a §7.2 states it directly). An `academic:*-ref` mark takes the extension-cross-reference
- * row, which §5.4.2 makes WARNING in EVERY state, its preamble giving the reason — such a
- * mark is resolved at render time, so a dangling one "degrades rendering only (the signed
- * bytes remain intact and hash-verified)". Emitting one code across both rows would publish a
- * single disposition for two rows that diverge, and post-B3 a theorem-ref whose target is
- * MISSING would stay a WARNING while one that merely names a stale offset became an
- * INTEGRITY-ERROR — the milder defect disposed of more harshly than the worse one.
- *
- * The extension-block fields take the third code for the reason
- * `CDX-E-BLOCK-REFERENCE-DANGLING`'s own note gives about its row: which side of the
- * escalating/non-escalating line they fall on is genuinely contested, and separating the
- * codes is what lets B3 settle that without re-pointing a published one, which
- * conformance/errors.json's append-only policy forbids. Splitting is only available BEFORE
- * publication of a disposition, which is why it is done here rather than deferred with the
- * escalation itself.
- *
- * Keyed on `field.code` rather than declared per row so the two can never disagree: a
- * position code is defined by the row, and `ReferenceRowCode` makes the map total at compile
- * time, so a new reference field cannot be added without deciding which row its positions
- * take.
+ * Keyed on `field.code` rather than declared per field, so the two can never disagree.
+ * `ReferenceRowCode` makes the map total at compile time.
  *
  * `CDX-E-ANCHOR-POSITION-INVALID` deliberately does NOT split. Its disposition is null —
  * §5.4.2 assigns the structural arm no row at all — and a null disposition contributes
- * nothing to a verdict, so it cannot invert between rows in any state. Splitting it would
- * publish three codes recording the same absence of a rule.
+ * nothing to a verdict, so it cannot invert between kinds in any state. Splitting it would
+ * publish several codes recording the same absence of a rule.
  */
 const POSITION_OUT_OF_RANGE_CODE: Record<ReferenceRowCode, string> = {
   [RESOLVER_CODE.ANCHOR_DANGLING]: RESOLVER_CODE.ANCHOR_POSITION_OUT_OF_RANGE,
@@ -458,9 +429,8 @@ export function resolveContentReferences(
     }
     // B1b-3c-1a: the position half (§2.2, §3, §7.3), independent of whether the id
     // resolved — `#gone/10-5` is malformed either way, and gating on resolution would let
-    // a dangling reference conceal a second defect. The out-of-range arm takes the same
-    // §5.4.2 row as the dangle above it (POSITION_OUT_OF_RANGE_CODE); the structural arm
-    // takes one code across all three rows, having no disposition to diverge.
+    // a dangling reference conceal a second defect. The structural arm has one code for
+    // every kind of reference, having no disposition to diverge.
     const verdict = checkAnchorPosition(anchorPosition(value), targets.get(target));
     if (verdict !== null) {
       findings.push({
@@ -562,7 +532,7 @@ export function resolveAnnotationAnchors(
    * The position half, for an anchor originating OUTSIDE the document hash. One code
    * covers the structural defects, the out-of-bounds case, and every anchor-bearing field
    * of every layer — where hashed content splits the same defects four ways (one
-   * structural code, and one out-of-range code per §5.4.2 reference row). Each of those
+   * structural code, and one out-of-range code per kind of reference). Each of those
    * splits exists to keep dispositions that MAY DIVERGE once B3 lights the frozen column
    * separable under an append-only vocabulary. Here there is nothing to keep separable:
    * every arm and every field takes the out-of-hash annotation row, WARNING in every

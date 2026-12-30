@@ -255,12 +255,14 @@ Reference resolution MUST be **byte-exact and case-sensitive**: a target id reso
 
 These severities are the WARNING and INTEGRITY-ERROR dispositions of State Machine section 5.4.
 
+A missing target, or a position past the end of the target's text, is an error on a frozen or published document only for a core anchor reference. For an extension cross-reference, and for an anchor in an out-of-hash annotation layer, both are a warning in every state (State Machine section 5.4.2).
+
 ### 7.3 Range Validation
 
 - `start` MUST be less than `end`
 - `start` MUST be non-negative
 - `offset` MUST be non-negative
-- An `offset`, `start`, or `end` MUST NOT exceed the target block's text content length; a position past the end of the text carries the state-dependent severity of section 7.2 — a warning in DRAFT/REVIEW, an error in FROZEN/PUBLISHED
+- An `offset`, `start`, or `end` MUST NOT exceed the target block's text content length; a position past the end of the text carries the severity that section 7.2 gives it
 
 ## 8. Terminology Glossary
 
