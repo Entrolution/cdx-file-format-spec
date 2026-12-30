@@ -701,6 +701,32 @@ This document records key design decisions made during the CDX format specificat
 
 ---
 
+## DD-030: A Reader Checks the Fields of Core Blocks
+
+**Decision**: A reader checks each core block and mark against its definition: required fields, value types and allowed values (Content Blocks section 7.1). It does not report a field that is stripped before hashing, or the characters of any `id` but an anchor mark's.
+
+**The problem**: A heading with no `level` went unreported.
+
+**Alternatives Considered**:
+1. Check every field the content schema defines
+2. Check a field stripped before hashing, but only ever as a warning
+3. Check the hashed fields (chosen)
+
+**Rationale**:
+- **A malformed block is an integrity error once a document is frozen** (State Machine section 5.4.2). Under alternative 1, a malformed `display` would raise one on a validly signed document, over a field a renderer must not treat as authoritative (Renderer Safety section 6).
+- **The document ID does not cover these fields.** Under alternative 1, documents with the same ID would get different verdicts.
+- **Alternative 2 needs a severity row and a code of its own.**
+- **A block's `id` SHOULD use URL-safe characters** (Content Blocks section 3.2). An anchor mark's `id` MUST (Anchors and References section 4), so that one is checked.
+
+**What the suite does not check**: what DD-029 lists, and the safety of an image's `fallback` path.
+
+**Consequences**:
+- **A list can start at 0.** The schema required at least 1, and the prose set no minimum. Markdown allows a list that starts at 0.
+- **A field that an extension adds to a block it does not define follows DD-029.** Only a reader that supports the extension checks it.
+- **Children of a block that takes none are reported.** Signed text in an `image` could otherwise go unshown and unnoticed. An empty `children` array is not reported.
+
+---
+
 ## Open Questions
 
 ### OQ-001: Binary Variant

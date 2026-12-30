@@ -38,7 +38,8 @@ import { execFileSync } from 'child_process';
 import { buildZip, type ZipEntryRecipe } from './lib/zip-writer.js';
 import { readArchive } from './lib/zip-reader.js';
 import { documentVerdict, type ReaderSupport } from './lib/document-verdict.js';
-import { classifyContent, deriveContentVocabulary } from './lib/content-classifier.js';
+import { loadSchema } from './lib/ajv-utils.js';
+import { classifyContent, deriveContentVocabulary, supportedVocabulary } from './lib/content-classifier.js';
 import { collectConfigFileReferences, scanConfigFileReferences } from './lib/manifest-projection.js';
 import { canonicalContent, collectDefinedIds, collectStoredTextViolations, firstNonRepresentableNumber, MAX_CANONICALIZATION_DEPTH } from './lib/canonicalize.js';
 
@@ -825,7 +826,7 @@ test('a reader judges nothing inside a block or mark of an extension it does not
     assert.deepEqual([...codesFor(anchorDoc([block]), without(extension))], ['CDX-E-BLOCK-TYPE-UNKNOWN-NAMESPACED'], extension);
   }
   for (const [extension, type] of [['cdx.academic', 'academic:theorem-ref'], ['cdx.legal', 'legal:cite'], ['cdx.presentation', 'presentation:footnote']]) {
-    const doc = anchorDoc([para(undefined, 'x', [{ type, id: 'a b', content: [BARE] }])]);
+    const doc = anchorDoc([para(undefined, 'x', [{ type, id: 1, content: [BARE] }])]);
     assert.ok(codesFor(doc).has('CDX-E-EXTENSION-MARK-MALFORMED'), `${extension} supported`);
     assert.deepEqual([...codesFor(doc, without(extension))], ['CDX-E-MARK-TYPE-UNKNOWN-NAMESPACED'], extension);
   }
@@ -869,7 +870,133 @@ test('an extension is judged by its rules up to the major version the reader sup
   }
 });
 
-test('an extension block is reported for its first defect, however many it has', () => {
+test('a field an extension adds to another block is judged only where that extension is supported', () => {
+  const image = { type: 'image', src: 'https://example.com/a.png', alt: 'a', external: true };
+  const annotated = { attributes: { semantic: { '@type': 1 } } };
+  const fields: Array<[string, string, unknown]> = [
+    ['cdx.presentation', 'CDX-E-BLOCK-MALFORMED', { ...image, float: { span: 'all' } }],
+    ['cdx.presentation', 'CDX-E-BLOCK-MALFORMED', { type: 'figure', children: [image], numberingConfig: { chapter: 'yes' } }],
+    ['cdx.semantic', 'CDX-E-BLOCK-MALFORMED', { type: 'break', ...annotated }],
+    ['cdx.semantic', 'CDX-E-EXTENSION-BLOCK-MALFORMED', { type: 'academic:theorem', variant: 'lemma', children: [], ...annotated }],
+  ];
+  for (const [extension, code, block] of fields) {
+    assert.deepEqual([...codesFor(anchorDoc([block]))], [code], JSON.stringify(block));
+    assert.deepEqual([...codesFor(anchorDoc([block]), without(extension))], [], JSON.stringify(block));
+  }
+});
+
+test('what is not judged in a core block\'s fields', () => {
+  const image = { type: 'image', src: 'https://example.com/a.png', alt: 'a', external: true };
+  const quiet: Array<[string, unknown]> = [
+    ['an unrecognized field', { type: 'break', style: { type: 'paragrph' } }],
+    ['an unrecognized attribute', { type: 'break', attributes: { colour: 'red' } }],
+    ['an unrecognized inner field', { type: 'signature', signatureType: 'digital', signer: { role: 1 } }],
+    ['a date and an email', { type: 'signature', signatureType: 'digital', timestamp: 'soon', signer: { email: 'none' } }],
+    ['a link scheme', { ...image, src: 'javascript:void(0)' }],
+    ['a fallback path', { ...image, fallback: '../a.png' }],
+    ['a mark\'s unrecognized field', para(undefined, 'x', [{ type: 'link', href: 'javascript:void(0)', rel: 1 }])],
+  ];
+  for (const [label, block] of quiet) assert.deepEqual([...codesFor(anchorDoc([block]))], [], label);
+});
+
+test('children of a block that takes none are reported, and still judged', () => {
+  const rule = (children: unknown[]): unknown => ({ type: 'horizontalRule', children });
+  assert.deepEqual([...codesFor(anchorDoc([rule([])]))], []);
+  assert.deepEqual([...codesFor(anchorDoc([rule([para(undefined, 'x')])]))], ['CDX-E-BLOCK-MALFORMED']);
+  assert.deepEqual([...codesFor(anchorDoc([rule([BARE])]))].sort(), ['CDX-E-BLOCK-MALFORMED', 'CDX-E-BLOCK-TYPE-UNKNOWN-BARE']);
+});
+
+test('a malformed text node still has its marks judged', () => {
+  const codes = codesFor(anchorDoc([{ type: 'paragraph', children: [{ type: 'text', marks: ['itlaic'] }] }]));
+  assert.deepEqual([...codes].sort(), ['CDX-E-BLOCK-MALFORMED', 'CDX-E-MARK-TYPE-UNKNOWN-BARE']);
+});
+
+test('a block with several defects is reported once', () => {
+  const found = classifyContent({ blocks: [{ type: 'image', src: 's', id: 1, children: [para(undefined, 'x')], float: { position: 'left' } }] }, VOCAB);
+  assert.deepEqual(found.map((f) => [f.code, f.where]), [['CDX-E-BLOCK-MALFORMED', 'blocks[0]']]);
+  assert.match(found[0].detail, /\/float\/position must be/);
+});
+
+test('narrowing a vocabulary twice supports only what both allow', () => {
+  const academic = supportedVocabulary(VOCAB, new Set(['cdx.academic']));
+  const both = supportedVocabulary(academic, new Set(EXTENSIONS));
+  const content = { blocks: [para(undefined, 'x', ['citation']), { type: 'break', attributes: { semantic: 1 } }, { type: 'academic:theorem' }] };
+  assert.deepEqual(classifyContent(content, both), classifyContent(content, academic));
+  assert.deepEqual(classifyContent(content, both).map((f) => f.code), ['CDX-E-EXTENSION-BLOCK-MALFORMED']);
+});
+
+// The rules are derived from the schema. These rows are transcribed from Content Blocks §4.
+const TEXT = { type: 'text', value: 'x' };
+const PIC = { type: 'image', src: 's', alt: 'a' };
+const BAR = { type: 'barcode', format: 'qr', data: 'd', alt: 'a' };
+const TERM = { type: 'definitionTerm', children: [TEXT] };
+const DESCRIPTION = { type: 'definitionDescription', children: [para(undefined, 'x')] };
+const malformed = (block: unknown): boolean =>
+  classifyContent({ blocks: [block] }, VOCAB).some((f) => f.code === 'CDX-E-BLOCK-MALFORMED' || f.code === 'CDX-E-MARK-MALFORMED');
+const inTable = (row: unknown): unknown => ({ type: 'table', children: [row] });
+const inFigure = (caption: unknown): unknown => ({ type: 'figure', children: [PIC, caption] });
+const marked = (mark: unknown): unknown => para(undefined, 'x', [mark]);
+
+test('a schema the rules cannot follow is refused when they are derived', () => {
+  type Defs = Record<string, { properties: Record<string, unknown> }>;
+  const derived = (edit: (defs: Defs) => void) => (): unknown => {
+    const schema = structuredClone(loadSchema('content.schema.json')) as { $defs: Defs };
+    edit(schema.$defs);
+    return deriveContentVocabulary(schema);
+  };
+  const float = { $ref: 'https://cdx.dev/schemas/presentation.schema.json#/$defs/float' };
+  const blocks = { type: 'array', items: { $ref: '#/$defs/block' } };
+  assert.doesNotThrow(derived(() => {}));
+  assert.throws(derived((d) => { d.subfigure.properties.label = { $ref: '#/$defs/absent' }; }), /absent/);
+  assert.throws(derived((d) => { d.subfigure.properties.float = float; }), /not judged/);
+  for (const place of [{ oneOf: [float, { type: 'string' }] }, { ...float, required: ['span'] }, { $ref: '#/$defs/blockAttributes', items: float }]) {
+    assert.throws(derived((d) => { d.blockBase.properties.float = place; }), /not judged/, JSON.stringify(place));
+  }
+  assert.throws(derived((d) => { d.subfigure.properties.notes = blocks; }), /would not be classified/);
+  assert.throws(derived((d) => { d.blockBase.properties.notes = blocks; }), /would not be classified/);
+});
+
+test('each field Content Blocks §4 requires is reported when it is missing', () => {
+  const required: Array<[Record<string, unknown>, ((node: unknown) => unknown)?]> = [
+    [TEXT], [{ type: 'paragraph', children: [] }], [{ type: 'heading', level: 1, children: [] }], [{ type: 'list', ordered: true, children: [] }],
+    [{ type: 'listItem', children: [] }], [{ type: 'blockquote', children: [] }], [{ type: 'codeBlock', children: [TEXT] }], [PIC],
+    [{ type: 'table', children: [] }], [{ type: 'tableRow', children: [] }, inTable],
+    [{ type: 'tableCell', children: [] }, (cell) => inTable({ type: 'tableRow', children: [cell] })],
+    [{ type: 'math', display: true, format: 'latex', value: 'x' }], [{ type: 'definitionList', children: [{ type: 'definitionItem', children: [TERM, DESCRIPTION] }] }],
+    [{ type: 'definitionItem', children: [TERM, DESCRIPTION] }], [TERM], [DESCRIPTION], [{ type: 'measurement', value: 1 }],
+    [{ type: 'signature', signatureType: 'digital' }], [{ type: 'svg', alt: 'a', src: 's' }], [{ type: 'svg', alt: 'a', content: '<svg/>' }], [BAR],
+    [{ type: 'figure', children: [PIC] }], [{ type: 'figure', subfigures: [{ children: [PIC] }] }], [{ type: 'figcaption', children: [] }, inFigure],
+    [{ type: 'admonition', variant: 'note', children: [] }],
+    [{ type: 'link', href: '#a' }, marked], [{ type: 'anchor', id: 'a' }, marked], [{ type: 'math', format: 'latex', source: 'x' }, marked],
+  ];
+  for (const [node, place = (n: unknown): unknown => n] of required) {
+    assert.ok(!malformed(place(node)), `${JSON.stringify(node)} is complete`);
+    for (const field of Object.keys(node).filter((k) => k !== 'type')) {
+      const { [field]: _, ...rest } = node;
+      assert.ok(malformed(place(rest)), `${String(node.type)} without ${field}`);
+    }
+  }
+});
+
+test('a value just outside a bound in Content Blocks §4 is reported', () => {
+  const cell = (span: object): unknown => inTable({ type: 'tableRow', children: [{ type: 'tableCell', ...span, children: [] }] });
+  const outside: unknown[] = [
+    { type: 'heading', level: 0, children: [] }, { type: 'heading', level: 7, children: [] }, { type: 'list', ordered: true, start: -1, children: [] },
+    { ...PIC, width: 0 }, { ...PIC, height: 0 }, { type: 'svg', src: 's', alt: 'a', width: 0 }, { type: 'svg', src: 's', alt: 'a', height: 0 },
+    cell({ colspan: 0 }), cell({ rowspan: 0 }), { ...BAR, size: 0 }, { ...BAR, quietZone: -1 }, { type: 'figure', numbering: 0, children: [PIC] },
+    { type: 'definitionList', children: [] }, { type: 'figure', subfigures: [] }, { type: 'figure', subfigures: [{ children: [] }] },
+    { type: 'codeBlock', children: [] }, { type: 'codeBlock', children: [TEXT, TEXT] },
+  ];
+  for (const block of outside) assert.ok(malformed(block), JSON.stringify(block));
+});
+
+test('a block with an unhashed field\'s name is judged by its own type', () => {
+  const codes = (block: unknown): string[] => [...codesFor(anchorDoc([block]))];
+  assert.deepEqual(codes({ type: 'math', format: 'latex', value: 'x' }), ['CDX-E-BLOCK-MALFORMED'], 'a math block needs `display`');
+  assert.deepEqual(codes({ type: 'measurement' }), ['CDX-E-BLOCK-MALFORMED'], 'a measurement still needs `value`');
+});
+
+test('the detail of an extension block does not grow with its defects', () => {
   // Work that grows with the number of defects is a denial-of-service hazard on untrusted content.
   const detail = (entries: number): string[] =>
     classifyContent({ blocks: [{ type: 'semantic:bibliography', entries: Array.from({ length: entries }, () => ({})) }] }, VOCAB).map((f) => f.detail);
@@ -895,6 +1022,8 @@ test('a defect in a nested block is reported for that block alone', () => {
   const exercise = { type: 'academic:exercise' };
   const found = classifyContent({ blocks: [{ type: 'academic:exercise-set', exercises: [exercise] }] }, VOCAB);
   assert.deepEqual(found.map((f) => [f.code, f.where]), [['CDX-E-EXTENSION-BLOCK-MALFORMED', 'blocks[0].exercises[0]']]);
+  const core = classifyContent({ blocks: [{ type: 'blockquote', children: [{ type: 'heading', children: [] }] }] }, VOCAB);
+  assert.deepEqual(core.map((f) => [f.code, f.where]), [['CDX-E-BLOCK-MALFORMED', 'blocks[0].children[0]']]);
 });
 
 test('extension blocks nested to the canonicalization bound are walked without overflowing', () => {

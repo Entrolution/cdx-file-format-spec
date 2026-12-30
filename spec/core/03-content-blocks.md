@@ -260,7 +260,7 @@ Ordered or unordered list.
 | Attribute | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `ordered` | boolean | Yes | Whether list is ordered |
-| `start` | integer | No | Starting number (ordered lists only) |
+| `start` | integer | No | Starting number, minimum 0 (ordered lists only) |
 
 Children: `listItem` blocks only
 
@@ -406,8 +406,8 @@ Embedded or referenced image.
 | `src` | string | Yes | Image source (path or URL) |
 | `alt` | string | Yes | Alternative text (accessibility) |
 | `title` | string | No | Image title/caption |
-| `width` | integer | No | Intrinsic width in pixels |
-| `height` | integer | No | Intrinsic height in pixels |
+| `width` | integer | No | Intrinsic width in pixels (minimum 1) |
+| `height` | integer | No | Intrinsic height in pixels (minimum 1) |
 | `external` | boolean | No | When true, `src` is an external URL resolved at render time (left verbatim in the document ID) |
 | `fallback` | string | No | Archive-relative path to a packaged fallback image for an unavailable external `src` (left verbatim) |
 | `float` | object | No | Float positioning for this image (presentation extension) |
@@ -487,8 +487,8 @@ Cell within a table row.
 
 | Attribute | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `colspan` | integer | No | Number of columns to span (default: 1) |
-| `rowspan` | integer | No | Number of rows to span (default: 1) |
+| `colspan` | integer | No | Number of columns to span (minimum 1, default: 1) |
+| `rowspan` | integer | No | Number of rows to span (minimum 1, default: 1) |
 | `align` | string | No | Text alignment: "left", "center", "right" |
 
 Children: Block-level content (typically `paragraph` blocks)
@@ -633,7 +633,7 @@ Definition lists represent term-description pairs, commonly used for glossaries,
 
 | Block Type | Children | Description |
 |------------|----------|-------------|
-| `definitionList` | `definitionItem` only | Container for definition items |
+| `definitionList` | `definitionItem` only, at least one | Container for definition items |
 | `definitionItem` | `definitionTerm`, `definitionDescription` | Groups a term with its description(s) |
 | `definitionTerm` | Text nodes only | The term being defined |
 | `definitionDescription` | Block-level content | The definition or description |
@@ -770,8 +770,8 @@ Alternative inline form:
 | `content` | string | No* | Inline SVG content |
 | `alt` | string | Yes | Alternative text (accessibility) |
 | `title` | string | No | Title/caption |
-| `width` | integer | No | Display width in pixels |
-| `height` | integer | No | Display height in pixels |
+| `width` | integer | No | Display width in pixels (minimum 1) |
+| `height` | integer | No | Display height in pixels (minimum 1) |
 | `external` | boolean | No | When true, `src` is an external reference resolved at render time (left verbatim in the document ID) |
 
 *Either `src` or `content` MUST be provided, but not both.
@@ -803,8 +803,8 @@ Semantic barcode representation including QR codes, DataMatrix, and linear barco
 | `data` | string | Yes | Encoded content |
 | `alt` | string | Yes | Alternative text description |
 | `errorCorrection` | string | No | Error correction level (QR/DataMatrix) |
-| `size` | integer | No | Rendered size in pixels |
-| `quietZone` | integer | No | Quiet zone size in modules |
+| `size` | integer | No | Rendered size in pixels (minimum 1) |
+| `quietZone` | integer | No | Quiet zone size in modules (minimum 0) |
 
 #### 4.19.1 Barcode Formats
 
@@ -864,7 +864,8 @@ Container for figures with optional captions. Figures group visual content (imag
 | Attribute | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `numbering` | string or integer | No | Figure numbering mode |
-| `subfigures` | array | No | Array of subfigure objects (alternative to children) |
+| `subfigures` | array | No | Non-empty array of subfigure objects (alternative to children) |
+| `caption` | string or array | No | Overall caption when `subfigures` is used (section 4.20.2) |
 | `float` | object | No | Float positioning for this figure (presentation extension) |
 | `numberingConfig` | object | No | Extended figure numbering configuration (presentation extension) |
 
@@ -874,7 +875,7 @@ Container for figures with optional captions. Figures group visual content (imag
 |-------|-------------|
 | `auto` | Automatically number in document order |
 | `none` | No numbering |
-| (integer) | Explicit figure number |
+| (integer) | Explicit figure number (minimum 1) |
 
 **Children:** The figure block MAY contain either:
 1. **Standard figure content:**
@@ -929,7 +930,7 @@ For multi-panel figures with individual sub-images and captions, use the `subfig
 |-----------------|------|----------|-------------|
 | `id` | string | No | Unique subfigure identifier for cross-referencing |
 | `label` | string | No | Subfigure label (e.g., "a", "b", "i", "ii") |
-| `children` | array | Yes | Content block(s) for this subfigure |
+| `children` | array | Yes | Content block(s) for this subfigure (at least one) |
 | `caption` | string or array | No | Subfigure-specific caption |
 
 When using `subfigures`, the top-level `caption` field (instead of a `figcaption` child) provides the overall figure caption. This can be a simple string or an array of text nodes for rich formatting.
@@ -1098,6 +1099,10 @@ Input tolerance is not storage tolerance: hashed content is *stored* in Normaliz
 3. Required attributes MUST be present
 4. Text nodes MUST have non-null `value`
 5. The content root MUST be a JSON object carrying `version` (string) and `blocks` (array) — section 2.2. A reader MUST reject a content part that parses but violates this envelope (State Machine, section 5.4.2); in particular a `blocks` that is not an array is not a partial document but an unreadable one, because every block-level rule in this section is defined over that array's members.
+
+A reader does not report a missing or malformed field that is stripped before hashing (Document Hashing section 4.3.1), such as a measurement's `display`.
+
+A field that an extension adds to a block it does not define, such as `float` on a `figure`, is checked only by a reader that supports the extension.
 
 ### 7.2 Content Rules
 

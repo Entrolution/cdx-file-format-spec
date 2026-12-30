@@ -1,0 +1,32 @@
+{
+  "description": "A measurement with no display string, one whose display is a number, a code block whose tokens are a string, and crdt state that is a number. All are stripped before hashing, so a reader reports none of them.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document"
+  ],
+  "clause": "Content Blocks section 7.1; Document Hashing section 4.3.1 item 1",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:88f53ccee6652a6d68393f2b7fff8e059da7e3c726518c38c27200b0f93eae51\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"}}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"measurement\",\"value\":1},{\"type\":\"measurement\",\"value\":1,\"display\":1},{\"type\":\"codeBlock\",\"tokens\":\"let x\",\"children\":[{\"type\":\"text\",\"value\":\"let x\"}]},{\"type\":\"paragraph\",\"crdt\":1,\"children\":[{\"type\":\"text\",\"value\":\"x\"}]}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Core Blocks\",\"creator\":\"A. Author\"}}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "IGNORE",
+      "atMost": "IGNORE"
+    },
+    "findings": []
+  }
+}

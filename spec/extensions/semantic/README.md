@@ -72,6 +72,14 @@ Location: `metadata/jsonld.json`
 }
 ```
 
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `@context` | string, object, array or null | No | JSON-LD context |
+| `@type` | string or array of strings | No | Type or types of the block's content |
+| `@id` | string | No | Identifier of the block's content |
+
+An annotation can have any other member.
+
 ### 3.3 Conformance
 
 JSON-LD is an OPTIONAL processing layer. A conformant consumer MAY extract and process the embedded JSON-LD — the document-level metadata (`metadata/jsonld.json`, section 3.1) and block-level `attributes.semantic` annotations (section 3.2) — or MAY ignore it entirely; processing JSON-LD is not required for a conformant rendering of the document (Introduction section 1.3). Because two consumers that make opposite choices both conform, authors MUST NOT place meaning essential to the document only in the JSON-LD layer.

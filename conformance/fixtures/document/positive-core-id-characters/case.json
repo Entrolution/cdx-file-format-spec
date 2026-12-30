@@ -1,0 +1,32 @@
+{
+  "description": "Ids that are not URL-safe on a paragraph, a subfigure, an equation line and a footnote. A reader reports none of them.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document"
+  ],
+  "clause": "Content Blocks sections 3.2 and 7.1",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:bb1d09191ea993bd75752c326ea44ff1fed5517aa484569d5fdaf2d1791e9672\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"}}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"id\":\"été a\",\"children\":[{\"type\":\"text\",\"value\":\"one\"}]},{\"type\":\"figure\",\"subfigures\":[{\"id\":\"détail\",\"children\":[{\"type\":\"image\",\"src\":\"https://example.com/a.png\",\"alt\":\"A chart\",\"external\":true}]}]},{\"type\":\"academic:equation-group\",\"lines\":[{\"value\":\"x\",\"id\":\"équation\"}]},{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"two\",\"marks\":[{\"type\":\"footnote\",\"number\":1,\"id\":\"note é\"}]}]},{\"type\":\"semantic:footnote\",\"number\":1,\"id\":\"note é\",\"content\":\"A note.\"}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Core Blocks\",\"creator\":\"A. Author\"}}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "IGNORE",
+      "atMost": "IGNORE"
+    },
+    "findings": []
+  }
+}

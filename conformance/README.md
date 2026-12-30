@@ -96,8 +96,12 @@ re-quoting reclassifies nothing. A null `disposition` may become **concrete**
 when an erratum closes the gap that made it null; the reverse is never permitted,
 and a concrete disposition is never changed to a different concrete one. A
 `summary` may be **narrowed** when an erratum moves one of its enumerated arms to
-a new code, provided both entries record the move — never widened, never
-re-pointed. A `note` may be rewritten at any time.
+a new code, provided both entries record the move. It is never re-pointed. A
+`note` may be rewritten at any time.
+
+**Below 1.0, a `summary` may be widened** to cover a further defect of the same
+section 5.4.2 row, which leaves every disposition unchanged. From 1.0 a further
+defect class takes a new code.
 
 **Rows are cited by quoting them, never by number.** Section 5.4.2's numbering
 shifts whenever a row is inserted, so a numeric citation rots silently — one did.
