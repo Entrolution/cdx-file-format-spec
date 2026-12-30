@@ -1,0 +1,46 @@
+{
+  "description": "A font declared as `font/woff2` holds a WOFF font. A reader checks every file that an index lists, not only those that content refers to.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document"
+  ],
+  "clause": "Asset Embedding section 11.3; State Machine section 5.4.2",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:5d69e5acc01e8b76df35531f9199eda7f594a972eec7d5718071842062fb39cc\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"assets\":{\"fonts\":{\"count\":1,\"totalSize\":588,\"index\":\"assets/fonts/index.json\",\"hash\":\"sha256:11f3f75ce310b145462a3127b8d855122fb9f5a1cec2a2fac47608cfad338f9b\"}}}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Font Type Mismatch\",\"creator\":\"A. Author\"}}"
+      },
+      {
+        "name": "assets/fonts/index.json",
+        "text": "{\"version\":\"0.1\",\"assets\":[{\"id\":\"tiny\",\"path\":\"tiny.woff2\",\"type\":\"font/woff2\",\"size\":588,\"hash\":\"sha256:e06bf117063fc0c12f042647c475e1b348fd30f9e493f88ab97475d3e7d6e4b6\"}]}"
+      },
+      {
+        "name": "assets/fonts/tiny.woff2",
+        "base64": "d09GRgABAAAAAAJMAAoAAAAAAoAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAABPUy8yAAABZAAAACkAAABgRSBEmWNtYXAAAAGYAAAAKQAAADQADACUZ2x5ZgAAAcwAAAAvAAAANE3Xt9ZoZWFkAAAA9AAAADYAAAA2KEk7nGhoZWEAAAEsAAAAIAAAACQFFgFgaG10eAAAAZAAAAAGAAAABgJYADJsb2NhAAABxAAAAAYAAAAGABoADW1heHAAAAFMAAAAFgAAACAABAAGbmFtZQAAAfwAAABAAAAAWASbESdwb3N0AAACPAAAAA8AAAAmACgAAAABAAAAAQAAFmAFyV8PPPUAAwPoAAAAAOOffAAAAAAA4598AAAyAAABwgK8AAAAAwACAAAAAAAAeJxjYGRgYFb4b8HAwPiFwYjBiPEQA1AEBTACAFfTA3p4nGNgZGBgYGJgYQDRIBYaAAABEgALAAB4nGNgZvzCOIGBlYGFgTBgRObYAwGQcmRwZFYA8YHkCTT1QHEA2k8EQAAAAAH0ADIAZAAAeJxjYGBgYmBgYAZiESDJCKZZGBSANAsQgviO//9DyP8HwHwGAFKXBp0AAAAAAAANABoAAHicY2BkMGJgYDzEtIeBmYHBWFBR0IhxAtOevy5AQYYUIDEBIZPCqAOWAQDhGgmtAHicY2BgYGbQAmJGFk4GRgYOBgYom4mBD8iDsNkYJBjEGEIYMhnyGCoZghhSGdIZShlyGBIZiuCiuqjiAP9cCc94nGNgYsAPQPIqAACeACkA"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "WARNING",
+      "atMost": "WARNING"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-ASSET-TYPE-MISMATCH",
+        "atLeast": "WARNING",
+        "atMost": "WARNING"
+      }
+    ]
+  }
+}

@@ -127,6 +127,10 @@
         "text": {
           "type": "string"
         },
+        "base64": {
+          "type": "string",
+          "description": "The entry's content as base64, for a binary file. Overrides `text`."
+        },
         "method": {
           "enum": [
             "store",

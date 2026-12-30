@@ -776,6 +776,30 @@ This document records key design decisions made during the CDX format specificat
 
 ---
 
+## DD-033: A Reader Recognizes a File's Type from Its Contents
+
+**Decision**: A reader checks that every file an asset index lists is of its declared type, and warns if it is not (Asset Embedding section 11.3). A small table says how to recognize each of the image and font types that the specification supports.
+
+**The problem**: Asset Embedding section 11.1 required the declared type to match the file, but did not say how to tell. No reader could be held to it.
+
+**Alternatives Considered**:
+1. Refer to the WHATWG MIME Sniffing standard
+2. Require a reader to decode each file
+3. State one condition for each type (chosen)
+
+**Rationale**:
+- **The WHATWG standard recognizes neither AVIF nor SVG.** AVIF is the format that this specification recommends for photographs.
+- **Under alternative 2, a reader needs a decoder for every format**, and decoders differ in what they accept.
+- **An SVG file is judged by its first element.** An HTML page can contain an `svg` element too, further on.
+- **Every listed file is checked, not only those that content refers to.** Fonts are not referred to by content.
+
+**Consequences**:
+- **A variant is of the same type as its asset.** The index has no field for a variant's type, and a reader may show the variant instead of the asset.
+- **A type outside the table is not checked**, such as that of an attached spreadsheet.
+- **A wrong size is a warning in every state.** The hash already covers the bytes.
+
+---
+
 ## Open Questions
 
 ### OQ-001: Binary Variant

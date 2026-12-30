@@ -164,8 +164,7 @@ const documentArchive = (manifest: string, body: ZipEntryRecipe[]): ZipRecipe =>
 //     because only the path→hash MAPPING is drawn from an index, never its bytes. Editing an
 //     entry's `path` or `hash` DOES change the basis, and only then must the id be recomputed
 //     over the tampered index.
-// Asset payloads are SVG: real, plausible image bytes that are also valid UTF-8 text, which
-// is all `ZipEntryRecipe` carries (binary payloads arrive with the declared-MIME row).
+// Most asset payloads are SVG: real, plausible image bytes that are also valid UTF-8 text.
 
 const FIG1 = '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>';
 const FIG1_HASH = 'sha256:a5a035f4bdc412baf68e606049b8953e4295f276ce8e014b6e40e72c8e99bb86';
@@ -176,9 +175,9 @@ const FIG1_SMALL = '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"
 const INDEX_ONE =
   '{"version":"0.1","assets":[{"id":"fig1","path":"fig1.svg","type":"image/svg+xml","size":62,"hash":"sha256:a5a035f4bdc412baf68e606049b8953e4295f276ce8e014b6e40e72c8e99bb86"}]}';
 const INDEX_ONE_HASH = 'sha256:b437c9030604dd9d987bb6d165de2a651d787e251b665e5b13818921af3aba5d';
-/** The same index with `size` bumped by one — tampered bytes, hash left as declared. */
+/** The same index with another `id` — tampered bytes, hash left as declared. */
 const INDEX_ONE_TAMPERED =
-  '{"version":"0.1","assets":[{"id":"fig1","path":"fig1.svg","type":"image/svg+xml","size":63,"hash":"sha256:a5a035f4bdc412baf68e606049b8953e4295f276ce8e014b6e40e72c8e99bb86"}]}';
+  '{"version":"0.1","assets":[{"id":"fig2","path":"fig1.svg","type":"image/svg+xml","size":62,"hash":"sha256:a5a035f4bdc412baf68e606049b8953e4295f276ce8e014b6e40e72c8e99bb86"}]}';
 /** Two DISTINCT assets. */
 const INDEX_TWO =
   '{"version":"0.1","assets":[{"id":"fig1","path":"fig1.svg","type":"image/svg+xml","size":62,"hash":"sha256:a5a035f4bdc412baf68e606049b8953e4295f276ce8e014b6e40e72c8e99bb86"},{"id":"fig2","path":"fig2.svg","type":"image/svg+xml","size":62,"hash":"sha256:b16192e8b20733db17467a22bce6861e4de6bc7c918508b8a18daad6f0d87868"}]}';
@@ -194,6 +193,73 @@ const INDEX_VARIANT_HASH = 'sha256:9928d4ff89ad6f76d18df6928eb625a3a8c7793975e2f
 
 const CONTENT_IMAGE = '{"version":"0.1","blocks":[{"type":"image","id":"img1","src":"assets/images/fig1.svg","alt":"Figure 1"}]}';
 const CONTENT_IMAGE_HASH = 'sha256:d4f68c68e67a9fff2870e84432e4e7572cc3ff2a8a784522d08298317bf52a4e';
+
+// Real, tiny images and fonts (05 §11.3).
+const PNG =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGM4IScHAAK2AQU0pnWqAAAAAElFTkSuQmCC';
+const JPEG =
+  '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDACgcHiMeGSgjISMtKygwPGRBPDc3PHtYXUlkkYCZlo+AjIqgtObDoKrarYqMyP/L2u71////m8H////6/+b9//j/2wBDASstLTw1PHZBQXb4pYyl+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj4+Pj/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAT/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAAAwX/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCYASg//9k=';
+const WEBP =
+  'UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAdQjyLXo/+BiOh/AAA=';
+const AVIF =
+  'AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADrbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQAAAEAAQAAAAEAAAETAAAAIwAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEAAGF2MDFDb2xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAAAAQAAAAEAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBAAwAAAAAE2NvbHJuY2x4AAEADQAGgAAAABdpcG1hAAAAAAAAAAEAAQQBAoMEAAAAK21kYXQSAAoIGAAGiAhoNCAyFR7Hh4VZ3///4sAAAJA1jjxnR0yXTA==';
+/** The same file with `mif1` as its major brand; `avif` stays in the list of compatible brands. */
+const AVIF_COMPATIBLE =
+  'AAAAIGZ0eXBtaWYxAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADrbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQAAAEAAQAAAAEAAAETAAAAIwAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEAAGF2MDFDb2xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAAAAQAAAAEAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBAAwAAAAAE2NvbHJuY2x4AAEADQAGgAAAABdpcG1hAAAAAAAAAAEAAQQBAoMEAAAAK21kYXQSAAoIGAAGiAhoNCAyFR7Hh4VZ3///4sAAAJA1jjxnR0yXTA==';
+const TTF =
+  'AAEAAAAKAIAAAwAgT1MvMkUgRJkAAAEoAAAAYGNtYXAADACUAAABkAAAADRnbHlmTde31gAAAcwAAAA0aGVhZChJO5wAAACsAAAANmhoZWEFFgFgAAAA5AAAACRobXR4AlgAMgAAAYgAAAAGbG9jYQAaAA0AAAHEAAAABm1heHAABAAGAAABCAAAACBuYW1lBJsRJwAAAgAAAABYcG9zdAAoAAAAAAJYAAAAJgABAAAAAQAAFmAFyV8PPPUAAwPoAAAAAOOffAAAAAAA4598AAAyAAABwgK8AAAAAwACAAAAAAAAAAEAAAMg/zgAAAH0ADIAMgHCAAEAAAAAAAAAAAAAAAAAAAABAAEAAAACAAQAAQAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAwH0AZAABQAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAPz8/PwAAAEEAQQMgAAAAAAMgAMgAAAAAAAAAAAAAAAAAAAAgAAAB9AAyAGQAAAAAAAIAAAADAAAAFAADAAEAAAAUAAQAIAAAAAQABAABAAAAQf//AAAAQf///8AAAQAAAAAAAAANABoAAAABADIAAAHCArwAAwAAMxEhETIBkAK8/UQAAAEAZAAAAZACvAADAAAzESERZAEsArz9RAAAAAADACoAAwABBAkAAQAIAAAAAwABBAkAAgAOAAgAAwABBAkABgAYABYAVABpAG4AeQBSAGUAZwB1AGwAYQByAFQAaQBuAHkALQBSAGUAZwB1AGwAYQByAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAACQAAA==';
+const OTF =
+  'T1RUTwAJAIAAAwAQQ0ZGIFu3W4wAAAIMAAAAV09TLzJFIESZAAABAAAAAGBjbWFwAAwAlAAAAbgAAAA0aGVhZChJO5wAAACcAAAANmhoZWEFFgFgAAAA1AAAACRobXR4AlgAMgAAAmQAAAAGbWF4cAACUAAAAAD4AAAABm5hbWUEmxEnAAABYAAAAFhwb3N0AAMAAAAAAewAAAAgAAEAAAABAAA8ZWLSXw889QADA+gAAAAA4598AAAAAADjn3wAADIAAAHCArwAAAADAAIAAAAAAAAAAQAAAyD/OAAAAfQAMgAyAcIAAQAAAAAAAAAAAAAAAAAAAAEAAFAAAAIAAAADAfQBkAAFAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAA/Pz8/AAAAQQBBAyAAAAAAAyAAyAAAAAAAAAAAAAAAAAAAACAAAAAAAAMAKgADAAEECQABAAgAAAADAAEECQACAA4ACAADAAEECQAGABgAFgBUAGkAbgB5AFIAZQBnAHUAbABhAHIAVABpAG4AeQAtAFIAZQBnAHUAbABhAHIAAAACAAAAAwAAABQAAwABAAAAFAAEACAAAAAEAAQAAQAAAEH//wAAAEH////AAAEAAAAAAAMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAQBAAEBAQ1UaW55LVJlZ3VsYXIAAQEBEvgbAr2L+Fb5UAXBD4viEsQRAAEBAQVUaW55AAAAACIAAgEBDRn4iL0W+VD4JP1QBw74iO8W+VD3wP1QBw4AAfQAMgBkAAA=';
+const WOFF =
+  'd09GRgABAAAAAAJMAAoAAAAAAoAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAABPUy8yAAABZAAAACkAAABgRSBEmWNtYXAAAAGYAAAAKQAAADQADACUZ2x5ZgAAAcwAAAAvAAAANE3Xt9ZoZWFkAAAA9AAAADYAAAA2KEk7nGhoZWEAAAEsAAAAIAAAACQFFgFgaG10eAAAAZAAAAAGAAAABgJYADJsb2NhAAABxAAAAAYAAAAGABoADW1heHAAAAFMAAAAFgAAACAABAAGbmFtZQAAAfwAAABAAAAAWASbESdwb3N0AAACPAAAAA8AAAAmACgAAAABAAAAAQAAFmAFyV8PPPUAAwPoAAAAAOOffAAAAAAA4598AAAyAAABwgK8AAAAAwACAAAAAAAAeJxjYGRgYFb4b8HAwPiFwYjBiPEQA1AEBTACAFfTA3p4nGNgZGBgYGJgYQDRIBYaAAABEgALAAB4nGNgZvzCOIGBlYGFgTBgRObYAwGQcmRwZFYA8YHkCTT1QHEA2k8EQAAAAAH0ADIAZAAAeJxjYGBgYmBgYAZiESDJCKZZGBSANAsQgviO//9DyP8HwHwGAFKXBp0AAAAAAAANABoAAHicY2BkMGJgYDzEtIeBmYHBWFBR0IhxAtOevy5AQYYUIDEBIZPCqAOWAQDhGgmtAHicY2BgYGbQAmJGFk4GRgYOBgYom4mBD8iDsNkYJBjEGEIYMhnyGCoZghhSGdIZShlyGBIZiuCiuqjiAP9cCc94nGNgYsAPQPIqAACeACkA';
+const WOFF2 =
+  'd09GMgABAAAAAAEYAAoAAAAAAoQAAADSAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAABmAANAo4QAE2AiQDBgsGAAQgBVgHJhvRARAeh3EssqSzYvUWD/3fm3fezG5qxUrBz6ngAVzBNA4tWEg+pYv34xvebyze5gzjGkeGpGQoQ/4D47jB8UTTIDLOmI80DzwO6aCDx7A8PCuvfJQxibGBEg3I+RlcktyD3PMBANgDDYlNKbCp7KGUwOUUHAsADRQaZjEPKBCiamGwpMWuH/dGPfVAIHh4u09bOfmfzfyDz8drcDriqfVIDQS5N42Y6HTxJAAAMesRQFMCsOrSsRQ1J8yCNctmJ0O7tl0p46mQTnO7EDuByn8cAQ==';
+const INDEX_IMAGE_TYPES =
+  '{"version":"0.1","assets":[{"id":"png","path":"dot.png","type":"image/png","size":69,"hash":"sha256:a32393543759cd58a1b5dbb5078eccd45fd69814cd60e3773e37e259f068e4ae"},{"id":"jpeg","path":"dot.jpg","type":"image/jpeg","size":287,"hash":"sha256:2a5b5ee6a0b8ee03dd02f72ba69c0ba19b2bb5a2179a29ac9b72f9d944b19def"},{"id":"webp","path":"dot.webp","type":"image/webp","size":38,"hash":"sha256:c9db2ae49b1e395faea1f7d1f09f7cc383207d53bf0fabd96dd0b3409480cba1"},{"id":"avif","path":"dot.avif","type":"image/avif","size":310,"hash":"sha256:2bf7d22d3376a4a358bd68bee08778440911e18bd0037174f172f07445830e70"},{"id":"avif-compatible","path":"dot-mif1.avif","type":"image/avif","size":310,"hash":"sha256:e4969ae890a19e661125db13fb836fd3ecab5c5fd737a5f32dc224bae66b877c"},{"id":"svg","path":"fig1.svg","type":"image/svg+xml","size":62,"hash":"sha256:a5a035f4bdc412baf68e606049b8953e4295f276ce8e014b6e40e72c8e99bb86"}]}';
+const INDEX_IMAGE_TYPES_HASH = 'sha256:7877f33c3de9e3558f44aac11e3314da630ce85970a62685ec8dcbc09804cc0d';
+const INDEX_FONT_TYPES =
+  '{"version":"0.1","assets":[{"id":"ttf","path":"tiny.ttf","type":"font/ttf","size":640,"hash":"sha256:310bfc57f2d6bdcfdba3ff307dfe7843cdfe402883c98094d0bc52e9599b49eb"},{"id":"otf","path":"tiny.otf","type":"font/otf","size":620,"hash":"sha256:de076391cdd3c778b3e63e60a628235ffe2a14d918fc9d324a33f03c7263a27d"},{"id":"otf-truetype","path":"tiny-truetype.otf","type":"font/otf","size":640,"hash":"sha256:310bfc57f2d6bdcfdba3ff307dfe7843cdfe402883c98094d0bc52e9599b49eb"},{"id":"woff","path":"tiny.woff","type":"font/woff","size":588,"hash":"sha256:e06bf117063fc0c12f042647c475e1b348fd30f9e493f88ab97475d3e7d6e4b6"},{"id":"woff2","path":"tiny.woff2","type":"font/woff2","size":280,"hash":"sha256:00ec663df11f576e30a12c7e0c21d3a4cc8961507a6e6de8438d582979bbc0d4"}]}';
+const INDEX_FONT_TYPES_HASH = 'sha256:53cbabea628d4fc6260bf066c9bab34390477b0c2b69376095fdbde509ac38ba';
+const INDEX_OTHER_TYPES =
+  '{"version":"0.1","assets":[{"id":"csv","path":"totals.csv","type":"text/csv","size":20,"hash":"sha256:3775e807a4b74a4a3e430f123846e9e0520177283a2652397286595a595ee298"},{"id":"unlabelled","path":"scan.bin","type":"application/octet-stream","size":69,"hash":"sha256:a32393543759cd58a1b5dbb5078eccd45fd69814cd60e3773e37e259f068e4ae"}]}';
+const INDEX_OTHER_TYPES_HASH = 'sha256:2ce7ac63dabc570abf5d4b5c44aca07b9154573597027b481a83d7a45dc57c5b';
+const SVG_DTD =
+  '<?xml version="1.0"?>\n<!-- not <html> -->\n<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd" [\n  <!-- it\'s "one ]> -->\n  <!ENTITY note "a ]> b">\n]>\n<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>';
+const SVG_PREFIXED =
+  '\ufeff<s:svg xmlns:s="http://www.w3.org/2000/svg" width="8" height="8"/>';
+const SVG_UTF16 =
+  '//48AD8AeABtAGwAIAB2AGUAcgBzAGkAbwBuAD0AIgAxAC4AMAAiACAAZQBuAGMAbwBkAGkAbgBnAD0AIgBVAFQARgAtADEANgAiAD8APgA8AHMAdgBnACAAeABtAGwAbgBzAD0AIgBoAHQAdABwADoALwAvAHcAdwB3AC4AdwAzAC4AbwByAGcALwAyADAAMAAwAC8AcwB2AGcAIgAgAHcAaQBkAHQAaAA9ACIAOAAiACAAaABlAGkAZwBoAHQAPQAiADgAIgAvAD4A';
+const INDEX_SVG_FORMS =
+  '{"version":"0.1","assets":[{"id":"dtd","path":"dtd.svg","type":"image/svg+xml","size":257,"hash":"sha256:2e448a26379ec716164d414af6df4dce66d87aeec03de42ea882a3eb9236ef24"},{"id":"prefixed","path":"prefixed.svg","type":"image/svg+xml","size":69,"hash":"sha256:cf6c4cd5476f02514d3fda12a231ff7839b1d9b2c7c1c25fc90b149aade2d959"},{"id":"utf16","path":"utf16.svg","type":"image/svg+xml","size":204,"hash":"sha256:65bbaafa7152ea4f070fe97c24b3a372a7f293a4851757a9851c91d93bf4a116"}]}';
+const INDEX_SVG_FORMS_HASH = 'sha256:4a33f6f806ac8ceb7bfb0e5bb866eba2f5577891bf39b6bbb7f4e6ef0704c76a';
+const HTML_WITH_SVG =
+  '<!DOCTYPE html>\n<html><body><svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/></body></html>';
+const HEIC =
+  'AAAAGGZ0eXBoZWljAAAAAG1pZjFoZWlj';
+const INDEX_SVG_AS_PNG =
+  '{"version":"0.1","assets":[{"id":"fig1","path":"fig1.png","type":"image/png","size":62,"hash":"sha256:a5a035f4bdc412baf68e606049b8953e4295f276ce8e014b6e40e72c8e99bb86"}]}';
+const INDEX_SVG_AS_PNG_HASH = 'sha256:3e6481fa5aac321b33d43ba3346aeec9ea386c7e61ce7b69857cccad2d4fe213';
+const INDEX_HTML_AS_SVG =
+  '{"version":"0.1","assets":[{"id":"fig1","path":"fig1.svg","type":"image/svg+xml","size":104,"hash":"sha256:b5dde214994e713daaa7548caaf3f077f7e6c4bcc954831aeb336a64875abad3"}]}';
+const INDEX_HTML_AS_SVG_HASH = 'sha256:5e00ebb903232e7b638e4f45ec3c22fa6ac2ea03127c9ffdad98b16cd10a1be5';
+const INDEX_HEIC_AS_AVIF =
+  '{"version":"0.1","assets":[{"id":"photo","path":"photo.avif","type":"image/avif","size":24,"hash":"sha256:99fa2182f97726a156cf1b7b591a8988b928f7f8c6e1f32c9e0182bbcfce36fc"}]}';
+const INDEX_HEIC_AS_AVIF_HASH = 'sha256:e3489be9efcc44e1a31fe8265080fc2e4341c3f27214f877a1d559f2d2d310a1';
+const INDEX_WOFF_AS_WOFF2 =
+  '{"version":"0.1","assets":[{"id":"tiny","path":"tiny.woff2","type":"font/woff2","size":588,"hash":"sha256:e06bf117063fc0c12f042647c475e1b348fd30f9e493f88ab97475d3e7d6e4b6"}]}';
+const INDEX_WOFF_AS_WOFF2_HASH = 'sha256:11f3f75ce310b145462a3127b8d855122fb9f5a1cec2a2fac47608cfad338f9b';
+const INDEX_VARIANT_TYPE =
+  '{"version":"0.1","assets":[{"id":"fig1","path":"fig1.svg","type":"image/svg+xml","size":62,"hash":"sha256:a5a035f4bdc412baf68e606049b8953e4295f276ce8e014b6e40e72c8e99bb86","variants":[{"path":"fig1-4.png","width":4,"size":69,"hash":"sha256:a32393543759cd58a1b5dbb5078eccd45fd69814cd60e3773e37e259f068e4ae"}]}]}';
+const INDEX_VARIANT_TYPE_HASH = 'sha256:30e2a28120dbd2afe611c3c1decf31715e5bb443ccd0c32c0dea460d05bf9d1c';
+const INDEX_SIZE =
+  '{"version":"0.1","assets":[{"id":"fig1","path":"fig1.svg","type":"image/svg+xml","size":63,"hash":"sha256:a5a035f4bdc412baf68e606049b8953e4295f276ce8e014b6e40e72c8e99bb86"}]}';
+const INDEX_SIZE_HASH = 'sha256:acd37676999f1829483f01db030dc59b5561db456586b7380836cbf72957677a';
+const INDEX_VARIANT_SIZE =
+  '{"version":"0.1","assets":[{"id":"fig1","path":"fig1.svg","type":"image/svg+xml","size":62,"hash":"sha256:a5a035f4bdc412baf68e606049b8953e4295f276ce8e014b6e40e72c8e99bb86","variants":[{"path":"fig1-4.svg","width":4,"size":61,"hash":"sha256:5b10d22019dbf0238b178c09957cac2af302655093bbe81a741d207a4e58e53a"}]}]}';
+const INDEX_VARIANT_SIZE_HASH = 'sha256:84c4a44c7099c5f820b84f931a98b6538a0f11b71e97ba1b5f3ba3b97cf1c968';
+const CONTENT_IMAGE_PNG =
+  '{"version":"0.1","blocks":[{"type":"image","id":"img1","src":"assets/images/fig1.png","alt":"Figure 1"}]}';
+const CONTENT_IMAGE_PNG_HASH = 'sha256:e4e6df5150e0244eeb3946227537459530281aa0d4da41fb3abff827ee60acc8';
 const CONTENT_IMAGE_DANGLING = '{"version":"0.1","blocks":[{"type":"image","id":"img1","src":"assets/images/gone.svg","alt":"Figure 1"}]}';
 const CONTENT_IMAGE_DANGLING_HASH = 'sha256:972230484087f85d8dce50276adc15773790c5a1f88c872bb99e8a2263c5cb15';
 /** Two adjacent text nodes sharing an `anchor` id, linking to DISTINCT assets. */
@@ -254,10 +320,12 @@ const PRESENTATION_DANGLING =
   '{"version":"0.1","type":"paginated","pages":[{"number":1,"elements":[{"blockId":"gone","position":{"x":0,"y":0,"width":100,"height":20}}]}]}';
 const PRESENTATION_DANGLING_HASH = 'sha256:44b9fd7aa780facf15567cb5d124376f41170ed97af780626f6f2e59fea8734b';
 
-/** A `manifest.assets` block for one `images` category (schema: {count, totalSize, index, hash}). */
-const imagesCategory = (indexHash: string, count = 1, totalSize = 62): Record<string, unknown> => ({
-  images: { count, totalSize, index: 'assets/images/index.json', hash: indexHash },
+/** A `manifest.assets` block for one category (schema: {count, totalSize, index, hash}). */
+const category = (name: string, indexHash: string, count: number, totalSize: number): Record<string, unknown> => ({
+  [name]: { count, totalSize, index: `assets/${name}/index.json`, hash: indexHash },
 });
+const imagesCategory = (indexHash: string, count = 1, totalSize = 62): Record<string, unknown> =>
+  category('images', indexHash, count, totalSize);
 
 /** An exact IGNORE carried by a single finding (an unrecognized but tolerated element). */
 const ignoreOnly = (code: string): AuthoredVerdict => ({
@@ -3067,7 +3135,7 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
   },
   {
     name: 'warn-asset-index-hash-mismatch',
-    description: 'The index file\'s stored bytes (one `size` field edited) do not match the hash the manifest declares for the category. Asset Embedding §8.1 step 3 makes `manifest.assets.<category>.hash` the index\'s declared hash, and §3.1 makes that one hash the transitive anchor for the whole category. The `manifest.id` here is recomputed over the TAMPERED index text — the bytes that actually enter the id basis — so the fixture isolates the index-hash row instead of also tripping the document-ID row.',
+    description: 'The index file\'s stored bytes (one `id` field edited) do not match the hash the manifest declares for the category. Asset Embedding §8.1 step 3 makes `manifest.assets.<category>.hash` the index\'s declared hash, and §3.1 makes that one hash the transitive anchor for the whole category.',
     layer: 'document',
     requires: ['container', 'document'],
     clause: 'Asset Embedding sections 3.1, 8.1; State Machine section 5.4.2',
@@ -3161,6 +3229,195 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
       ],
     ),
     expect: warnOnly('CDX-E-ASSET-VARIANT-MISSING'),
+  },
+  {
+    name: 'positive-asset-types',
+    description: 'One file of each type that Asset Embedding section 11.3 lists, each declared correctly. An AVIF file may name its brand only among the compatible brands, and a `font/otf` file may hold TrueType outlines. A type that the section does not list is not checked: the last file is a PNG image declared as `application/octet-stream`.',
+    layer: 'document',
+    requires: ['container', 'document'],
+    clause: 'Asset Embedding section 11.3; State Machine section 5.4.2',
+    recipe: documentArchive(
+      manifestJson({
+        assets: {
+          ...category('images', INDEX_IMAGE_TYPES_HASH, 6, 1076),
+          ...category('fonts', INDEX_FONT_TYPES_HASH, 5, 2768),
+          ...category('embeds', INDEX_OTHER_TYPES_HASH, 2, 89),
+        },
+      }),
+      [
+        ...cleanBody('Asset Types'),
+        { name: 'assets/images/index.json', text: INDEX_IMAGE_TYPES },
+        { name: 'assets/images/dot.png', base64: PNG },
+        { name: 'assets/images/dot.jpg', base64: JPEG },
+        { name: 'assets/images/dot.webp', base64: WEBP },
+        { name: 'assets/images/dot.avif', base64: AVIF },
+        { name: 'assets/images/dot-mif1.avif', base64: AVIF_COMPATIBLE },
+        { name: 'assets/images/fig1.svg', text: FIG1 },
+        { name: 'assets/fonts/index.json', text: INDEX_FONT_TYPES },
+        { name: 'assets/fonts/tiny.ttf', base64: TTF },
+        { name: 'assets/fonts/tiny.otf', base64: OTF },
+        { name: 'assets/fonts/tiny-truetype.otf', base64: TTF },
+        { name: 'assets/fonts/tiny.woff', base64: WOFF },
+        { name: 'assets/fonts/tiny.woff2', base64: WOFF2 },
+        { name: 'assets/embeds/index.json', text: INDEX_OTHER_TYPES },
+        { name: 'assets/embeds/totals.csv', text: 'quarter,total\nQ1,12\n' },
+        { name: 'assets/embeds/scan.bin', base64: PNG },
+      ],
+    ),
+    expect: CLEAN,
+  },
+  {
+    name: 'positive-asset-svg-forms',
+    description: 'Three SVG files whose first element is `svg`, but not at the start of the file: one after a comment and a document type declaration that contain `>`, one after a byte order mark and with a namespace prefix, and one in UTF-16.',
+    layer: 'document',
+    requires: ['container', 'document'],
+    clause: 'Asset Embedding section 11.3; State Machine section 5.4.2',
+    recipe: documentArchive(
+      manifestJson({
+        assets: category('images', INDEX_SVG_FORMS_HASH, 3, 530),
+      }),
+      [
+        ...cleanBody('SVG Forms'),
+        { name: 'assets/images/index.json', text: INDEX_SVG_FORMS },
+        { name: 'assets/images/dtd.svg', text: SVG_DTD },
+        { name: 'assets/images/prefixed.svg', text: SVG_PREFIXED },
+        { name: 'assets/images/utf16.svg', base64: SVG_UTF16 },
+      ],
+    ),
+    expect: CLEAN,
+  },
+  {
+    name: 'warn-asset-type-mismatch',
+    description: 'An asset declared as `image/png` holds an SVG image. Its hash and size are correct.',
+    layer: 'document',
+    requires: ['container', 'document'],
+    clause: 'Asset Embedding section 11.3; State Machine section 5.4.2',
+    recipe: documentArchive(
+      manifestJson({
+        content: { path: 'content/document.json', hash: CONTENT_IMAGE_PNG_HASH },
+        assets: category('images', INDEX_SVG_AS_PNG_HASH, 1, 62),
+      }),
+      [
+        ...contentBody(CONTENT_IMAGE_PNG, 'Asset Type Mismatch'),
+        { name: 'assets/images/index.json', text: INDEX_SVG_AS_PNG },
+        { name: 'assets/images/fig1.png', text: FIG1 },
+      ],
+    ),
+    expect: warnOnly('CDX-E-ASSET-TYPE-MISMATCH'),
+  },
+  {
+    name: 'warn-asset-type-svg-is-html',
+    description: 'An asset declared as `image/svg+xml` holds an HTML page. The page contains an `svg` element, but that is not its first element.',
+    layer: 'document',
+    requires: ['container', 'document'],
+    clause: 'Asset Embedding section 11.3; State Machine section 5.4.2',
+    recipe: documentArchive(
+      manifestJson({
+        content: { path: 'content/document.json', hash: CONTENT_IMAGE_HASH },
+        assets: category('images', INDEX_HTML_AS_SVG_HASH, 1, 104),
+      }),
+      [
+        ...contentBody(CONTENT_IMAGE, 'HTML Declared as SVG'),
+        { name: 'assets/images/index.json', text: INDEX_HTML_AS_SVG },
+        { name: 'assets/images/fig1.svg', text: HTML_WITH_SVG },
+      ],
+    ),
+    expect: warnOnly('CDX-E-ASSET-TYPE-MISMATCH'),
+  },
+  {
+    name: 'warn-asset-type-avif-brand',
+    description: 'An asset declared as `image/avif` starts with an `ftyp` box, as an AVIF file does, but the box lists no AVIF brand. No content refers to the asset.',
+    layer: 'document',
+    requires: ['container', 'document'],
+    clause: 'Asset Embedding section 11.3; State Machine section 5.4.2',
+    recipe: documentArchive(
+      manifestJson({
+        assets: category('images', INDEX_HEIC_AS_AVIF_HASH, 1, 24),
+      }),
+      [
+        ...cleanBody('HEIC Declared as AVIF'),
+        { name: 'assets/images/index.json', text: INDEX_HEIC_AS_AVIF },
+        { name: 'assets/images/photo.avif', base64: HEIC },
+      ],
+    ),
+    expect: warnOnly('CDX-E-ASSET-TYPE-MISMATCH'),
+  },
+  {
+    name: 'warn-asset-type-font',
+    description: 'A font declared as `font/woff2` holds a WOFF font. A reader checks every file that an index lists, not only those that content refers to.',
+    layer: 'document',
+    requires: ['container', 'document'],
+    clause: 'Asset Embedding section 11.3; State Machine section 5.4.2',
+    recipe: documentArchive(
+      manifestJson({
+        assets: category('fonts', INDEX_WOFF_AS_WOFF2_HASH, 1, 588),
+      }),
+      [
+        ...cleanBody('Font Type Mismatch'),
+        { name: 'assets/fonts/index.json', text: INDEX_WOFF_AS_WOFF2 },
+        { name: 'assets/fonts/tiny.woff2', base64: WOFF },
+      ],
+    ),
+    expect: warnOnly('CDX-E-ASSET-TYPE-MISMATCH'),
+  },
+  {
+    name: 'warn-asset-variant-type-mismatch',
+    description: 'An SVG image has a variant that holds a PNG image. A variant has the type of its asset.',
+    layer: 'document',
+    requires: ['container', 'document'],
+    clause: 'Asset Embedding sections 4.3, 11.3; State Machine section 5.4.2',
+    recipe: documentArchive(
+      manifestJson({
+        content: { path: 'content/document.json', hash: CONTENT_IMAGE_HASH },
+        assets: category('images', INDEX_VARIANT_TYPE_HASH, 1, 131),
+      }),
+      [
+        ...contentBody(CONTENT_IMAGE, 'Variant Type Mismatch'),
+        { name: 'assets/images/index.json', text: INDEX_VARIANT_TYPE },
+        { name: 'assets/images/fig1.svg', text: FIG1 },
+        { name: 'assets/images/fig1-4.png', base64: PNG },
+      ],
+    ),
+    expect: warnOnly('CDX-E-ASSET-TYPE-MISMATCH'),
+  },
+  {
+    name: 'warn-asset-size-mismatch',
+    description: 'The index declares a `size` one byte larger than the asset. Its hash is correct.',
+    layer: 'document',
+    requires: ['container', 'document'],
+    clause: 'Asset Embedding section 11.1; State Machine section 5.4.2',
+    recipe: documentArchive(
+      manifestJson({
+        content: { path: 'content/document.json', hash: CONTENT_IMAGE_HASH },
+        assets: category('images', INDEX_SIZE_HASH, 1, 63),
+      }),
+      [
+        ...contentBody(CONTENT_IMAGE, 'Asset Size Mismatch'),
+        { name: 'assets/images/index.json', text: INDEX_SIZE },
+        { name: 'assets/images/fig1.svg', text: FIG1 },
+      ],
+    ),
+    expect: warnOnly('CDX-E-ASSET-SIZE-MISMATCH'),
+  },
+  {
+    name: 'warn-asset-variant-size-mismatch',
+    description: 'The index declares a `size` one byte smaller than an image variant. The asset itself has its declared size.',
+    layer: 'document',
+    requires: ['container', 'document'],
+    clause: 'Asset Embedding section 11.1; State Machine section 5.4.2',
+    recipe: documentArchive(
+      manifestJson({
+        content: { path: 'content/document.json', hash: CONTENT_IMAGE_HASH },
+        assets: category('images', INDEX_VARIANT_SIZE_HASH, 1, 123),
+      }),
+      [
+        ...contentBody(CONTENT_IMAGE, 'Variant Size Mismatch'),
+        { name: 'assets/images/index.json', text: INDEX_VARIANT_SIZE },
+        { name: 'assets/images/fig1.svg', text: FIG1 },
+        { name: 'assets/images/fig1-4.svg', text: FIG1_SMALL },
+      ],
+    ),
+    expect: warnOnly('CDX-E-ASSET-SIZE-MISMATCH'),
   },
   {
     name: 'warn-asset-reference-dangling',

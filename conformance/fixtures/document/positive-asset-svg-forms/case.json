@@ -1,0 +1,48 @@
+{
+  "description": "Three SVG files whose first element is `svg`, but not at the start of the file: one after a comment and a document type declaration that contain `>`, one after a byte order mark and with a namespace prefix, and one in UTF-16.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document"
+  ],
+  "clause": "Asset Embedding section 11.3; State Machine section 5.4.2",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:5d69e5acc01e8b76df35531f9199eda7f594a972eec7d5718071842062fb39cc\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"assets\":{\"images\":{\"count\":3,\"totalSize\":530,\"index\":\"assets/images/index.json\",\"hash\":\"sha256:4a33f6f806ac8ceb7bfb0e5bb866eba2f5577891bf39b6bbb7f4e6ef0704c76a\"}}}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"SVG Forms\",\"creator\":\"A. Author\"}}"
+      },
+      {
+        "name": "assets/images/index.json",
+        "text": "{\"version\":\"0.1\",\"assets\":[{\"id\":\"dtd\",\"path\":\"dtd.svg\",\"type\":\"image/svg+xml\",\"size\":257,\"hash\":\"sha256:2e448a26379ec716164d414af6df4dce66d87aeec03de42ea882a3eb9236ef24\"},{\"id\":\"prefixed\",\"path\":\"prefixed.svg\",\"type\":\"image/svg+xml\",\"size\":69,\"hash\":\"sha256:cf6c4cd5476f02514d3fda12a231ff7839b1d9b2c7c1c25fc90b149aade2d959\"},{\"id\":\"utf16\",\"path\":\"utf16.svg\",\"type\":\"image/svg+xml\",\"size\":204,\"hash\":\"sha256:65bbaafa7152ea4f070fe97c24b3a372a7f293a4851757a9851c91d93bf4a116\"}]}"
+      },
+      {
+        "name": "assets/images/dtd.svg",
+        "text": "<?xml version=\"1.0\"?>\n<!-- not <html> -->\n<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd\" [\n  <!-- it's \"one ]> -->\n  <!ENTITY note \"a ]> b\">\n]>\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\"/>"
+      },
+      {
+        "name": "assets/images/prefixed.svg",
+        "text": "﻿<s:svg xmlns:s=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\"/>"
+      },
+      {
+        "name": "assets/images/utf16.svg",
+        "base64": "//48AD8AeABtAGwAIAB2AGUAcgBzAGkAbwBuAD0AIgAxAC4AMAAiACAAZQBuAGMAbwBkAGkAbgBnAD0AIgBVAFQARgAtADEANgAiAD8APgA8AHMAdgBnACAAeABtAGwAbgBzAD0AIgBoAHQAdABwADoALwAvAHcAdwB3AC4AdwAzAC4AbwByAGcALwAyADAAMAAwAC8AcwB2AGcAIgAgAHcAaQBkAHQAaAA9ACIAOAAiACAAaABlAGkAZwBoAHQAPQAiADgAIgAvAD4A"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "IGNORE",
+      "atMost": "IGNORE"
+    },
+    "findings": []
+  }
+}
