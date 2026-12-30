@@ -1512,15 +1512,15 @@ export const closureVectors: ClosureVector[] = [
     schema: 'phantoms.schema.json',
     ref: '#/$defs/assetIndex',
     description: 'phantom assetIndex (no required hash/version) closed',
-    validInstance: { assets: [{ id: 'a', path: 'phantoms/assets/x.png', type: 'image/png', size: 1 }] },
-    invalidInstance: { assets: [{ id: 'a', path: 'phantoms/assets/x.png', type: 'image/png', size: 1 }], bogus: 1 },
+    validInstance: { assets: [{ id: 'a', path: 'x.png', type: 'image/png', size: 1 }] },
+    invalidInstance: { assets: [{ id: 'a', path: 'x.png', type: 'image/png', size: 1 }], bogus: 1 },
   },
   {
     schema: 'phantoms.schema.json',
     ref: '#/$defs/phantomAsset',
     description: 'phantomAsset requires id/path/type/size; hash optional; closed',
-    validInstance: { id: 'a', path: 'phantoms/assets/x.png', type: 'image/png', size: 1 },
-    invalidInstance: { id: 'a', path: 'phantoms/assets/x.png', type: 'image/png', size: 1, bogus: 1 },
+    validInstance: { id: 'a', path: 'x.png', type: 'image/png', size: 1 },
+    invalidInstance: { id: 'a', path: 'x.png', type: 'image/png', size: 1, bogus: 1 },
   },
 
   // --- referenceable-id namespace + reference-target shape ------------------

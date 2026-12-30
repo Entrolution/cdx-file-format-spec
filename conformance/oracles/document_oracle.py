@@ -217,13 +217,20 @@ def manifest_obj(data, cd):
     if text is None:
         return None
     try:
-        val = json.loads(text)
+        val = _loads(text)
     except Exception:  # noqa: BLE001
         return None
     return val if isinstance(val, dict) else None
 
 
 # --- independent structural predicates -------------------------------------
+
+def _loads(text, **options):
+    """`json.loads`, which by itself accepts `NaN` and `Infinity`."""
+    def refuse(name):
+        raise json.JSONDecodeError(f"{name} is not JSON", text, text.find(name))
+    return json.loads(text, parse_constant=refuse, **options)
+
 
 def has_duplicate_key(text):
     found = [False]
@@ -235,7 +242,7 @@ def has_duplicate_key(text):
         return dict(pairs)
 
     try:
-        json.loads(text, object_pairs_hook=hook)
+        _loads(text, object_pairs_hook=hook)
     except Exception:  # noqa: BLE001
         return False
     return found[0]
@@ -326,7 +333,7 @@ def content_has_non_representable_number(data, cd):
     if text is None:
         return False
     try:
-        val = json.loads(text)
+        val = _loads(text)
     except json.JSONDecodeError:
         return False
     return walk_non_representable(val)
@@ -349,7 +356,7 @@ def content_unparseable(data, cd):
     if has_duplicate_key(text):
         return False  # a duplicate-key defect is its own code
     try:
-        json.loads(text)
+        _loads(text)
         return False  # parses fine -> not unparseable
     except json.JSONDecodeError:
         return True
@@ -376,7 +383,7 @@ def manifest_unparseable(data, cd):
     if text is None:
         return False  # absent is a different code
     try:
-        val = json.loads(text)
+        val = _loads(text)
     except json.JSONDecodeError:
         # A genuine JSON parse error => unparseable. (Narrowed from a bare `except`
         # so an extraction/byte-read bug crashes the oracle loudly instead of
@@ -508,7 +515,7 @@ def _data_file_versions(data, cd):
         if text is None or has_duplicate_key(text):
             continue
         try:
-            value = json.loads(text, parse_int=float)  # int() refuses a very long number
+            value = _loads(text, parse_int=float)  # int() refuses a very long number
         except ValueError:
             continue
         if isinstance(value, dict) and isinstance(value.get("version"), str):
@@ -591,7 +598,7 @@ def _content_value(data, cd):
     if text is None:
         return None
     try:
-        return json.loads(text)  # duplicate keys / big numbers are other codes' concern
+        return _loads(text)  # duplicate keys / big numbers are other codes' concern
     except json.JSONDecodeError:
         return None
 
@@ -1257,7 +1264,7 @@ def stored_text_violations(data, cd):
         text = part_text(data, cd_map(cd), dc_path)
         if text is not None:
             try:
-                dc = json.loads(text)
+                dc = _loads(text)
             except json.JSONDecodeError:
                 dc = None
             terms = dc.get("terms") if isinstance(dc, dict) else None
@@ -1297,7 +1304,7 @@ def content_root_malformed(data, cd):
     if text is None:
         return False  # absent: CDX-E-CONTENT-PART-MISSING
     try:
-        val = json.loads(text)
+        val = _loads(text)
     except json.JSONDecodeError:
         return False  # CDX-E-CONTENT-PART-UNPARSEABLE
     if not isinstance(val, dict):
@@ -1372,7 +1379,7 @@ def _dublin_core_value(data, cd):
     if has_duplicate_key(text):
         raise OracleUnsupported("Dublin Core part has a duplicate key")  # reader's parseStrictJson rejects it
     try:
-        return json.loads(text)  # a non-object value is rejected downstream by _project_metadata
+        return _loads(text)  # a non-object value is rejected downstream by _project_metadata
     except json.JSONDecodeError:
         raise OracleUnsupported("Dublin Core part referenced but unparseable")
 
@@ -1629,7 +1636,7 @@ def _dc_state(data, cd):
     if has_duplicate_key(text):
         return ("duplicate-key", None)  # the state-invariant REJECT, not this row
     try:
-        value = json.loads(text)
+        value = _loads(text)
     except json.JSONDecodeError:
         return ("unparseable", None)
     return ("ok", value) if isinstance(value, dict) else ("unparseable", None)
@@ -2233,7 +2240,7 @@ def extension_data_part_unparseable(data, cd):
         if text is None or has_duplicate_key(text):
             continue
         try:
-            json.loads(text)
+            _loads(text)
         except json.JSONDecodeError:
             return True
     return False
@@ -2269,7 +2276,7 @@ def annotation_anchor_position_invalid(data, cd):
         if text is None:
             continue
         try:
-            part = json.loads(text)
+            part = _loads(text)
         except json.JSONDecodeError:
             continue
         if not isinstance(part, dict):
@@ -2299,7 +2306,7 @@ def annotation_anchor_dangling(data, cd):
         if text is None:
             continue
         try:
-            part = json.loads(text)
+            part = _loads(text)
         except json.JSONDecodeError:
             continue
         if not isinstance(part, dict):
@@ -2362,7 +2369,7 @@ def _asset_index(data, cd, category):
     if text is None:
         return None
     try:
-        val = json.loads(text)
+        val = _loads(text)
     except Exception:  # noqa: BLE001
         return None
     return val if isinstance(val, dict) else None
@@ -2375,43 +2382,35 @@ def _asset_entries(index):
 
 
 def _unresolvable_categories(data, cd):
-    """Categories whose index is absent or carries no `assets` array — their references
-    are indeterminate rather than dangling."""
+    """Categories whose index did not load: their references are indeterminate rather than
+    dangling."""
     out = set()
     for category in _asset_categories(data, cd):
         index = _asset_index(data, cd, category)
-        if index is None or not isinstance(index.get("assets"), list):
+        if index is None or not isinstance(index.get("assets"), list) or _index_repeats_a_key(data, cd, category):
             out.add(category)
     return out
 
 
+def _index_repeats_a_key(data, cd, category):
+    return has_duplicate_key(part_text(data, cd_map(cd), f"assets/{category}/index.json"))
+
+
 def _asset_map(data, cd):
-    """archive path -> declared hash, over the categories that loaded.
+    """archive path -> declared hash, over the categories that loaded, or None when their
+    indexes cannot be used: a category key is not a path segment, an asset's hash is
+    malformed, or a path has two different hashes.
 
     The join is NORMALIZED, here and at every other `assets/<category>/<path>` join below:
     Asset Embedding section 3.2 matches a reference "after path normalization", so an entry
     whose `path` carries a dot segment is stored at, and referenced by, the normalized
     location. Joining without normalizing looks for an archive entry that cannot exist."""
     out = {}
+    unresolvable = _unresolvable_categories(data, cd)
     for category in _asset_categories(data, cd):
-        index = _asset_index(data, cd, category)
-        if index is None:
+        if category in unresolvable:
             continue
-        for a in _asset_entries(index):
-            if isinstance(a.get("path"), str) and isinstance(a.get("hash"), str):
-                out[_normalize_path(f"assets/{category}/{a['path']}")] = a["hash"]
-    return out
-
-
-def _complete_asset_map(data, cd):
-    """`_asset_map`, or None when a category did not load or its index is ambiguous: a path
-    missing from a partial map may name the same bytes as one present, so treating it as
-    distinct reports a false collision."""
-    if _unresolvable_categories(data, cd):
-        return None
-    seen = {}
-    for category in _asset_categories(data, cd):
-        if has_duplicate_key(part_text(data, cd_map(cd), f"assets/{category}/index.json")):
+        if category in ("", ".", "..") or "/" in category:
             return None
         for a in _asset_entries(_asset_index(data, cd, category)):
             path, declared = a.get("path"), a.get("hash")
@@ -2419,15 +2418,22 @@ def _complete_asset_map(data, cd):
                 continue
             if not is_valid_content_hash(declared):
                 return None
-            if seen.setdefault(_normalize_path(f"assets/{category}/{path}"), declared) != declared:
+            if out.setdefault(_normalize_path(f"assets/{category}/{path}"), declared) != declared:
                 return None
-    return _asset_map(data, cd)
+    return out
+
+
+def _complete_asset_map(data, cd):
+    """`_asset_map`, or None when a category did not load: a path missing from a partial map
+    may name the same bytes as one present, so treating it as distinct reports a false
+    collision."""
+    return None if _unresolvable_categories(data, cd) else _asset_map(data, cd)
 
 
 def asset_index_path_divergent(data, cd):
     for category, declared in _asset_categories(data, cd).items():
         index = declared.get("index") if isinstance(declared, dict) else None
-        if isinstance(index, str) and index != f"assets/{category}/index.json":
+        if isinstance(index, str) and _normalize_path(index) != f"assets/{category}/index.json":
             return True
     return False
 
@@ -2445,19 +2451,18 @@ def _conflicting_asset_paths(category, index):
 
 
 def asset_index_unusable(data, cd):
-    """An index PRESENT but unusable: not JSON, not an object, no `assets` array, or one
-    path under different hashes."""
+    """An index PRESENT but unusable: not JSON, not an object, no `assets` array, or refused
+    by `_asset_map`."""
     cdm = cd_map(cd)
     for category in _asset_categories(data, cd):
-        text = cdm.get(f"assets/{category}/index.json")
-        if text is None:
+        if cdm.get(f"assets/{category}/index.json") is None:
             continue  # absent is CDX-E-PART-MISSING-BOUND
+        if _index_repeats_a_key(data, cd, category):
+            continue  # CDX-E-PART-DUPLICATE-KEYS
         index = _asset_index(data, cd, category)
         if index is None or not isinstance(index.get("assets"), list):
             return True
-        if _conflicting_asset_paths(category, index):
-            return True
-    return False
+    return _asset_map(data, cd) is None
 
 
 def asset_index_hash_mismatch(data, cd):
@@ -2671,7 +2676,7 @@ def part_missing_bound(data, cd):
         text = part_text(data, cdm, path)
         if text is not None and not has_duplicate_key(text):
             try:
-                json.loads(text)
+                _loads(text)
             except json.JSONDecodeError:
                 return True
     return False
@@ -2713,7 +2718,7 @@ def presentation_undeclared(data, cd):
         if text is None:
             continue
         try:
-            part = json.loads(text)
+            part = _loads(text)
         except Exception:  # noqa: BLE001
             continue
         if not isinstance(part, dict):
@@ -2733,7 +2738,7 @@ def config_part_missing(data, cd):
         if text is None:
             continue
         try:
-            json.loads(text)
+            _loads(text)
         except json.JSONDecodeError:
             if not has_duplicate_key(text):
                 return True
@@ -2768,7 +2773,7 @@ def _config_value(data, cd, slot_key, member):
     if text is None or path in _set_aside(data, cd):
         return True, None
     try:
-        return True, json.loads(text)
+        return True, _loads(text)
     except Exception:  # noqa: BLE001
         return True, None
 
@@ -2782,9 +2787,9 @@ def _asset_reference_findings(data, cd):
     (section 4.3.1 item 2). References into an
     unresolvable category are indeterminate and excluded."""
     content = _content_value(data, cd)
-    if content is None:
-        return False
     amap = _asset_map(data, cd)
+    if content is None or amap is None:
+        return False
     unresolvable = _unresolvable_categories(data, cd)
     hits = []
 
@@ -2843,7 +2848,7 @@ def _presentation_reference_findings(data, cd):
         if text is None:
             continue
         try:
-            part = json.loads(text)
+            part = _loads(text)
         except Exception:  # noqa: BLE001
             continue
         if not isinstance(part, dict):
@@ -3123,7 +3128,7 @@ def confirm_clean(name, data, tolerated=frozenset()):
     if has_duplicate_key(mtext):
         return "clean case manifest has a duplicate key"
     try:
-        manifest = json.loads(mtext)
+        manifest = _loads(mtext)
     except Exception as exc:  # noqa: BLE001
         return f"clean case manifest is not valid JSON: {exc}"
     # Parseable JSON is not necessarily an OBJECT. Without this the arms below call
@@ -3142,7 +3147,7 @@ def confirm_clean(name, data, tolerated=frozenset()):
     if ctext is None or has_duplicate_key(ctext):
         return "clean case content part is missing or has a duplicate key"
     try:
-        json.loads(ctext)
+        _loads(ctext)
     except Exception as exc:  # noqa: BLE001
         return f"clean case content part is not valid JSON: {exc}"
     # §5.4.3: a duplicate key in ANY part REJECTs, so a genuinely clean fixture must
@@ -3264,7 +3269,7 @@ def confirm_clean(name, data, tolerated=frozenset()):
     declared_id = manifest.get("id")
     if isinstance(declared_id, str) and is_valid_content_hash(declared_id):
         try:
-            recomputed = _recompute_id(json.loads(ctext), _dublin_core_value(data, cd), declared_id.split(":", 1)[0])
+            recomputed = _recompute_id(_loads(ctext), _dublin_core_value(data, cd), declared_id.split(":", 1)[0])
             if recomputed != declared_id:
                 return "clean case recomputed document id does not match manifest.id"
         except OracleUnsupported:
@@ -3771,6 +3776,10 @@ def _relisted(raw):
     return json.dumps(index).encode("utf-8")
 
 
+def _relisted_with_a_repeated_key(raw):
+    return b'{"version":"0.1",' + _relisted(raw)[1:]
+
+
 def _declaring(**fields):
     """An asset index whose first entry declares `fields`."""
     def edit(raw):
@@ -3785,10 +3794,20 @@ def _unknown_block_and_mark(_raw):
         *_marked({"type": "vendor:m"}), {"type": "vendor:b"}]}).encode("utf-8")
 
 
+# (part of CONFIG_PROBE_FIXTURE, code for that part when it is not JSON)
+NOT_JSON_PROBES = (
+    ("manifest.json", "CDX-E-MANIFEST-UNPARSEABLE"),
+    ("content/document.json", "CDX-E-CONTENT-PART-UNPARSEABLE"),
+    ("metadata/dublin-core.json", "CDX-E-METADATA-PART-UNPARSEABLE"),
+    ("semantic/bibliography.json", "CDX-E-CONFIG-PART-MISSING"),
+)
+
 # (fixture, part edits, codes the case expects, how many are confirmed, failure fragment or None)
 CASE_PROBES = (
     ("integrity-error-id-collision-distinct-assets", {"assets/images/fig2.svg": _altered_in_place},
      ["CDX-E-ID-COLLISION"], 1, "does not match the hash its index declares"),
+    ("integrity-error-id-collision-distinct-assets", {"assets/images/index.json": _relisted},
+     ["CDX-E-ID-COLLISION"], 0, "could not independently confirm"),
     ("positive-asset-variant-resolved", {"assets/images/fig1-4.svg": _altered},
      [], 0, "asset or variant does not match its declared hash"),
     ("ignore-mark-type-unknown-namespaced", {"content/document.json": _altered},
@@ -3806,6 +3825,21 @@ CASE_PROBES = (
     ("positive-asset-resolved", {}, ["CDX-E-NO-SUCH-CODE"], 0, "no independent confirmer"),
     ("positive-asset-resolved", {"assets/images/index.json": _relisted},
      ["CDX-E-ASSET-INDEX-UNUSABLE"], 1, None),
+    ("positive-asset-resolved", {"assets/images/index.json": _declaring(hash="sha256:0")},
+     ["CDX-E-ASSET-INDEX-UNUSABLE"], 1, None),
+    ("positive-asset-types", {"assets/images/index.json": _declaring(
+        path="../fonts/tiny.ttf", type="font/ttf", size=640, hash="blake3:" + "0" * 64)},
+     ["CDX-E-ASSET-INDEX-UNUSABLE"], 1, None),
+    ("positive-asset-resolved", {"assets/images/index.json": _relisted_with_a_repeated_key},
+     ["CDX-E-ASSET-INDEX-UNUSABLE"], 0, "could not independently confirm"),
+    ("positive-asset-resolved", {"assets/images/index.json": lambda _: b'{"version":"0.1","version":"0.1"}'},
+     ["CDX-E-ASSET-INDEX-UNUSABLE"], 0, "could not independently confirm"),
+    ("positive-asset-resolved", {"assets/images/index.json": _declaring(size=float("nan"))},
+     ["CDX-E-ASSET-INDEX-UNUSABLE"], 1, None),
+    ("warn-asset-reference-dangling", {"assets/images/index.json": _declaring(hash="sha256:0")},
+     ["CDX-E-ASSET-REFERENCE-DANGLING"], 0, "could not independently confirm"),
+    ("positive-asset-resolved", {"manifest.json": lambda raw: raw.replace(b'"assets/images/index', b'"./assets/images/index')},
+     ["CDX-E-ASSET-INDEX-PATH-DIVERGENT"], 0, "could not independently confirm"),
     ("positive-asset-resolved", {"assets/images/index.json": _declaring(size=61)},
      ["CDX-E-ASSET-INDEX-HASH-MISMATCH"], 1, "does not match the size its index declares"),
     ("positive-asset-resolved", {"assets/images/index.json": _declaring(type="image/png")},
@@ -3990,6 +4024,17 @@ def selftest():
             if confirmed != expected or len(problems) != (fragment is not None) or (problems and fragment not in problems[0]):
                 failures.append(f"{fixture} with {list(edits)} edited, expecting {codes}: {confirmed} confirmed, "
                                 f"{problems}; should be {expected} and {fragment!r}")
+        for key in ("", ".", "..", "a/b"):
+            data = _edited("positive-asset-resolved",
+                           {"manifest.json": lambda raw, k=key: raw.replace(b'"images":', f'"{k}":'.encode("utf-8"))},
+                           {f"assets/{key}/index.json": '{"version":"0.1","assets":[]}'})
+            if not asset_index_unusable(data, parse_cd(data)):
+                failures.append(f"asset category key {key!r} was accepted")
+        for part, code in NOT_JSON_PROBES:
+            for name in (b"NaN", b"Infinity", b"-Infinity"):
+                data = _edited(CONFIG_PROBE_FIXTURE, {part: lambda raw, n=name: raw.replace(b"{", b'{"n":' + n + b",", 1)})
+                if not CONFIRMERS[code](data, parse_cd(data)):
+                    failures.append(f"{name.decode()} in {part} was accepted, not reported as {code}")
         target = "content/document.json"
         with zipfile.ZipFile(os.path.join(FIXTURES, CONFIG_PROBE_FIXTURE, "case.cdx")) as z:
             raw = z.read(target)

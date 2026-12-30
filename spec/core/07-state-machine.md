@@ -381,7 +381,7 @@ Signature = Sign(PrivateKey, JCS(scope))     // scope = { documentId, [manifest]
 
 This means:
 - A change to the document ID invalidates all signatures
-- On a `frozen` or `published` document a manifest change also invalidates every manifest-covering signature (the projection changes); such coverage is REQUIRED there, so a signature that omits the projection is rejected (section 5.4.2, note 2; Security Extension section 9.8)
+- On a `frozen` or `published` document a change to a manifest field that the projection binds also invalidates every manifest-covering signature; such coverage is REQUIRED there, so a signature that omits the projection is rejected (section 5.4.2, note 2; Security Extension section 9.8)
 - Multiple parties can sign the same scope
 
 ### 6.2 Signature Requirements by State
