@@ -93,7 +93,7 @@
  */
 
 import { loadPart, hasEntry, type PartLoad } from './part-loader.js';
-import { isArchiveRelativePath, manifestPaths, validateManifestCore, scanConfigFileReferences } from './manifest-projection.js';
+import { isArchiveRelativePath, manifestPaths, extensionDataFiles, validateManifestCore, scanConfigFileReferences } from './manifest-projection.js';
 import {
   isPlainObject,
   CanonicalizationError,
@@ -135,6 +135,7 @@ export const CODE = {
   VERSION_MINOR_UNSUPPORTED: 'CDX-E-VERSION-MINOR-UNSUPPORTED',
   EXTENSION_REQUIRED_UNSUPPORTED: 'CDX-E-EXTENSION-REQUIRED-UNSUPPORTED',
   EXTENSION_OPTIONAL_UNSUPPORTED: 'CDX-E-EXTENSION-OPTIONAL-UNSUPPORTED',
+  EXTENSION_DATA_VERSION_MISMATCH: 'CDX-E-EXTENSION-DATA-VERSION-MISMATCH',
   FILE_HASH_MISMATCH: 'CDX-E-FILE-HASH-MISMATCH',
   DOCUMENT_ID_MISMATCH: 'CDX-E-DOCUMENT-ID-MISMATCH',
   DOCUMENT_ID_UNCOMPUTABLE: 'CDX-E-DOCUMENT-ID-UNCOMPUTABLE',
@@ -242,6 +243,12 @@ export interface ReaderSupport {
   extensions: ReadonlyMap<string, number>;
 }
 
+/** The major version a version string starts with, or null if it starts with none. */
+function majorVersion(version: unknown): number | null {
+  const major = typeof version === 'string' ? /^(\d+)(?:\.|$)/.exec(version) : null;
+  return major === null ? null : Number(major[1]);
+}
+
 /**
  * The extensions this reader supports for a document: its own, less any the manifest declares
  * at a later major version (extensions overview, "Reader behavior on version skew").
@@ -249,10 +256,10 @@ export interface ReaderSupport {
 function supportedExtensions(declared: unknown, support: ReaderSupport): ReadonlySet<string> {
   const out = new Set(support.extensions.keys());
   for (const ext of Array.isArray(declared) ? declared : []) {
-    if (!isPlainObject(ext) || typeof ext.id !== 'string' || typeof ext.version !== 'string') continue;
-    const major = /^(\d+)(?:\.|$)/.exec(ext.version);
+    if (!isPlainObject(ext) || typeof ext.id !== 'string') continue;
+    const major = majorVersion(ext.version);
     const highest = support.extensions.get(ext.id);
-    if (major !== null && highest !== undefined && Number(major[1]) > highest) out.delete(ext.id);
+    if (major !== null && highest !== undefined && major > highest) out.delete(ext.id);
   }
   return out;
 }
@@ -365,6 +372,33 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
         add(ext.required === false ? CODE.EXTENSION_OPTIONAL_UNSUPPORTED : CODE.EXTENSION_REQUIRED_UNSUPPORTED);
       }
     }
+  }
+
+  // --- Extension data files' own versions (§5.4.2) ---------------------------
+  const dataFiles = extensionDataFiles(manifest);
+  const named = new Set([core.content.path, ...declaredPaths]);
+  for (const { name } of archive.entries) {
+    const directory = OUT_OF_HASH_DIRECTORIES.find((dir) => name.startsWith(dir));
+    if (directory === undefined || !name.endsWith('.json') || named.has(name)) continue;
+    // The `version` of a phantom asset index is not the extension's (phantoms.schema.json, `assetIndex`).
+    if (name.startsWith('phantoms/assets/')) continue;
+    dataFiles.push({ extension: `cdx.${directory.slice(0, -1)}`, path: name });
+  }
+  // No reference into a file set aside, and no anchor in it, is judged (DD-031).
+  const setAside = new Set<string>();
+  for (const { extension, path } of dataFiles) {
+    const part = load(path);
+    const version = part.status === 'ok' && isPlainObject(part.value) ? part.value.version : undefined;
+    if (typeof version !== 'string') continue;
+    // The anchors in a file under OUT_OF_HASH_DIRECTORIES are resolved even by a reader that
+    // does not support the extension, by the rules of major version 0.
+    const later = (majorVersion(version) ?? 0) > (support.extensions.get(extension) ?? 0);
+    if (later) setAside.add(path);
+    if (!supported.has(extension)) continue;
+    const declared = (Array.isArray(extensions) ? extensions : [])
+      .filter((ext) => isPlainObject(ext) && ext.id === extension && typeof ext.version === 'string')
+      .map((ext) => ext.version);
+    if (later || (declared.length > 0 && !declared.includes(version))) add(CODE.EXTENSION_DATA_VERSION_MISMATCH);
   }
 
   // --- Required metadata: the Dublin Core part and its terms (§5.4.2) --------
@@ -570,13 +604,14 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
 
   // The bibliography and glossary namespaces a `citation` / `glossary` mark resolves
   // against. `null` is INDETERMINATE, not empty: the document declares a side file that
-  // could not be loaded, so its ids are unknown and no mark can honestly be called
+  // is not usable, so its ids are unknown and no mark can honestly be called
   // dangling. A document declaring no side file at all gets an empty set instead — there
   // the marks genuinely resolve to nothing.
   const semanticSlot = isPlainObject(manifest.semantic) ? manifest.semantic : undefined;
   const sideFileState = (slot: unknown): { declared: boolean; value: unknown } => {
     const path = isPlainObject(slot) ? slot.path : undefined;
     if (typeof path !== 'string') return { declared: false, value: undefined };
+    if (setAside.has(path)) return { declared: true, value: undefined };
     // `configValues` holds only the refs the PROJECTION binds — exactly `{path, hash}`,
     // nothing more, nothing less (manifest-projection.ts `isFileReference`). A declaration
     // written path-only, or carrying a third member, is therefore absent from it while still
@@ -863,7 +898,7 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
       // As above: a coded defect (a duplicate key) is the state-invariant REJECT the
       // sweep below reports; `code: null` is the uncoded parse failure this row owns.
       if (p.code === null) add(CODE.EXTENSION_DATA_PART_UNPARSEABLE);
-    } else if (p.status === 'ok' && contentIds !== null && annotationPaths.has(path)) {
+    } else if (p.status === 'ok' && contentIds !== null && annotationPaths.has(path) && !setAside.has(path)) {
       for (const f of resolveAnnotationAnchors(p.value, contentIds, path, anchorTargets)) add(f.code);
     }
   }

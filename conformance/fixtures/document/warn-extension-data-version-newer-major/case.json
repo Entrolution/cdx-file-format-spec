@@ -1,0 +1,52 @@
+{
+  "description": "The manifest declares `cdx.semantic` 0.1 as required, and its bibliography is of version 1.0. The manifest's version decides that the extension is supported, so the document is not refused. The reader does not use the bibliography, and so cannot say whether the citation resolves. It does use the glossary, which does not have the term that the glossary mark names.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document",
+    "ext:semantic"
+  ],
+  "clause": "Extensions overview, \"Reader behavior on version skew\"; State Machine section 5.4.2",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:0ae5597a1417d01f1a39f9ee2ba93b885058ab9de23bad2329e78ed41ee9f73c\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"extensions\":[{\"id\":\"cdx.semantic\",\"version\":\"0.1\",\"required\":true}],\"semantic\":{\"bibliography\":{\"path\":\"semantic/bibliography.json\",\"hash\":\"sha256:1a047a492e7ff80ce2d5983063de6eba2ba024d848820dacaaf2c8ec77f563c1\"},\"glossary\":{\"path\":\"semantic/glossary.json\",\"hash\":\"sha256:dba4f05fcfeffad4271440e1eb7fa71310c5e8169869d069be42b7f9bce7a32f\"}}}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"id\":\"p1\",\"children\":[{\"type\":\"text\",\"value\":\"a\",\"marks\":[{\"type\":\"citation\",\"refs\":[\"smith2020\"]}]},{\"type\":\"text\",\"value\":\"b\",\"marks\":[{\"type\":\"glossary\",\"ref\":\"entropy\"}]}]}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Newer Bibliography\",\"creator\":\"A. Author\"}}"
+      },
+      {
+        "name": "semantic/bibliography.json",
+        "text": "{\"version\":\"1.0\",\"items\":[{\"id\":\"smith2020\",\"type\":\"book\",\"title\":\"A Book\"}]}"
+      },
+      {
+        "name": "semantic/glossary.json",
+        "text": "{\"version\":\"0.1\",\"terms\":[{\"id\":\"enthalpy\",\"term\":\"Enthalpy\",\"definition\":\"A total heat content.\"}]}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "WARNING",
+      "atMost": "WARNING"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-EXTENSION-DATA-VERSION-MISMATCH",
+        "atLeast": "WARNING",
+        "atMost": "WARNING"
+      },
+      {
+        "code": "CDX-E-GLOSSARY-REFERENCE-DANGLING",
+        "atLeast": "WARNING",
+        "atMost": "WARNING"
+      }
+    ]
+  }
+}

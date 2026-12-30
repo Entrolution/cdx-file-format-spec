@@ -19,7 +19,7 @@ import * as path from 'path';
 import { CLOSED_SCHEMAS } from './kat/schema-closure-vectors.js';
 import { standaloneSchemas, dependentSchemas } from './lib/schema-registry.js';
 import { CONFIG_SLOTS } from './lib/config-slots.js';
-import { manifestPaths } from './lib/manifest-projection.js';
+import { extensionDataFiles, manifestPaths } from './lib/manifest-projection.js';
 import { loadSchema, createAjv } from './lib/ajv-utils.js';
 
 import { errorVocabulary, unregisteredCodes } from './lib/error-codes.js';
@@ -139,6 +139,7 @@ console.log('\nManifest-path coverage:');
   const hasOwnRow = (at: string): boolean => /^assets\.[^.]+\.index$/.test(at); // Asset Embedding section 3.1
   const row = fs.readFileSync(path.join(__dirname, '..', 'spec', 'core', '07-state-machine.md'), 'utf8')
     .split('\n').find((line) => line.startsWith('| An unsafe path declared in the manifest.')) ?? '';
+  const oracle = fs.readFileSync(path.join(rootDir, 'conformance', 'oracles', 'document_oracle.py'), 'utf8');
   const before = failures;
   for (const known of ['presentation[].path', 'collaboration.comments', 'security.signatures', 'semantic.glossary.path', 'assets.images.index', ...OWN_CHECK]) {
     if (!found.includes(known)) fail(`the schema walk no longer finds ${known}, so this check has gone blind`);
@@ -147,6 +148,14 @@ console.log('\nManifest-path coverage:');
     if (!row.includes(`\`${at}\``)) fail(`${at} is a relativePath in the schemas but State Machine section 5.4.2's unsafe-path row does not name it`);
     if (!OWN_CHECK.includes(at) && !manifestPaths(around(at, 'x') as Node).includes('x')) {
       fail(`${at} is a relativePath in the schemas but manifestPaths does not collect it`);
+    }
+    const slot = /^(\w+)\./.exec(at)?.[1];
+    if (slot === undefined || !fs.existsSync(path.join(__dirname, '..', 'spec', 'extensions', slot))) continue;
+    if (!extensionDataFiles(around(at, 'x') as Node).some((file) => file.extension === `cdx.${slot}` && file.path === 'x')) {
+      fail(`${at} names a data file of cdx.${slot} but extensionDataFiles does not collect it`);
+    }
+    if (!oracle.includes(`("cdx.${slot}", (${at.split('.').map((key) => `"${key}"`).join(', ')}))`)) {
+      fail(`${at} names a data file of cdx.${slot} but the document oracle's _NAMED_DATA_FILES does not list it`);
     }
   }
   if (failures === before) pass(`${found.length} schema-constrained manifest path(s) are covered by the unsafe-path rule or their own`);

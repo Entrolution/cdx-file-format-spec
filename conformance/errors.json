@@ -1,7 +1,7 @@
 {
   "normative": false,
   "$comment": "NON-NORMATIVE. This vocabulary is a conformance-suite diagnostic aid, not part of the CDX specification. The specification mandates DISPOSITIONS (State Machine section 5.4) and lineage OUTCOMES (Provenance and Lineage section 3.3) \u2014 never error identifiers. A conforming implementation is free to use its own internal errors and map them to these codes in its conformance adapter; it is never required to adopt this vocabulary. A code sharpens a failure report and is never by itself the pass criterion for a MUST \u2014 the normative assertion is the `disposition` each entry records.",
-  "version": "0.19",
+  "version": "0.20",
   "specVersion": "0.1",
   "compatibilityPolicy": {
     "summary": "Codes are append-only and permanently stable once published.",
@@ -195,6 +195,13 @@
       "clause": "Manifest section 4.10; State Machine section 5.4.2",
       "disposition": "IGNORE",
       "dispositionClause": "State Machine section 5.4.2 (unsupported optional extension — degrade; SHOULD surface)"
+    },
+    "CDX-E-EXTENSION-DATA-VERSION-MISMATCH": {
+      "summary": "The `version` of a supported extension's data file differs from the version the manifest declares for the extension, or its major version is later than the reader supports. The reader does not use a file of a later major version.",
+      "clause": "Extensions overview, \"Reader behavior on version skew\"; State Machine section 5.4.2",
+      "disposition": "WARNING",
+      "dispositionClause": "State Machine section 5.4.2 (data file of a supported extension, whose version differs from the manifest's or is not supported — WARNING in every state)",
+      "note": "STATE-INVARIANT. Whether the extension itself is supported follows from the manifest alone (CDX-E-EXTENSION-REQUIRED-UNSUPPORTED, CDX-E-EXTENSION-OPTIONAL-UNSUPPORTED). For an unsupported extension this code is not reported."
     },
     "CDX-E-LINEAGE-CYCLE": {
       "summary": "The lineage walk revisited a document already on the current path.",

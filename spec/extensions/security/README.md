@@ -410,7 +410,7 @@ The access-control policy lives in its own file, `security/access-control.json` 
 
 ```json
 {
-  "version": "1.0",
+  "version": "0.1",
   "accessControl": {
     "default": {
       "view": true,

@@ -670,7 +670,7 @@ Location: `academic/numbering.json`
 }
 ```
 
-The `version` field follows the extension version contract in the CDX Extensions overview (Versioning): a higher minor is processed with unrecognized fields ignored; a higher major — or a reader without academic support — follows the manifest `required` flag; and because a version the reader cannot process is not by itself an integrity failure, a version mismatch degrades rendering (a WARNING), never an integrity error.
+The `version` field follows the extension version contract in the CDX Extensions overview (Versioning): a higher minor is processed with unrecognized fields ignored; a reader does not use a file of a higher major than it supports; and because a version the reader cannot process is not by itself an integrity failure, a version mismatch degrades rendering (a WARNING), never an integrity error.
 
 ### 10.1 Numbering Styles
 
