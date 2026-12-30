@@ -54,6 +54,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Template generation script
 
 ### Fixed
+- **The specification no longer says that no signature covers `display`, `tokens` or `crdt`** (Document Hashing §4.1 and §4.1a, Content Blocks §3.1, §4.7.1 and §4.16.1, Renderer Safety §6). The document ID does not cover them, but a signature that covers the manifest projection binds the bytes of the content file. The same correction is made to the reasons given in Document Hashing §4.3.1 item 5, State Machine §6.1, Security §9.8 and Collaboration §10. The rules for renderers do not change.
 - **A reader now checks the fields of core blocks and marks** (Content Blocks §7.1, DD-030). A heading with no `level`, an admonition with an undefined `variant`, a paragraph inside a paragraph or an image with children was not reported. Each is now a WARNING in draft and review. A field that is stripped before hashing is not checked, and neither are the characters of a block's `id`. **The `id` of an equation line or a footnote mark is no longer checked for its characters either.** No document ID changes.
 - **A list can start at 0** (Content Blocks §4.4). The schema required at least 1.
 - **A code block's text can carry an empty `marks` array**, which Document Hashing §4.3.1 makes the same as none. The schema refused it.

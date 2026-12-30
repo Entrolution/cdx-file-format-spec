@@ -313,11 +313,14 @@ carry a derived, out-of-hash convenience copy of hashed data: a `measurement`'s
 human-readable `display` string, whose authoritative quantity is the hashed
 `value`/`unit`; and a `codeBlock`'s pre-tokenized `tokens`, whose authoritative code
 is the hashed `children` text. Both are stripped before hashing (Document Hashing
-section 4.3.1), so no signature attests them, and a tampered copy can present a
-different quantity or different code than the signed source *under a still-valid
-signature* — a hashed `value` of `7.677` beneath an out-of-hash `display` of
-`"9999 mm"`, or benign `children` beneath a `tokens` array that reads `curl … | sh`
-for the sighted reader. A renderer MUST derive what it presents from the hashed
+section 4.3.1), so the document ID does not cover them. Under a signature that covers
+only the document ID, a tampered copy can present a different quantity or different
+code than the signed source *while the signature stays valid* — a hashed `value` of
+`7.677` beneath an out-of-hash `display` of `"9999 mm"`, or benign `children` beneath
+a `tokens` array that reads `curl … | sh` for the sighted reader. A signature that also
+covers the manifest projection (Security Extension section 9.7) binds the stored bytes
+of these fields, but does not show that they agree with the hashed source. Whatever the
+signature covers, a renderer MUST derive what it presents from the hashed
 source: it MUST regenerate the measurement display from the hashed fields, and MUST
 take the displayed code characters from `children` (using `tokens` only as a styling
 overlay, and only after confirming the tokens reconstruct `children`). It MUST NOT

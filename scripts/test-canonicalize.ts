@@ -228,12 +228,10 @@ test('strip: codeBlock.tokens removed, highlighting mode preserved', () => {
   assert.deepEqual(blocks[0].children, [{ type: 'text', value: 'const x = 1' }]);
 });
 
-test('id: derived display/tokens do not affect the document id (out-of-hash, unattested)', () => {
+test('id: derived display/tokens do not affect the document id (out-of-hash)', () => {
   // Two documents whose ONLY difference is the derived, out-of-hash fields an
   // attacker would tamper (measurement.display, codeBlock.tokens): a benign copy vs.
-  // a malicious one over identical hashed source. Identical document ids prove a
-  // signature attests neither, so a renderer must regenerate from the hashed source
-  // (measurement value/unit; code-block children) and never trust the stored copy.
+  // a malicious one over identical hashed source (Renderer Safety section 6).
   const doc = (display: string, tokenValue: string) => ({
     version: '0.1',
     blocks: [
@@ -1540,8 +1538,7 @@ test('an id under `attributes` is preserved, not relabeled', () => {
     children: [{ type: 'text', value: 'x' }] }] });
 
   // Alpha-equivalence is for author-chosen LABELS. Applied to third-party vocabulary data it
-  // erases content: two bibliographies with different citation keys hashed identically, so a
-  // signature over one verified the other.
+  // erases content: two bibliographies with different citation keys hashed identically.
   assert.notEqual(
     computeDocumentId(parts(cited('smith2020', 'jones2019')), 'sha256'),
     computeDocumentId(parts(cited('OTHER-KEY', 'DIFFERENT')), 'sha256'),
