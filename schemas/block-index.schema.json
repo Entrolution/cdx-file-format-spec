@@ -41,9 +41,8 @@
       "required": ["hash", "index"],
       "properties": {
         "id": {
-          "type": "string",
           "description": "Content block identifier as authored (matches the block's id in content/document.json). Optional.",
-          "pattern": "^[A-Za-z0-9._-]+$"
+          "$ref": "https://cdx.dev/schemas/anchor.schema.json#/$defs/identifier"
         },
         "hash": {
           "description": "Tagged leaf hash H(0x00 || JCS(block)) of the canonical block (09 §4.2) — not an untagged hash of the block bytes",

@@ -1,5 +1,5 @@
 {
-  "description": "An anchor mark whose id is not URL-safe, which Anchors and References section 4 requires.",
+  "description": "An anchor mark whose id has a space.",
   "layer": "document",
   "requires": [
     "container",

@@ -724,7 +724,7 @@ export function resolveAssetReferences(
  * anyway, and the erratum brought the specification into line with it rather than the
  * reverse. Same disposition for all three: WARNING in every state.
  *
- * These are BARE block ids (`pattern: ^[A-Za-z0-9._-]+$`), not Content Anchor URIs, so they
+ * These are BARE block ids (`anchor.schema.json`'s `identifier`), not Content Anchor URIs, so they
  * resolve directly against `ids` with no `#` stripping.
  */
 export function resolvePresentationReferences(part: unknown, ids: ReadonlySet<string>, where: string): ResolverFinding[] {

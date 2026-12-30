@@ -7,7 +7,7 @@
  * change reaches one and not the other. Each field a type's own definition adds, taken from the
  * `positive-core-*` and `positive-extension-*` fixtures, is removed and replaced by each value in
  * a pool, and each object is given the oracle's other field names. The two must report the same
- * codes each time.
+ * codes each time. They must also allow the same characters in an id.
  *
  * Run: `npm run check:block-rules`.
  */
@@ -15,6 +15,7 @@
 import { spawnSync } from 'child_process';
 import * as path from 'path';
 import { loadSchema } from './lib/ajv-utils.js';
+import { isAnchorId } from './lib/anchor-id.js';
 import { nestedBlocks, type NodeRule } from './lib/block-rules.js';
 import { CLASSIFIER_CODE, classifyContent, deriveContentVocabulary, supportedVocabulary, type ContentVocabulary } from './lib/content-classifier.js';
 import { FIXTURE_CORPUS } from './lib/fixture-corpus.js';
@@ -208,13 +209,16 @@ function runOracle(mode: string[], input = ''): string {
 
 function main(): void {
   const problems: string[] = [];
-  const rules = JSON.parse(runOracle(['rules'])) as { blocks: string[]; marks: string[]; strings: string[]; fields: string[] };
+  const rules = JSON.parse(runOracle(['rules'])) as Record<'blocks' | 'marks' | 'strings' | 'fields', string[]> & { refusedInId: number[] };
   const judged = new Set([...rules.blocks.map((t) => `${t} block`), ...rules.marks.map((t) => `${t} mark`)]);
   const oneSided = [
     ...[...RULES.keys()].filter((k) => !judged.has(k)).map((k) => `${k} (reader)`),
     ...[...judged].filter((k) => !RULES.has(k)).map((k) => `${k} (oracle)`),
   ];
   if (oneSided.length > 0) problems.push(`judged on one side only: ${oneSided.join(', ')}`);
+  const refused = new Set(rules.refusedInId);
+  const differing = Array.from({ length: 0x110000 }, (_, c) => c).filter((c) => isAnchorId(String.fromCodePoint(c)) === refused.has(c));
+  if (differing.length > 0) problems.push(`allowed in an id on one side only: ${differing.slice(0, 10).map((c) => `U+${c.toString(16)}`).join(', ')}`);
   const seeds = collectSeeds();
 
   const absent = [...RULES.keys()].filter((k) => !seeds.some((s) => s.kind === k));

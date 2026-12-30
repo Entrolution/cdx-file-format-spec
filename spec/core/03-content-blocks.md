@@ -77,7 +77,7 @@ Block IDs:
 - MUST be present when the document uses any extension that references content positions (collaboration, phantoms, semantic, presentation extension)
 - MUST be stable across edits for documents in REVIEW or later states
 - SHOULD be stable across edits in DRAFT state (for collaboration)
-- SHOULD use URL-safe characters
+- SHOULD match `anchor-id` in the Content Anchor URI grammar (Anchors and References section 2.1)
 
 These requirements are stated of blocks other than text nodes. A text node's `id` is optional, is content-significant rather than a label — Document Hashing section 4.3.1 item 4 preserves it unchanged and makes the node a merge boundary — and is outside the relabeled namespace of item 5. Requiring one on every text node would make that merge unreachable.
 

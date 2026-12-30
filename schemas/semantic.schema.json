@@ -60,9 +60,8 @@
           "enum": ["asterisk", "dagger", "ddagger", "section", "parallel", "paragraph"]
         },
         "id": {
-          "type": "string",
           "description": "Unique footnote identifier for cross-referencing",
-          "pattern": "^[A-Za-z0-9._-]+$"
+          "$ref": "https://cdx.dev/schemas/anchor.schema.json#/$defs/identifier"
         }
       },
       "additionalProperties": false,

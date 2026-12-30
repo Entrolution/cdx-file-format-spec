@@ -311,9 +311,8 @@
           "description": "Custom tag (e.g., '*', '\\dagger') instead of number. Author-controlled: a renderer escapes it as inert text, or hardens it as math source if routed through the math engine (see the Renderer Safety core specification, sections 3.2 and 3.5)."
         },
         "id": {
-          "type": "string",
           "description": "Line identifier for references",
-          "pattern": "^[A-Za-z0-9._-]+$"
+          "$ref": "https://cdx.dev/schemas/anchor.schema.json#/$defs/identifier"
         }
       },
       "additionalProperties": false,

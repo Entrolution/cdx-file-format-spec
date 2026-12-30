@@ -657,13 +657,24 @@ def _exactly_one(*names):
     return lambda v: sum(name in v for name in names) == 1
 
 
+# Unicode's Default_Ignorable_Code_Point property, which `unicodedata` does not have.
+_INVISIBLE = ((0xAD, 0xAD), (0x34F, 0x34F), (0x61C, 0x61C), (0x115F, 0x1160), (0x17B4, 0x17B5), (0x180B, 0x180F),
+              (0x200B, 0x200F), (0x202A, 0x202E), (0x2060, 0x206F), (0x3164, 0x3164), (0xFE00, 0xFE0F), (0xFEFF, 0xFEFF),
+              (0xFFA0, 0xFFA0), (0xFFF0, 0xFFF8), (0x1BCA0, 0x1BCA3), (0x1D173, 0x1D17A), (0xE0000, 0xE0FFF))
+
+
+def _refused_in_id(c):
+    """Anchors and References section 2.1."""
+    return c in "/#%" or c.isspace() or unicodedata.category(c) == "Cc" or any(a <= ord(c) <= b for a, b in _INVISIBLE)
+
+
 def _identifier(v):
-    return isinstance(v, str) and re.fullmatch(r"[A-Za-z0-9._-]+", v) is not None
+    return isinstance(v, str) and v != "" and not any(map(_refused_in_id, v))
 
 
 def _anchor_uri(v):
     """The id half of a Content Anchor URI; _uri_position has the other."""
-    return isinstance(v, str) and re.fullmatch(r"#[A-Za-z0-9._-]+(/.*)?", v, re.DOTALL) is not None
+    return isinstance(v, str) and v.startswith("#") and _identifier(v[1:].split("/")[0])
 
 
 def _node(v):
@@ -3935,7 +3946,8 @@ def main():
     if len(sys.argv) >= 2 and sys.argv[1] == "rules":
         print(json.dumps({"blocks": sorted([*CORE_BLOCK_RULES, *EXTENSION_BLOCK_RULES]),
                           "marks": sorted([*CORE_MARK_RULES, *EXTENSION_MARK_RULES]),
-                          "strings": sorted(ALLOWED_STRINGS), "fields": sorted(FIELD_NAMES)}))
+                          "strings": sorted(ALLOWED_STRINGS), "fields": sorted(FIELD_NAMES),
+                          "refusedInId": [c for c in range(sys.maxunicode + 1) if _refused_in_id(chr(c))]}))
         return
     print("usage: document_oracle.py check | classify [core] | rules", file=sys.stderr)
     sys.exit(2)

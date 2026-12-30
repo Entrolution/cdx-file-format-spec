@@ -90,9 +90,8 @@
       "required": ["blockId", "x", "y", "width", "height"],
       "properties": {
         "blockId": {
-          "type": "string",
           "description": "Reference to content block ID",
-          "pattern": "^[A-Za-z0-9._-]+$"
+          "$ref": "https://cdx.dev/schemas/anchor.schema.json#/$defs/identifier"
         },
         "x": {
           "type": "string",

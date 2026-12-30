@@ -6,6 +6,7 @@
 
 import type Ajv2020 from 'ajv/dist/2020';
 import { createAjv, loadSchema } from './ajv-utils.js';
+import { isAnchorId } from './anchor-id.js';
 import { isDerivedField } from './canonicalize.js';
 import { isRecord } from './structural-constraints.js';
 
@@ -67,7 +68,12 @@ const ANCHOR_DEFS: Definitions = {
   safeUri: { type: 'string' },
   safeImageUri: { type: 'string' },
   relativePath: { type: 'string' },
-  contentAnchorUri: { type: 'string', pattern: '^#[A-Za-z0-9._-]+(?:/[\\s\\S]*)?$' },
+  identifier: { type: 'string', format: 'identifier' },
+  contentAnchorUri: { type: 'string', format: 'content-anchor-uri' },
+};
+const ANCHOR_FORMATS: Record<string, (value: string) => boolean> = {
+  identifier: isAnchorId,
+  'content-anchor-uri': (value) => value.startsWith('#') && isAnchorId(value.slice(1).split('/', 1)[0]),
 };
 
 function typedAs(type: string): Schema {
@@ -142,10 +148,7 @@ function relaxField(name: string, schema: unknown, type: string | null): unknown
     const { items: _, ...rest } = schema; // each mark is judged on its own
     return rest;
   }
-  if (name === 'id' && type !== 'anchor' && isRecord(schema)) {
-    const { pattern: _, ...rest } = schema; // DD-030
-    return rest;
-  }
+  if (name === 'id' && type !== 'anchor' && isRecord(schema) && parseRef(schema.$ref, '')?.name === 'identifier') return { type: 'string' }; // DD-030
   return schema;
 }
 
@@ -290,6 +293,7 @@ export function deriveNodeRules(contentSchema: Schema): NodeRules {
 
   // Collecting every error is quadratic in the errors, and content is untrusted.
   const ajv = createAjv({ allErrors: false });
+  for (const [name, validate] of Object.entries(ANCHOR_FORMATS)) ajv.addFormat(name, validate);
   const anchor = loadSchema('anchor.schema.json') as Schema;
   ajv.addSchema({ ...anchor, $defs: { ...(anchor.$defs as Definitions), ...ANCHOR_DEFS } });
   for (const [stem, schema] of schemas) ajv.addSchema(relax(schema, stem, files) as Schema);

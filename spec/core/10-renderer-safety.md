@@ -219,6 +219,10 @@ interpolates into a markup context:
   renderer instead routes through the math engine (a `\dagger` typeset as a
   symbol) is untrusted math source and is subject to the Section 3.2 hardening.
 
+- **Identifiers.** The `id` of a block, mark or sub-block is author text. A
+  renderer MUST escape it for the context it is emitted into, such as an attribute
+  value, a URL fragment or a CSS selector.
+
 ### 3.6 Bidirectional and invisible control characters
 
 Rendered author text may carry Unicode bidirectional-override controls (`U+202A`–
