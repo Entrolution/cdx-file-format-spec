@@ -1,0 +1,45 @@
+{
+  "description": "The `kid` of the signature is a `did:key` with a fragment that names its key. The list of trusted keys and the signer policy have it without one.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document",
+    "ext:security",
+    "did:key",
+    "trust:pins"
+  ],
+  "clause": "Security Extension sections 3.11, 3.12",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"sha256:c4e1d4fa08b3157bfcb5732b50c5e216d60251ec944a539a59fb26e3551f0702\",\"state\":\"frozen\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-15T10:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:5d69e5acc01e8b76df35531f9199eda7f594a972eec7d5718071842062fb39cc\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"security\":{\"signatures\":\"security/signatures.json\"},\"extensions\":[{\"id\":\"cdx.security\",\"version\":\"0.1\",\"required\":true}],\"signaturePolicy\":{\"requiredSigners\":[{\"did\":\"did:key:zDnaeuYgCopKTedgNfqvEsUCn4YLvB8rLMMkavVxi5YwaQ32Q\"}]}}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Signed Document\",\"creator\":\"A. Author\"}}"
+      },
+      {
+        "name": "security/signatures.json",
+        "text": "{\"version\":\"0.1\",\"documentId\":\"sha256:c4e1d4fa08b3157bfcb5732b50c5e216d60251ec944a539a59fb26e3551f0702\",\"signatures\":[{\"id\":\"sig-1\",\"protected\":\"eyJhbGciOiJFUzI1NiIsImI2NCI6ZmFsc2UsImNyaXQiOlsiYjY0Il0sImtpZCI6ImRpZDprZXk6ekRuYWV1WWdDb3BLVGVkZ05mcXZFc1VDbjRZTHZCOHJMTU1rYXZWeGk1WXdhUTMyUSN6RG5hZXVZZ0NvcEtUZWRnTmZxdkVzVUNuNFlMdkI4ckxNTWthdlZ4aTVZd2FRMzJRIiwic2lnVCI6IjIwMjUtMDEtMTVUMTA6MDA6MDBaIn0\",\"signature\":\"hmFNh3HlvZ6gUxkMx3ikFC32e6zPCUZd0F8NvxqTd6H_kcCJQYPN0htqSMLlLYTAYbkZ9W-EA7aSR7QhseOrEw\",\"scope\":{\"documentId\":\"sha256:c4e1d4fa08b3157bfcb5732b50c5e216d60251ec944a539a59fb26e3551f0702\",\"manifest\":{\"cdx\":\"0.1\",\"content\":{\"hash\":\"sha256:5d69e5acc01e8b76df35531f9199eda7f594a972eec7d5718071842062fb39cc\",\"path\":\"content/document.json\"},\"extensions\":[{\"id\":\"cdx.security\",\"required\":true,\"version\":\"0.1\"}],\"signaturePolicy\":{\"requiredSigners\":[{\"did\":\"did:key:zDnaeuYgCopKTedgNfqvEsUCn4YLvB8rLMMkavVxi5YwaQ32Q\"}]},\"state\":\"frozen\"}}}]}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "IGNORE",
+      "atMost": "IGNORE"
+    },
+    "findings": [],
+    "signatures": [
+      {
+        "id": "sig-1",
+        "state": "valid"
+      }
+    ]
+  }
+}

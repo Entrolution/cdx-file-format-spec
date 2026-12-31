@@ -51,6 +51,18 @@
     }
   },
   "$defs": {
+    "signature": {
+      "type": "object",
+      "required": ["id", "state"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": ["string", "null"],
+          "description": "The `id` of the entry in the signatures file, or null for an entry without one."
+        },
+        "state": { "enum": ["valid", "invalid", "expired", "revoked", "untrusted", "unknown"] }
+      }
+    },
     "result": {
       "type": "object",
       "required": ["kind", "name", "outcome"],
@@ -64,7 +76,14 @@
         },
         "values": {
           "type": "object",
-          "description": "The actual outputs, keyed as the kind's contract defines (see ADAPTER.md). Present when outcome is `value`."
+          "description": "The actual outputs, keyed as the kind's contract defines (see ADAPTER.md). Present when outcome is `value`.",
+          "properties": {
+            "signatures": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/signature" },
+              "description": "For a `document` fixture: the state that the reader gave each signature."
+            }
+          }
         },
         "error": {
           "type": "object",

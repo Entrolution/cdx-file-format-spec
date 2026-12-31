@@ -44,6 +44,12 @@
         "atLeast": "INTEGRITY-ERROR",
         "atMost": "REJECT"
       }
+    ],
+    "signatures": [
+      {
+        "id": "sig-1",
+        "state": "invalid"
+      }
     ]
   }
 }

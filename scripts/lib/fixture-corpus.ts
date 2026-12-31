@@ -27,6 +27,7 @@
 
 import type { ZipRecipe, ZipEntryRecipe } from './zip-writer.js';
 import type { Disposition } from './disposition.js';
+import type { ExpectedSignature } from './conformance-suite.js';
 import { SIGNED_FIXTURES } from './signed-fixtures.js';
 
 export interface AuthoredInterval {
@@ -36,6 +37,7 @@ export interface AuthoredInterval {
 export interface AuthoredVerdict {
   documentDisposition: AuthoredInterval;
   findings: Array<{ code: string; atLeast: Disposition; atMost: Disposition }>;
+  signatures?: ExpectedSignature[];
 }
 export interface AuthoredCase {
   name: string;

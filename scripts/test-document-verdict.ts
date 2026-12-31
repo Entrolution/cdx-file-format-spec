@@ -30,7 +30,7 @@
  */
 
 import assert from 'assert/strict';
-import { createHash, createPublicKey, verify } from 'crypto';
+import { createHash, createPublicKey, generateKeyPairSync, verify } from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -43,8 +43,8 @@ import { isOfDeclaredType } from './lib/asset-type.js';
 import { loadSchema } from './lib/ajv-utils.js';
 import { classifyContent, deriveContentVocabulary, supportedVocabulary } from './lib/content-classifier.js';
 import { collectConfigFileReferences, projectManifest, scanConfigFileReferences } from './lib/manifest-projection.js';
-import { decodeProtectedHeader, encodeProtectedHeader, jwsSigningInput } from './lib/jws-envelope.js';
-import { jwkThumbprint } from './lib/keyid-resolution.js';
+import { encodeProtectedHeader, jwsSigningInput } from './lib/jws-envelope.js';
+import { jwkThumbprint, selfCertifyingKey } from './lib/keyid-resolution.js';
 import type { SignatureState } from './lib/signature-state.js';
 import { signatureVerdict, type SignatureVerdict, type SignedDocument } from './lib/signature-verdict.js';
 import { resolveVerdict } from './lib/verdict.js';
@@ -2511,77 +2511,9 @@ const verdictOf = (entries: ZipEntryRecipe[], support = SIGNED_SUPPORT): Documen
   return documentVerdict(bytes, readArchive(bytes), support, VOCAB);
 };
 
-test('each signature of the signed fixtures gets the state that its case describes', () => {
-  // The report of a reader does not carry these states, so a fixture that expects no failure
-  // also passes for a reader that never looked at the signatures.
-  const expected: Record<string, SignatureState[]> = {
-    'positive-frozen-signed': ['valid'],
-    'positive-published-signed': ['valid', 'valid'],
-    'positive-review-signed': ['valid'],
-    'positive-frozen-manifest-projection': ['valid', 'valid'],
-    'positive-frozen-unbound-fields-edited': ['valid', 'valid'],
-    'positive-frozen-header-member-order': ['valid'],
-    'positive-frozen-scope-member-order': ['valid'],
-    'positive-frozen-layout-attested': ['valid'],
-    'positive-frozen-timestamp-unverifiable': ['valid'],
-    'positive-frozen-document-id-blake3': ['unknown'],
-    'positive-frozen-second-signature-not-valid': ['valid', 'invalid'],
-    'positive-review-signature-not-valid': ['invalid'],
-    'positive-review-signature-without-manifest': ['valid'],
-    'warn-frozen-signer-policy-absent': ['valid'],
-    'warn-published-signer-policy-absent': ['valid'],
-    'warn-review-required-signer-unsatisfied': ['valid'],
-    'warn-draft-required-signer-signed-pending-id': ['invalid'],
-    'integrity-error-signature-altered': ['invalid'],
-    'integrity-error-signature-for-another-document': ['invalid'],
-    'integrity-error-content-edited-after-signing': ['invalid'],
-    'integrity-error-metadata-edited-after-signing': ['invalid'],
-    'integrity-error-manifest-edited-after-signing': ['invalid'],
-    'integrity-error-state-edited-after-signing': ['invalid'],
-    'integrity-error-signer-not-trusted': ['untrusted'],
-    'integrity-error-frozen-signatures-file-unnamed': [],
-    'integrity-error-frozen-signatures-file-not-the-named-one': [],
-    'integrity-error-frozen-signatures-version-newer-major': [],
-    'reject-signatures-file-duplicate-keys': [],
-    'integrity-error-signature-header-alg-none': ['invalid'],
-    'integrity-error-signature-header-b64-true': ['invalid'],
-    'integrity-error-signature-header-b64-omitted': ['invalid'],
-    'integrity-error-signature-header-crit-extra': ['invalid'],
-    'integrity-error-signature-header-signing-time-missing': ['invalid'],
-    'integrity-error-signature-header-signing-time-offset': ['invalid'],
-    'integrity-error-signature-header-signing-time-impossible': ['invalid'],
-    'integrity-error-signature-header-thumbprint-beside-did-key': ['invalid'],
-    'integrity-error-signature-header-two-credentials': ['invalid'],
-    'integrity-error-signature-key-type': ['invalid'],
-    'integrity-error-signature-der-encoded': ['invalid'],
-    'integrity-error-signature-all-zero': ['invalid'],
-    'integrity-error-signature-layout-missing': ['invalid'],
-    'integrity-error-signature-layout-hash-mismatch': ['invalid'],
-    'integrity-error-signature-scope-unknown-member': ['invalid'],
-    'integrity-error-signer-policy-empty': ['invalid'],
-    'reject-frozen-duplicate-key': ['invalid'],
-    'reject-frozen-signature-without-manifest': ['valid'],
-    'reject-published-signature-without-manifest': ['valid'],
-    'reject-frozen-second-signature-without-manifest': ['valid', 'valid'],
-    'reject-frozen-required-signer-missing': ['valid'],
-    'reject-published-required-signer-missing': ['valid'],
-    'reject-frozen-required-signer-not-valid': ['valid', 'invalid'],
-    'reject-frozen-required-signer-not-trusted': ['valid', 'untrusted'],
-    'reject-frozen-required-signer-certificate': ['valid'],
-    'reject-frozen-required-signer-webauthn': ['valid'],
-  };
-  const signed = SIGNED_FIXTURES.filter((c) => c.recipe.entries.some((e) => e.name === 'security/signatures.json' && e.text?.includes('"id":"sig-1"')));
-  for (const c of signed) {
-    // The other cases are about a defect outside the signature.
-    const state = c.expect.findings.some((f) => f.code === NONE_VALID) ? 'invalid' : 'valid';
-    assert.deepEqual(verdictOf(c.recipe.entries).signatures?.map((s) => s.state), expected[c.name] ?? [state], c.name);
-  }
-  assert.deepEqual(Object.keys(expected).filter((name) => !signed.some((c) => c.name === name)), []);
-});
-
 test('a signature of the signed fixtures verifies unless its case says otherwise', () => {
   // A fixture for another defect proves nothing where the signature is bad as well.
-  const signers = new Map<unknown, (typeof TEST_SIGNERS)[keyof typeof TEST_SIGNERS]>(Object.values(TEST_SIGNERS).map((s) => [s.did, s]));
+  const keys = Object.values(TEST_SIGNERS).map(({ jwk }) => ({ key: createPublicKey({ key: jwk, format: 'jwk' }), digest: jwk.kty === 'EC' ? 'sha256' : null }));
   const failing = SIGNED_FIXTURES.flatMap((c) => {
     const text = c.recipe.entries.find((e) => e.name === 'security/signatures.json')?.text;
     let entries: Array<{ protected: string; signature: string; scope: unknown }>;
@@ -2591,15 +2523,14 @@ test('a signature of the signed fixtures verifies unless its case says otherwise
       return [];
     }
     return entries.filter((e) => e.protected !== undefined).flatMap((e, i) => {
-      const { jwk } = signers.get(decodeProtectedHeader(e.protected).kid) as (typeof TEST_SIGNERS)['alice'];
-      const key = createPublicKey({ key: jwk, format: 'jwk' });
-      const verifies = verify(jwk.kty === 'EC' ? 'sha256' : null, Buffer.from(jwsSigningInput(e.protected, e.scope)), { key, dsaEncoding: 'ieee-p1363' }, Buffer.from(e.signature, 'base64url'));
-      return verifies ? [] : [`${c.name} ${i}`];
+      const [input, signature] = [Buffer.from(jwsSigningInput(e.protected, e.scope)), Buffer.from(e.signature, 'base64url')];
+      return keys.some(({ key, digest }) => verify(digest, input, { key, dsaEncoding: 'ieee-p1363' }, signature)) ? [] : [`${c.name} ${i}`];
     });
   });
   assert.deepEqual(failing.sort(), [
     'integrity-error-signature-all-zero 0', 'integrity-error-signature-altered 0', 'integrity-error-signature-der-encoded 0',
-    'positive-frozen-second-signature-not-valid 1', 'positive-review-signature-not-valid 0', 'reject-frozen-required-signer-not-valid 1',
+    'integrity-error-signature-did-jwk-altered 0', 'positive-frozen-second-signature-not-valid 1', 'positive-frozen-signature-rule-order 1',
+    'positive-frozen-signature-states 2', 'positive-review-signature-not-valid 0', 'reject-frozen-required-signer-not-valid 1',
   ]);
 });
 
@@ -2803,7 +2734,6 @@ test('a credential that this reader cannot evaluate is no valid signature where 
   const headers = {
     'a certificate': { kid: undefined, x5c: ['MIIB'], 'x5t#S256': jwkThumbprint(alice.jwk) },
     'did:web': { kid: 'did:web:example.com', jkt: jwkThumbprint(alice.jwk) },
-    'did:jwk': { kid: didJwk(alice.jwk) },
     'a did:key of an unknown kind': { kid: 'did:key:zUnknown' },
   };
   for (const [name, header] of Object.entries(headers)) {
@@ -2811,6 +2741,67 @@ test('a credential that this reader cannot evaluate is no valid signature where 
   }
   const { id, scope } = signatureBy(doc);
   assert.deepEqual(reported(verdictWith(doc, { id, scope, webauthn: { algorithm: 'ES256', publicKey: alice.jwk } })), [['unknown'], [NONE_VALID, UNSATISFIED]]);
+});
+
+test('a did:jwk is a trusted identifier or not, whatever key it encodes', () => {
+  const { alice, bob } = TEST_SIGNERS;
+  const withExtras = `did:jwk:${Buffer.from(JSON.stringify({ ...alice.jwk, kid: 'x', note: { a: 1 } }, null, 2)).toString('base64url')}`;
+  const doc = signedDocument({ trustedDids: new Set([withExtras]) });
+  const stateOf = (kid: string, signer = alice): string => statesWith(doc, signatureBy(doc, { kid }, {}, signer))[0];
+  assert.deepEqual([stateOf(withExtras), stateOf(`${withExtras}#0`), stateOf(withExtras, bob)], ['valid', 'valid', 'invalid']);
+  assert.deepEqual(selfCertifyingKey(withExtras), alice.jwk);
+  assert.deepEqual([stateOf(didJwk(alice.jwk)), stateOf(alice.did)], ['untrusted', 'untrusted']);
+});
+
+test('the key of a self-certifying identifier decides the state only where it can be decoded', () => {
+  // The example of the did:jwk method specification for a P-256 key.
+  const example = 'did:jwk:eyJjcnYiOiJQLTI1NiIsImt0eSI6IkVDIiwieCI6ImFjYklRaXVNczNpOF91c3pFakoydHBUdFJNNEVVM3l6OTFQSDZDZEgyVjAiLCJ5IjoiX0tjeUxqOXZXTXB0bm1LdG00NkdxRHo4d2Y3NEk1TEtncmwyR3pIM25TRSJ9';
+  assert.deepEqual(selfCertifyingKey(example), { crv: 'P-256', kty: 'EC', x: 'acbIQiuMs3i8_uszEjJ2tpTtRM4EU3yz91PH6CdH2V0', y: '_KcyLj9vWMptnmKtm46GqDz8wf74I5LKgrl2GzH3nSE' });
+
+  const doc = signedDocument();
+  const stateOf = (kid: string, alg = 'ES256'): string => statesWith(doc, signatureBy(doc, { kid, alg }))[0];
+  const encoding = (text: string): string => `did:jwk:${Buffer.from(text, 'utf8').toString('base64url')}`;
+  const { x, y } = TEST_SIGNERS.alice.jwk;
+  const p256 = (members: Record<string, unknown>): string => encoding(JSON.stringify({ kty: 'EC', crv: 'P-256', x, y, ...members }));
+  const { x: okp } = TEST_SIGNERS.edith.jwk;
+  // A point of the curve whose x coordinate is 5, which a JWK has to pad to its full length.
+  const smallX = { x: `${'A'.repeat(42)}U`, y: 'RZJDuapYGAb-kTvOmYF63hHKUDxk2aPFM0FcCDJI-8w' };
+  assert.equal(stateOf(p256(smallX)), 'invalid');
+  const text = JSON.stringify(TEST_SIGNERS.alice.jwk);
+  const wholeGroups = encoding(text.padEnd(Math.ceil(text.length / 3) * 3));
+  const undecodable = {
+    'not base64url': `${wholeGroups}..`, 'a length that no octets have': `${wholeGroups}A`, 'not JSON': encoding('{'), 'a list': encoding('[]'), 'null': encoding('null'),
+    'a member twice': encoding(`{"kty":"EC","crv":"P-256","x":"${x}","x":"${x}","y":"${y}"}`),
+    'no y': p256({ y: undefined }), 'a number': p256({ y: 7 }), 'a short coordinate': p256({ ...smallX, x: 'BQ' }), 'padding': p256({ x: `${x.slice(1)}=` }),
+    'a point that is not on the curve': p256({ x: y, y: x }), 'an unknown curve': p256({ crv: 'P-999' }), 'no curve': p256({ crv: undefined }),
+    'an empty RSA key': encoding('{"kty":"RSA","n":"","e":"AQAB"}'), 'an RSA key that is not base64url': encoding('{"kty":"RSA","n":"!","e":"AQAB"}'),
+    'a type that names a curve': encoding('{"kty":"EC P-256"}'), 'a type that is a list': p256({ kty: ['EC'] }), 'a curve that is a list': p256({ crv: ['P-256'] }),
+    'octets that are not UTF-8': `did:jwk:${Buffer.concat([Buffer.from('{"a":"'), Buffer.from([0xff]), Buffer.from(`",${text.slice(1)}`)]).toString('base64url')}`,
+    'a did:key whose point is not on the curve': 'did:key:zDnaeQRy3dcKsKa1zmKtVKsTy3m2HYoQnFnfKuxD6HfSTQgYg',
+    'a did:key of a kind that the reader does not support': 'did:key:zQ3shokFTS3brHcDQrn82RUDfCZESWL1ZdCEJwekUDPQiYBme',
+    'an inherited name': encoding('{"kty":"__proto__"}'), 'no type': encoding('{}'), 'a short Ed25519 key': encoding(JSON.stringify({ kty: 'OKP', crv: 'Ed25519', x: okp.slice(4) })),
+  };
+  for (const [name, kid] of Object.entries(undecodable)) assert.equal(stateOf(kid), 'unknown', name);
+  for (const kid of [`${didJwk(TEST_SIGNERS.alice.jwk)}#`, `${didJwk(TEST_SIGNERS.alice.jwk)}?a`, 'did:jwk:', 'did:jwk::e30']) assert.equal(stateOf(kid), 'invalid', kid);
+
+  const p384 = generateKeyPairSync('ec', { namedCurve: 'P-384' }).publicKey.export({ format: 'jwk' });
+  const rsa = generateKeyPairSync('rsa', { modulusLength: 1024 }).publicKey.export({ format: 'jwk' });
+  for (const [alg, jwk] of [['ES384', p384], ['EdDSA', TEST_SIGNERS.edith.jwk], ['PS256', rsa]] as const) {
+    const kid = encoding(JSON.stringify(jwk));
+    assert.deepEqual([stateOf(kid), stateOf(kid, alg), stateOf(p256({}), alg)], ['invalid', 'unknown', 'invalid'], alg);
+  }
+  assert.equal(stateOf(p256({}), 'ML-DSA-65'), 'invalid');
+});
+
+test('a signature that does not cover the manifest keeps its state in a document that is refused for it', () => {
+  for (const [name, states] of [
+    ['reject-frozen-signature-without-manifest', ['valid']],
+    ['reject-published-signature-without-manifest', ['valid']],
+    ['reject-frozen-second-signature-without-manifest', ['valid', 'valid']],
+  ] as const) {
+    const verdict = verdictOf(signedWith(name, {}));
+    assert.deepEqual([statesOf(verdict), codesOf(verdict)], [states, ['CDX-E-SIGNATURE-PROJECTION-MISSING']], name);
+  }
 });
 
 test('an entry of the wrong shape is an invalid signature', () => {

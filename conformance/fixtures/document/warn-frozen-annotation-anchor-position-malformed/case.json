@@ -44,6 +44,12 @@
         "atLeast": "WARNING",
         "atMost": "WARNING"
       }
+    ],
+    "signatures": [
+      {
+        "id": "sig-1",
+        "state": "valid"
+      }
     ]
   }
 }

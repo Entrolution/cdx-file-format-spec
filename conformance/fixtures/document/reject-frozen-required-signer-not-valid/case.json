@@ -40,6 +40,16 @@
         "atLeast": "REJECT",
         "atMost": "REJECT"
       }
+    ],
+    "signatures": [
+      {
+        "id": "sig-1",
+        "state": "valid"
+      },
+      {
+        "id": "sig-2",
+        "state": "invalid"
+      }
     ]
   }
 }

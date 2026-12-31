@@ -1,9 +1,8 @@
 /**
  * Reference key-resolution helpers for the keyId credential path (Security
- * Extension §3.11) — specifically the parts a verifier must get bit-exactly right
- * when resolving a `did:web` signing key out-of-band.
+ * Extension §3.11) — specifically the parts a verifier must get bit-exactly right.
  *
- * Two operations live here, both pure functions a conformant verifier performs:
+ * Pure functions that a conformant verifier performs:
  *  - `jwkThumbprint` — the RFC 7638 (with RFC 8037 for OKP) JWK SHA-256
  *    thumbprint. This is the value carried as the signed `jkt` header parameter
  *    and the value a verifier MUST recompute from a resolved key to confirm it is
@@ -16,15 +15,17 @@
  *    value to a JWK so its thumbprint can be taken. did:web documents publish keys
  *    as either `publicKeyJwk` (used directly) or `publicKeyMultibase` (converted
  *    here); both are supported (§3.11).
+ *  - `selfCertifyingKey` — decodes the key of a `did:key` or `did:jwk`.
  *
- * This module does NOT perform DID resolution itself (no network, no TLS — a
+ * This module does NOT resolve a `did:web` itself (no network, no TLS — a
  * spec-repo gate cannot, and §8.5 says so). It pins the canonicalisation and
  * key-decoding a real verifier MUST do, so the conformance KATs can exercise the
  * exact place representation bugs hide.
  */
 
 import * as crypto from 'crypto';
-import { jcsOf } from './canonicalize.js';
+import { isPlainObject, jcsOf, parseStrictJson } from './canonicalize.js';
+import { base64urlDecode } from './jws-envelope.js';
 
 export class KeyResolutionError extends Error {
   /** Stable defect identifier from the conformance vocabulary
@@ -161,4 +162,45 @@ export function multibaseKeyToJwk(multibase: string): Record<string, string> {
   throw new KeyResolutionError(
     `multibaseKeyToJwk: unsupported multicodec prefix 0x${bytes.subarray(0, 2).toString('hex')} (this version supports Ed25519 and P-256)`,
   );
+}
+
+// ---------------------------------------------------------------------------
+// did:key and did:jwk
+// ---------------------------------------------------------------------------
+
+/** The key type of a JWK, with its curve unless it is an RSA key. */
+export const keyKind = (jwk: Record<string, unknown>): string => (jwk.kty === 'RSA' ? 'RSA' : `${String(jwk.kty)} ${String(jwk.crv)}`);
+
+/** The kinds of key that `didJwkToJwk` decodes, with the octets in a coordinate where a kind fixes them. */
+const COORDINATE_OCTETS: ReadonlyMap<string, number | null> = new Map([['EC P-256', 32], ['EC P-384', 48], ['OKP Ed25519', 32], ['RSA', null]]);
+
+/** The public key that a `did:jwk` encodes: the base64url of the UTF-8 text of a JWK. */
+function didJwkToJwk(encoded: string): Record<string, string> {
+  try {
+    const jwk = parseStrictJson(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(base64urlDecode(encoded)));
+    if (!isPlainObject(jwk)) throw new KeyResolutionError('not a JWK');
+    const octets = COORDINATE_OCTETS.get(keyKind(jwk));
+    if (octets === undefined) throw new KeyResolutionError(`unsupported kind of key ${JSON.stringify(keyKind(jwk))}`);
+    const key: Record<string, string> = {};
+    for (const member of REQUIRED_MEMBERS[jwk.kty as string]) {
+      const value = jwk[member];
+      if (typeof value !== 'string') throw new KeyResolutionError(`missing or malformed "${member}"`);
+      if (member !== 'kty' && member !== 'crv') {
+        const { length } = base64urlDecode(value);
+        if (length === 0 || length !== (octets ?? length)) throw new KeyResolutionError(`"${member}" is of the wrong length`);
+      }
+      key[member] = value;
+    }
+    crypto.createPublicKey({ key: key as crypto.JsonWebKey, format: 'jwk' });
+    return key;
+  } catch (err) {
+    throw new KeyResolutionError(`did:jwk: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+/** The public key that a `did:key` or `did:jwk` without a fragment encodes (§3.11). */
+export function selfCertifyingKey(did: string): Record<string, string> {
+  if (did.startsWith('did:key:')) return multibaseKeyToJwk(did.slice('did:key:'.length));
+  if (did.startsWith('did:jwk:')) return didJwkToJwk(did.slice('did:jwk:'.length));
+  throw new KeyResolutionError(`no key is encoded in ${JSON.stringify(did)}`);
 }

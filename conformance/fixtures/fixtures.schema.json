@@ -52,6 +52,54 @@
         }
       }
     },
+    "signatureState": {
+      "enum": [
+        "valid",
+        "invalid",
+        "expired",
+        "revoked",
+        "untrusted",
+        "unknown"
+      ]
+    },
+    "signature": {
+      "type": "object",
+      "required": [
+        "id"
+      ],
+      "oneOf": [
+        {
+          "required": [
+            "state"
+          ]
+        },
+        {
+          "required": [
+            "anyOf"
+          ]
+        }
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The `id` of the entry in the signatures file."
+        },
+        "state": {
+          "$ref": "#/$defs/signatureState"
+        },
+        "anyOf": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/signatureState"
+          },
+          "minItems": 2,
+          "uniqueItems": true,
+          "description": "The states that a reader may give the signature, where the state depends on what the reader supports."
+        }
+      }
+    },
     "expect": {
       "type": "object",
       "required": [
@@ -69,6 +117,13 @@
             "$ref": "#/$defs/finding"
           },
           "description": "The intended findings, checked as a SUBSET of what the adapter reports: a correct implementation MAY report additional findings, but MUST report at least these, each within its interval."
+        },
+        "signatures": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/signature"
+          },
+          "description": "The state of each signature of the document (Security Extension section 3.8), checked as the COMPLETE set by `id`. A reader that refuses the document may leave out some of them or the whole list. Empty where the document has no signature that a reader uses. Absent where the case checks no state."
         }
       }
     },

@@ -69,7 +69,8 @@ export interface SignatureStateInputs {
    *   • X.509: `anchored` iff the `x5c` chain reaches a configured trust anchor;
    *     `unknown` iff it could not be evaluated (e.g. a missing intermediate).
    *   • self-certifying `did:key`/`did:jwk`: `anchored` iff the verifier pins the
-   *     specific `kid`; otherwise `untrusted`.
+   *     specific `kid`; otherwise `untrusted`; `unknown` iff the verifier cannot
+   *     decode a key from it.
    *   • `did:web`: `anchored` iff TLS-validated resolution succeeded, a served
    *     verification method's RFC 7638 thumbprint equals the signed `jkt`, AND the
    *     specific DID (or its exact domain) is pinned; unpinned → `untrusted`;
