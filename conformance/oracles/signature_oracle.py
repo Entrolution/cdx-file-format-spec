@@ -1,0 +1,526 @@
+#!/usr/bin/env python3
+"""
+Independent signature oracle for the document fixtures. NON-NORMATIVE testing artifact.
+
+A second implementation of the signature rules of the Security Extension (sections 3.4, 3.7, 3.8,
+3.11, 3.12, 9.5 and 9.7), for ES256 under a `did:key`. It shares no code with scripts/lib/.
+
+Python + standard library only.
+
+Usage: signature_oracle.py check
+"""
+
+import base64
+import calendar
+import decimal
+import hashlib
+import json
+import math
+import os
+import re
+import sys
+import unicodedata
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+VECTORS = os.path.join(HERE, "..", "vectors")
+KNOWN_ANSWERS = os.path.join(HERE, "es256-known-answers.json")
+PINS = os.path.join(HERE, "..", "trust", "pins.json")
+
+
+class Refused(Exception):
+    """The input breaks a rule, so what was asked for does not exist."""
+
+
+# --- JSON and JCS (RFC 8785) ------------------------------------------------
+
+def parse(text):
+    """JSON without a repeated key, `NaN` or `Infinity`."""
+    def pairs(items):
+        out = dict(items)
+        if len(out) != len(items):
+            raise Refused("a repeated key")
+        return out
+
+    def constant(name):
+        raise Refused(f"{name} is not JSON")
+    try:
+        return json.loads(text, object_pairs_hook=pairs, parse_constant=constant)
+    except (ValueError, RecursionError) as exc:
+        raise Refused(f"not JSON: {exc}") from exc
+
+
+def _utf16(s):
+    return s.encode("utf-16-be", "surrogatepass")
+
+
+def jcs(v):
+    if isinstance(v, dict):
+        return "{" + ",".join(f"{jcs(k)}:{jcs(v[k])}" for k in sorted(v, key=_utf16)) + "}"
+    if isinstance(v, list):
+        return "[" + ",".join(map(jcs, v)) + "]"
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        return _number(v)
+    return json.dumps(v, ensure_ascii=False)
+
+
+def _number(v):
+    """`Number.prototype.toString` of ECMAScript, which RFC 8785 section 3.2.2.3 requires."""
+    try:
+        v = float(v)
+    except OverflowError:
+        v = math.inf
+    if not math.isfinite(v):
+        raise Refused("a number that is not finite")
+    if v == 0:
+        return "0"
+    sign, digits, exponent = decimal.Decimal(repr(v)).normalize().as_tuple()
+    s = "".join(map(str, digits))
+    k, n = len(s), len(s) + exponent
+    if k <= n <= 21:
+        s += "0" * (n - k)
+    elif 0 < n <= 21:
+        s = f"{s[:n]}.{s[n:]}"
+    elif -6 < n <= 0:
+        s = "0." + "0" * -n + s
+    else:
+        s = f"{s[0]}{'.' * (k > 1)}{s[1:]}e{n - 1:+d}"
+    return "-" * sign + s
+
+
+def _require_stored_byte_invariants(v):
+    """Document Hashing section 4.3.2: NFC, well-formed Unicode, finite numbers, safe integers."""
+    if isinstance(v, dict):
+        for k, x in v.items():
+            _require_stored_byte_invariants(k)
+            _require_stored_byte_invariants(x)
+    elif isinstance(v, list):
+        for x in v:
+            _require_stored_byte_invariants(x)
+    elif isinstance(v, str):
+        if any(0xD800 <= ord(c) <= 0xDFFF for c in v):
+            raise Refused("a lone surrogate")
+        if unicodedata.normalize("NFC", v) != v:
+            raise Refused("a string that is not NFC")
+    elif isinstance(v, (int, float)) and not isinstance(v, bool):
+        if not math.isfinite(v) or (v == int(v) and abs(v) > 2 ** 53 - 1):
+            raise Refused("a number that is not finite, or an integer that is not safe")
+
+
+# --- encodings ---------------------------------------------------------------
+
+def b64url_decode(s):
+    if not re.fullmatch("[A-Za-z0-9_-]*", s) or len(s) % 4 == 1:
+        raise Refused("not base64url")
+    return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+
+
+def b64url(raw):
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
+_BASE58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+
+
+def _base58_decode(s):
+    n = 0
+    for c in s:
+        if c not in _BASE58:
+            raise Refused("not base58btc")
+        n = n * 58 + _BASE58.index(c)
+    zeros = len(s) - len(s.lstrip("1"))
+    return bytes(zeros) + n.to_bytes((n.bit_length() + 7) // 8, "big")
+
+
+# --- ECDSA (FIPS 186-5) over P-256 (NIST SP 800-186) -------------------------
+
+P = 2 ** 256 - 2 ** 224 + 2 ** 192 + 2 ** 96 - 1
+N = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
+B = 0x5AC635D8AA3A93E7B3EBBD55769886BC651D06B0CC53B0F63BCE3C3E27D2604B
+G = (0x6B17D1F2E12C4247F8BCE6E563A440F277037D812DEB33A0F4A13945D898C296,
+     0x4FE342E2FE1A7F9B8EE7EB4A7C0F9E162BCE33576B315ECECBB6406837BF51F5)
+_INFINITY = (1, 1, 0)
+
+
+def _on_curve(x, y):
+    return 0 <= x < P and 0 <= y < P and (y * y - (x * x * x - 3 * x + B)) % P == 0
+
+
+def _double(p):
+    """A point doubled, in Jacobian coordinates."""
+    x, y, z = p
+    if z == 0:
+        return p
+    s = 4 * x * y * y % P
+    m = 3 * (x - z * z) * (x + z * z) % P
+    x3 = (m * m - 2 * s) % P
+    return x3, (m * (s - x3) - 8 * y ** 4) % P, 2 * y * z % P
+
+
+def _add(p, q):
+    if p[2] == 0:
+        return q
+    if q[2] == 0:
+        return p
+    pz, qz = p[2] ** 2 % P, q[2] ** 2 % P
+    u1, u2 = p[0] * qz % P, q[0] * pz % P
+    s1, s2 = p[1] * qz * q[2] % P, q[1] * pz * p[2] % P
+    if u1 == u2:
+        return _double(p) if s1 == s2 else _INFINITY
+    h, r = u2 - u1, s2 - s1
+    h2 = h * h % P
+    h3 = h * h2 % P
+    x3 = (r * r - h3 - 2 * u1 * h2) % P
+    return x3, (r * (u1 * h2 - x3) - s1 * h3) % P, h * p[2] * q[2] % P
+
+
+def es256_verifies(x, y, message, signature):
+    """RFC 7518 section 3.4: `signature` is R || S, 32 octets each."""
+    if len(signature) != 64 or not _on_curve(x, y):
+        return False
+    r, s = int.from_bytes(signature[:32], "big"), int.from_bytes(signature[32:], "big")
+    if not (0 < r < N and 0 < s < N):
+        return False
+    w = pow(s, -1, N)
+    u1 = int.from_bytes(hashlib.sha256(message).digest(), "big") * w % N
+    u2 = r * w % N
+    g, q = (*G, 1), (x, y, 1)
+    table = (_INFINITY, g, q, _add(g, q))
+    point = _INFINITY
+    for bit in range(255, -1, -1):
+        point = _add(_double(point), table[(u1 >> bit & 1) + 2 * (u2 >> bit & 1)])
+    if point[2] == 0:
+        return False
+    return point[0] * pow(point[2], -2, P) % P % N == r
+
+
+# --- did:key (section 3.11) --------------------------------------------------
+
+def multibase_jwk(multibase):
+    """The JWK of a Multikey: base58btc of a multicodec prefix and the public key."""
+    if not re.fullmatch("z.{1,63}", multibase):
+        raise Refused("not a base58btc multibase key of a supported length")
+    raw = _base58_decode(multibase[1:])
+    if raw[:2] == b"\xed\x01" and len(raw) == 34:
+        return {"kty": "OKP", "crv": "Ed25519", "x": b64url(raw[2:])}
+    if raw[:2] == b"\x80\x24" and len(raw) == 35 and raw[2] in (2, 3):
+        x = int.from_bytes(raw[3:], "big")
+        y = pow(x ** 3 - 3 * x + B, (P + 1) // 4, P)
+        if y & 1 != raw[2] & 1:
+            y = P - y
+        if _on_curve(x, y):
+            return {"kty": "EC", "crv": "P-256", "x": b64url(raw[3:]), "y": b64url(y.to_bytes(32, "big"))}
+    raise Refused("not a P-256 or Ed25519 public key")
+
+
+# --- the manifest projection (section 9.7) -----------------------------------
+
+_HEX_LENGTH = {"sha256": 64, "sha384": 96, "sha512": 128, "sha3-256": 64, "sha3-512": 128, "blake3": 64}
+_SIGNER_ID = {"did": "did:(key|jwk|web):[A-Za-z0-9._:%-]+", "x5tS256": "[A-Za-z0-9_-]{4,}", "jkt": "[A-Za-z0-9_-]{4,}"}
+
+
+def is_content_hash(v):
+    algorithm, _, digest = v.partition(":") if isinstance(v, str) else ("", "", "")
+    return re.fullmatch("[0-9a-f]*", digest) is not None and len(digest) == _HEX_LENGTH.get(algorithm)
+
+
+def is_relative_path(v):
+    return isinstance(v, str) and all(
+        s not in (".", "..") and re.fullmatch("[A-Za-z0-9._-]+", s) for s in v.split("/"))
+
+
+def _reference(v, path="path"):
+    if not isinstance(v, dict) or not is_relative_path(v.get(path)) or not is_content_hash(v.get("hash")):
+        raise Refused("not a reference with a path and a hash")
+    return {"path": v[path], "hash": v["hash"]}
+
+
+def _sorted(items):
+    return sorted(items, key=lambda v: _utf16(jcs(v)))
+
+
+def _unique_by_path(references):
+    """The distinct references, refusing two hashes for one path."""
+    hash_of = {}
+    for r in references:
+        if hash_of.setdefault(r["path"], r["hash"]) != r["hash"]:
+            raise Refused(f"two hashes for {r['path']}")
+    return _sorted({"path": p, "hash": h} for p, h in hash_of.items())
+
+
+def _config_files(slot):
+    """The `{path, hash}` references anywhere in a config slot."""
+    if isinstance(slot, list):
+        for v in slot:
+            yield from _config_files(v)
+    elif isinstance(slot, dict):
+        if set(slot) == {"path", "hash"} and isinstance(slot["path"], str) and is_content_hash(slot["hash"]):
+            yield _reference(slot)
+        else:
+            for v in slot.values():
+                yield from _config_files(v)
+
+
+def required_signers(policy):
+    """The projected entries of a `signaturePolicy` (section 3.12)."""
+    signers = policy.get("requiredSigners") if isinstance(policy, dict) else None
+    if not isinstance(signers, list) or not signers:
+        raise Refused("a signature policy with no required signer")
+    for s in signers:
+        kind, identity = next(iter(s.items())) if isinstance(s, dict) and len(s) == 1 else (None, None)
+        if kind not in _SIGNER_ID or not isinstance(identity, str) or not re.fullmatch(_SIGNER_ID[kind], identity):
+            raise Refused("a policy entry that does not name one signer")
+    if len({jcs(s) for s in signers}) != len(signers):
+        raise Refused("a required signer named twice")
+    return _sorted(signers)
+
+
+def project(manifest):
+    if not isinstance(manifest, dict) or manifest.get("id") == "pending":
+        raise Refused("a manifest without a document ID has no projection")
+    if not isinstance(manifest.get("cdx"), str) or not re.fullmatch("[0-9]+\\.[0-9]+", manifest["cdx"]):
+        raise Refused("malformed `cdx`")
+    if manifest.get("state") not in ("draft", "review", "frozen", "published"):
+        raise Refused("unknown state")
+    out = {"cdx": manifest["cdx"], "state": manifest["state"], "content": _reference(manifest.get("content"))}
+
+    presentation = manifest.get("presentation")
+    if isinstance(presentation, list) and presentation:
+        entries = []
+        for e in presentation:
+            projected = _reference(e)
+            if e.get("type") not in ("paginated", "continuous", "responsive", "precise"):
+                raise Refused("unknown presentation type")
+            projected["type"] = e["type"]
+            if e.get("default") is True:
+                projected["default"] = True
+            entries.append(projected)
+        if len({jcs(e) for e in entries}) != len(entries):
+            raise Refused("a presentation declared twice")
+        out["presentation"] = _sorted(entries)
+
+    extensions = manifest.get("extensions")
+    if isinstance(extensions, list) and extensions:
+        entries = []
+        for e in extensions:
+            if (not isinstance(e, dict) or not isinstance(e.get("id"), str) or not isinstance(e.get("version"), str)
+                    or not isinstance(e.get("required"), bool)):
+                raise Refused("malformed extension entry")
+            entries.append({k: e[k] for k in ("id", "version", "required", "config") if k in e
+                            and (k != "config" or e["required"])})
+        if len({e["id"] for e in entries}) != len(entries):
+            raise Refused("an extension declared twice")
+        out["extensions"] = _sorted(entries)
+
+    lineage = manifest.get("lineage")
+    if lineage is not None and not isinstance(lineage, dict):
+        raise Refused("malformed lineage")
+    if lineage:
+        out["lineage"] = lineage
+    if manifest.get("signaturePolicy") is not None:
+        out["signaturePolicy"] = {"requiredSigners": required_signers(manifest["signaturePolicy"])}
+
+    config = _unique_by_path(r for slot in ("academic", "semantic", "legal", "collaboration")
+                             for r in _config_files(manifest.get(slot)))
+    if config:
+        out["configFiles"] = config
+    assets = manifest.get("assets")
+    if assets is not None and not isinstance(assets, dict):
+        raise Refused("malformed assets")
+    if assets:
+        out["assets"] = _unique_by_path(_reference(category, "index") for category in assets.values())
+    security = manifest.get("security")
+    if isinstance(security, dict) and security.get("accessControl") is not None:
+        out["accessControl"] = _reference(security["accessControl"])
+
+    _require_stored_byte_invariants(out)
+    return out
+
+
+# --- one signature (sections 3.4, 3.7, 3.8, 9.5) -------------------------------
+
+_ALGORITHM_KEY = {"ES256": ("EC", "P-256"), "ES384": ("EC", "P-384"), "EdDSA": ("OKP", "Ed25519"),
+                  "PS256": None, "ML-DSA-65": None}
+
+
+def _is_time(v):
+    """An ISO 8601 date and time in UTC, ending in `Z` (section 3.4)."""
+    match = re.fullmatch(r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(\.[0-9]+)?Z",
+                         v if isinstance(v, str) else "")
+    if match is None:
+        return False
+    year, month, day, hour, minute, second = map(int, match.groups()[:6])
+    return (1 <= month <= 12 and 1 <= day <= calendar.monthrange(year, month)[1]
+            and hour < 24 and minute < 60 and second < 60)
+
+
+def _credential(header):
+    """`kid` or `x5c`: the one credential path of a header that satisfies section 3.4."""
+    alg = header.get("alg")
+    if not isinstance(alg, str) or alg not in _ALGORITHM_KEY or header.get("b64") is not False or header.get("crit") != ["b64"]:
+        raise Refused("malformed `alg`, `b64` or `crit`")
+    if not _is_time(header.get("sigT")):
+        raise Refused("malformed `sigT`")
+    if ("kid" in header) == ("x5c" in header or "x5t#S256" in header):
+        raise Refused("not exactly one credential path")
+    if "kid" not in header:
+        if not header.get("x5c") or "x5t#S256" not in header or "jkt" in header:
+            raise Refused("malformed certificate credential")
+        return "x5c"
+    if not isinstance(header["kid"], str) or not re.match("did:(key|jwk|web):.", header["kid"]):
+        raise Refused("malformed `kid`")
+    if ("jkt" in header) != header["kid"].startswith("did:web:"):
+        raise Refused("`jkt` belongs to `did:web` alone")
+    return "kid"
+
+
+def _scope_holds(scope, manifest, projection, file_hash):
+    if not set(scope) <= {"documentId", "manifest", "layouts"} or scope.get("documentId") != manifest.get("id"):
+        return False
+    if "manifest" in scope and (projection is None or jcs(scope["manifest"]) != jcs(projection)):
+        return False
+    layouts = scope.get("layouts", {})
+    return isinstance(layouts, dict) and all(
+        is_content_hash(declared) and file_hash(path, declared.split(":")[0]) == declared
+        for path, declared in layouts.items())
+
+
+def signature_state(entry, manifest, projection, id_holds, file_hash, trusted):
+    """(state, signer): the state of section 3.8, and the DID that signed, if any did."""
+    try:
+        if not isinstance(entry, dict) or not isinstance(entry.get("scope"), dict):
+            raise Refused("no scope")
+        if not id_holds() or not _scope_holds(entry["scope"], manifest, projection, file_hash):
+            raise Refused("the scope does not match the document")
+        jws = "protected" in entry or "signature" in entry
+        if jws == ("webauthn" in entry):
+            raise Refused("not exactly one shape")
+        if not jws:
+            return "unknown", None
+        if not isinstance(entry.get("protected"), str) or not isinstance(entry.get("signature"), str):
+            raise Refused("malformed entry")
+        header = parse(b64url_decode(entry["protected"]).decode("utf-8", "replace"))
+        if not isinstance(header, dict):
+            raise Refused("the header is not an object")
+        if _credential(header) != "kid" or not header["kid"].startswith("did:key:"):
+            return "unknown", None
+        did = header["kid"].split("#")[0]
+        try:
+            jwk = multibase_jwk(did[len("did:key:"):])
+        except Refused:
+            return "unknown", None
+        if _ALGORITHM_KEY[header["alg"]] != (jwk["kty"], jwk["crv"]):
+            raise Refused("the key does not fit the algorithm")
+        if header["alg"] != "ES256":
+            return "unknown", None
+        message = f"{entry['protected']}.{jcs(entry['scope'])}".encode("utf-8", "surrogatepass")
+        x, y = (int.from_bytes(b64url_decode(jwk[k]), "big") for k in "xy")
+        if not es256_verifies(x, y, message, b64url_decode(entry["signature"])):
+            raise Refused("the signature does not verify")
+    except (Refused, RecursionError):
+        return "invalid", None
+    return ("valid" if did in trusted else "untrusted"), did
+
+
+# --- the document (State Machine section 5.4.2) --------------------------------
+
+def findings(manifest, file, id_holds, file_hash, trusted):
+    """(the defects among the signature rows of section 5.4.2, the state of each signature)."""
+    locked = manifest.get("state") in ("frozen", "published")
+    try:
+        projection = project(manifest)
+        jcs(projection)
+    except (Refused, RecursionError):
+        projection = None
+    entries = file.get("signatures") if isinstance(file, dict) else None
+    entries = entries if isinstance(entries, list) else []
+    results = [signature_state(e, manifest, projection, id_holds, file_hash, trusted) for e in entries]
+    signers = {did for state, did in results if state == "valid"}
+
+    out = set()
+    if locked and not signers:
+        out.add("none-valid")
+    if locked and any(not isinstance(e, dict) or not isinstance(e.get("scope"), dict) or "manifest" not in e["scope"]
+                      for e in entries):
+        out.add("projection-missing")
+    if manifest.get("signaturePolicy") is None:
+        if locked:
+            out.add("policy-absent")
+    else:
+        try:
+            required = required_signers(manifest["signaturePolicy"])
+        except Refused:
+            required = []  # the projection's own defect
+        if any(r.get("did") not in signers for r in required):
+            out.add("signer-unsatisfied" if locked else "signer-pending")
+    return out, [state for state, _ in results]
+
+
+def trusted_dids():
+    with open(PINS, encoding="utf-8") as f:
+        return frozenset(json.load(f)["trustedDids"])
+
+
+# --- this oracle against answers it did not compute ----------------------------
+
+def _vectors(kind):
+    with open(os.path.join(VECTORS, f"{kind}.json"), encoding="utf-8") as f:
+        return json.load(f)["vectors"]
+
+
+def _sha256(text):
+    return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _refuses(manifest_text):
+    try:
+        project(parse(manifest_text))
+    except Refused:
+        return True
+    return False
+
+
+def _checks():
+    """(name, whether it holds) of each answer."""
+    # RFC 8785 section 3.2.2.
+    numbers = "[333333333.33333329,1E30,4.50,2e-3,0.000000000000000000000000001]"
+    yield "rfc8785-numbers", jcs(parse(numbers)) == "[333333333.3333333,1e+30,4.5,0.002,1e-27]"
+    for v in _vectors("manifest-projection"):
+        yield v["name"], jcs(project(parse(v["manifest"]))) == v["expectedJcs"]
+    for v in _vectors("manifest-projection-errors"):
+        yield v["name"], _refuses(v["manifest"])
+    for v in _vectors("manifest-scope"):
+        yield v["name"], jcs(v["scope"]) == v["expectedJcs"]
+    for v in _vectors("jws-signing-input"):
+        yield v["name"], _sha256(f"{b64url(jcs(v['header']).encode('utf-8'))}.{jcs(v['scope'])}") == v["expectedSha256"]
+    for v in _vectors("multibase"):
+        yield v["name"], multibase_jwk(v["multibase"]) == v["expectedJwk"]
+    with open(KNOWN_ANSWERS, encoding="utf-8") as f:
+        answers = json.load(f)["answers"]
+    for a in answers:
+        x, y = (int.from_bytes(b64url_decode(a["publicKey"][k]), "big") for k in "xy")
+        message = (a["signingInput"] if "signingInput" in a else f"{a['protected']}.{jcs(a['scope'])}").encode("utf-8")
+        signature = b64url_decode(a["signature"])
+        yield a["name"], es256_verifies(x, y, message, signature) == a["verifies"]
+        for i in (0, 32, 63):
+            altered = bytes(b ^ (j == i) for j, b in enumerate(signature))
+            yield f"{a['name']}, octet {i} altered", not es256_verifies(x, y, message, altered)
+        yield f"{a['name']}, message altered", not es256_verifies(x, y, message + b"\n", signature)
+
+
+def check():
+    results = list(_checks())
+    failures = [name for name, holds in results if not holds]
+    for name in failures:
+        print(f"FAIL {name}")
+    if failures:
+        print(f"{len(failures)} failure(s).")
+        return 1
+    print(f"signature oracle: {len(results)} answer(s) reproduced")
+    return 0
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] != ["check"]:
+        print("usage: signature_oracle.py check", file=sys.stderr)
+        sys.exit(2)
+    sys.exit(check())

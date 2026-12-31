@@ -43,6 +43,8 @@ import unicodedata
 import zipfile
 from unittest import mock
 
+import signature_oracle
+
 FIXTURES = os.path.join(os.path.dirname(__file__), "..", "fixtures", "document")
 
 SIG_LFH = 0x04034B50
@@ -1442,12 +1444,22 @@ def _project_metadata(dc):
     return out
 
 
+def _is_plain_paragraph(block):
+    children = block.get("children") if isinstance(block, dict) else None
+    text = children[0] if isinstance(children, list) and len(children) == 1 else None
+    if (not isinstance(text, dict) or set(block) != {"type", "children"} or block["type"] != "paragraph"
+            or set(text) != {"type", "value"} or text["type"] != "text" or not isinstance(text["value"], str)):
+        return False
+    _require_inert_string(text["value"])
+    return text["value"] != ""
+
+
 def _assert_inert_content(content):
     """WHITELIST guard: the id recompute below assumes the canonical content transform
     (canonicalize.ts §4.3.1 — strip derived fields, resolve asset refs, normalize marks,
-    merge text, relabel ids) is the IDENTITY. That holds ONLY for the transform-trivial
-    content B1b-3a fixtures use: a root object with keys ⊆ {version, blocks}, a STRING
-    version, and an EMPTY blocks array. Anything else (non-empty blocks, marks, ids,
+    merge text, relabel ids) is the IDENTITY. That holds ONLY for transform-trivial content:
+    a root object with keys ⊆ {version, blocks}, a STRING version, and blocks that are
+    plain paragraphs of one text node. Anything else (marks, ids,
     asset refs, crdt, numbers, …) is transformed and/or risks JCS number formatting, so
     the identity assumption would compute a WRONG id — raise, forcing the oracle to be
     extended, never silently mis-confirm. (canonicalize_oracle.py makes the analogous
@@ -1460,8 +1472,8 @@ def _assert_inert_content(content):
                 raise OracleUnsupported("content.version is not a string")
             _require_inert_string(v)  # NFC + well-formed, mirroring validateStoredByteInvariants
         elif k == "blocks":
-            if v != []:
-                raise OracleUnsupported("content.blocks is not empty (non-inert; extend the oracle)")
+            if not isinstance(v, list) or not all(map(_is_plain_paragraph, v)):
+                raise OracleUnsupported("content.blocks has more than plain paragraphs (non-inert; extend the oracle)")
         else:
             raise OracleUnsupported(f"content carries an un-modelled key {k!r}")
 
@@ -1667,11 +1679,16 @@ def metadata_term_missing(data, cd):
     return state == "ok" and _dublin_core_defect(value) == "missing-term"
 
 
+def _signatures_path(m):
+    security = m.get("security")
+    return security.get("signatures") if isinstance(security, dict) else None
+
+
 def part_missing_unbound(data, cd):
     """A manifest reference carrying a path but NO hash whose target is not in the
     archive. Re-derived from the manifest schema: `provenance` and `metadata.jsonld` are
-    bare relativePath strings, as are `collaboration.comments`/`.changes` and
-    `phantoms.clusters`. A `{path, hash}` reference is a DIFFERENT row (it is bound by
+    bare relativePath strings, as are `collaboration.comments`/`.changes`,
+    `phantoms.clusters` and `security.signatures`. A `{path, hash}` reference is a DIFFERENT row (it is bound by
     the manifest projection) and is deliberately not collected here."""
     m = manifest_obj(data, cd)
     if m is None:
@@ -1681,7 +1698,7 @@ def part_missing_unbound(data, cd):
     phantoms = m.get("phantoms") if isinstance(m.get("phantoms"), dict) else {}
     custom = list(meta.get("custom").values()) if isinstance(meta.get("custom"), dict) else []
     refs = [m.get("provenance"), meta.get("jsonld"), collab.get("comments"),
-            collab.get("changes"), phantoms.get("clusters"), *custom]
+            collab.get("changes"), phantoms.get("clusters"), _signatures_path(m), *custom]
     names = {e["name"] for e in cd}
     return any(isinstance(r, str) and r not in names for r in refs)
 
@@ -2216,7 +2233,7 @@ def _out_of_hash_paths(data, cd):
     phantoms = m.get("phantoms") if isinstance(m.get("phantoms"), dict) else {}
     custom = list(meta.get("custom").values()) if isinstance(meta.get("custom"), dict) else []
     for ref in (m.get("provenance"), meta.get("jsonld"), collab.get("comments"),
-                collab.get("changes"), phantoms.get("clusters"), *custom):
+                collab.get("changes"), phantoms.get("clusters"), _signatures_path(m), *custom):
         if isinstance(ref, str):
             paths.add(ref)
     content = m.get("content")
@@ -2333,10 +2350,9 @@ def annotation_anchor_dangling(data, cd):
 # in the reader would show up here. The same holds for the hash chain (hashlib vs Node
 # crypto) and the presence sweeps.
 #
-# What this section does NOT confirm is the DOCUMENT ID of an asset-bearing fixture.
-# `_assert_inert_content` accepts only an empty `blocks` array, and an asset-bearing
-# document necessarily has a non-empty one, so `confirm_clean` takes its OracleUnsupported
-# path and the id arm is silently off for those cases. Confirming it would mean porting the
+# What this section does NOT confirm is the DOCUMENT ID of a fixture whose content refers to an
+# asset. `_assert_inert_content` accepts only plain paragraphs, so `confirm_clean` takes its
+# OracleUnsupported path and the id arm is silently off for those cases. Confirming it would mean porting the
 # whole of Document Hashing section 4.3.1 into Python — strip derived fields, resolve asset
 # refs, normalize and dedupe marks, merge adjacent text, alpha-rename, JCS. That is out of
 # proportion to this slice, so the coverage is placed elsewhere instead: the Level-0
@@ -3086,7 +3102,53 @@ def _footnote_findings(data, cd):
     return out
 
 
+def _document_id_holds(data, cd):
+    """Whether `manifest.id` is the ID of this content and metadata (Security Extension section 3.7 step 1)."""
+    dc_state, dc = _dc_state(data, cd)
+    if (not is_valid_content_hash(manifest_obj(data, cd).get("id")) or _content_value(data, cd) is None
+            or content_root_malformed(data, cd) or dc_state != "ok" or _dublin_core_defect(dc) == "malformed"
+            or document_id_uncomputable(data, cd)):
+        return False
+    return not document_id_mismatch(data, cd)
+
+
+def _signatures(data, cd):
+    """(the defects among the signature rows of State Machine section 5.4.2, each signature's state)."""
+    m = manifest_obj(data, cd) or {}
+    cdm = cd_map(cd)
+    path = _signatures_path(m)
+    if "cdx.security" not in _supported_extensions(m):
+        # Note 1: any reader can see whether the file is there.
+        locked = m.get("state") in ("frozen", "published")
+        return ({"none-valid"} if locked and not (isinstance(path, str) and path in cdm) else set()), []
+    text = part_text(data, cdm, path) if isinstance(path, str) and path not in _set_aside(data, cd) else None
+    try:
+        file = None if text is None else signature_oracle.parse(text)
+    except signature_oracle.Refused:
+        file = None
+
+    def file_hash(layout, algorithm):
+        if algorithm not in HASHLIB:
+            raise OracleUnsupported(f"un-computable hash algorithm {algorithm!r}")
+        return _hash_of(algorithm, store_bytes(data, cdm[layout])) if layout in cdm else None
+    return signature_oracle.findings(m, file, lambda: _document_id_holds(data, cd), file_hash, signature_oracle.trusted_dids())
+
+
+SIGNATURE_CODES = {
+    "none-valid": "CDX-E-SIGNATURE-NONE-VALID",
+    "projection-missing": "CDX-E-SIGNATURE-PROJECTION-MISSING",
+    "policy-absent": "CDX-E-SIGNATURE-POLICY-ABSENT",
+    "signer-unsatisfied": "CDX-E-REQUIRED-SIGNER-UNSATISFIED",
+    "signer-pending": "CDX-E-REQUIRED-SIGNER-PENDING",
+}
+
+
+def signature_codes(data, cd):
+    return {SIGNATURE_CODES[f] for f in _signatures(data, cd)[0]}
+
+
 CONFIRMERS = {
+    **{code: (lambda data, cd, code=code: code in signature_codes(data, cd)) for code in SIGNATURE_CODES.values()},
     "CDX-E-FOOTNOTE-REFERENCE-DANGLING": lambda data, cd: "dangling" in _footnote_findings(data, cd),
     "CDX-E-FOOTNOTE-REFERENCE-AMBIGUOUS": lambda data, cd: "ambiguous" in _footnote_findings(data, cd),
     "CDX-E-CONTENT-ROOT-MALFORMED": content_root_malformed,
@@ -3313,11 +3375,9 @@ def confirm_clean(name, data, tolerated=frozenset()):
             # canonicalize vectors cover its id; a wrong id would still make the reader
             # emit CDX-E-DOCUMENT-ID-MISMATCH and fail check:conformance.
             #
-            # SAY IT PLAINLY: every ASSET-BEARING positive lands here, because
-            # _assert_inert_content accepts only an empty `blocks` array and an
-            # asset-bearing document necessarily has a non-empty one. So the ids of
-            # positive-asset-resolved, positive-asset-variant-resolved and
-            # positive-aliased-assets-merge are NOT confirmed by this oracle. Their
+            # SAY IT PLAINLY: the ids of positive-asset-resolved,
+            # positive-asset-variant-resolved and positive-aliased-assets-merge, whose content
+            # refers to assets, are NOT confirmed by this oracle. Their
             # coverage is the two hand-authored asset vectors in
             # conformance/vectors/document-id.json, whose expected canonical bytes were
             # transcribed by hand and digested with shasum — that is where the asset
@@ -3332,13 +3392,14 @@ IGNORED_TYPE_CLASSES = {
 }
 
 
-def check_case(name, codes, data):
+def check_case(name, codes, disposition, data):
     """(number of expected defects confirmed, failure messages) for one fixture."""
+    problem = signature_problem(codes, disposition, data)
+    failures = [] if problem is None else [problem]
     if not codes:
         err = confirm_clean(name, data)
-        return 0, [] if err is None else [err]
+        return 0, failures + ([] if err is None else [err])
     confirmed = 0
-    failures = []
     cd = parse_cd(data)
     for code in codes:
         confirm = CONFIRMERS.get(code)
@@ -3371,12 +3432,24 @@ def check_case(name, codes, data):
     return confirmed, failures
 
 
+def signature_problem(codes, disposition, data):
+    """What is wrong with the signatures of a fixture that expects `codes` and `disposition`, or None."""
+    found = signature_codes(data, parse_cd(data))
+    if disposition["atMost"] in ("IGNORE", "WARNING"):
+        extra = sorted(found - set(codes))
+        return f"has a signature defect that the case does not expect: {extra}" if extra else None
+    if not codes and found <= {SIGNATURE_CODES["policy-absent"]}:
+        return "expects a failure and names no finding, and no signature defect is present"
+    return None
+
+
 def _load_case(name):
-    """(expected codes, archive bytes) of one committed fixture."""
+    """(expected codes, expected disposition, archive bytes) of one committed fixture."""
     with open(os.path.join(FIXTURES, name, "case.json"), encoding="utf-8") as f:
         case = json.load(f)
     with open(os.path.join(FIXTURES, name, "case.cdx"), "rb") as f:
-        return [x["code"] for x in case.get("expect", {}).get("findings", [])], f.read()
+        expect = case.get("expect", {})
+        return [x["code"] for x in expect.get("findings", [])], expect.get("documentDisposition"), f.read()
 
 
 def check():
@@ -3389,10 +3462,10 @@ def check():
     for name in sorted(os.listdir(FIXTURES)):
         if not os.path.isdir(os.path.join(FIXTURES, name)):
             continue
-        codes, data = _load_case(name)
-        confirmed, problems = check_case(name, codes, data)
+        codes, disposition, data = _load_case(name)
+        confirmed, problems = check_case(name, codes, disposition, data)
         n_malformed += confirmed
-        n_clean += not codes and not problems
+        n_clean += disposition["atMost"] == "IGNORE" and not codes and not problems
         for problem in problems:
             print(f"FAIL {name}: {problem}")
         failures += len(problems)
@@ -3861,6 +3934,18 @@ def _unknown_block_and_mark(_raw):
         *_marked({"type": "vendor:m"}), {"type": "vendor:b"}]}).encode("utf-8")
 
 
+_PINNED = {"atLeast": "IGNORE", "atMost": "WARNING"}
+_FAILING = {"atLeast": "INTEGRITY-ERROR", "atMost": "REJECT"}
+
+
+def _signature_entries(edit):
+    """An edit of the signatures file that applies `edit` to its list of signatures."""
+    def apply(raw):
+        file = json.loads(raw)
+        return json.dumps({**file, "signatures": edit(file["signatures"])}).encode("utf-8")
+    return apply
+
+
 # (part of CONFIG_PROBE_FIXTURE, code for that part when it is not JSON)
 NOT_JSON_PROBES = (
     ("manifest.json", "CDX-E-MANIFEST-UNPARSEABLE"),
@@ -3913,6 +3998,35 @@ CASE_PROBES = (
      ["CDX-E-ASSET-INDEX-HASH-MISMATCH"], 1, "does not match the type its index declares"),
     ("positive-asset-resolved", {"assets/images/index.json": _declaring(size="61", type=7)},
      ["CDX-E-ASSET-INDEX-HASH-MISMATCH"], 1, None),
+    ("positive-frozen-signed", {"security/signatures.json": _signature_entries(lambda s: [])},
+     ["CDX-E-SIGNATURE-NONE-VALID"], 1, "REQUIRED-SIGNER-UNSATISFIED"),
+)
+
+
+# (fixture, part edits, codes the case expects, disposition it expects, failure fragment or None)
+SIGNATURE_PROBES = (
+    ("positive-frozen-signed", {"security/signatures.json": _signature_entries(lambda s: [])},
+     [], _PINNED, "SIGNATURE-NONE-VALID"),
+    ("positive-published-signed", {"security/signatures.json": _signature_entries(lambda s: s[:1])},
+     [], _PINNED, "REQUIRED-SIGNER-UNSATISFIED"),
+    ("positive-frozen-second-signature-not-valid", {"security/signatures.json": _signature_entries(lambda s: s[1:])},
+     [], _PINNED, "SIGNATURE-NONE-VALID"),
+    ("positive-frozen-signed", {"manifest.json": lambda raw: raw.replace(b'"frozen"', b'"published"')},
+     [], _PINNED, "SIGNATURE-NONE-VALID"),
+    ("positive-frozen-signed", {"security/signatures.json": _signature_entries(lambda s: [{**s[0], "webauthn": {}}])},
+     [], _PINNED, "SIGNATURE-NONE-VALID"),
+    ("positive-frozen-signed", {"manifest.json": lambda raw: raw.replace(b'"version":"0.1","required"', b'"version":"1.0","required"')},
+     [], _PINNED, None),
+    ("positive-frozen-signed", {"manifest.json": lambda raw: raw.replace(b'"version":"0.1","required"', b'"version":"1.0","required"')
+                                                                .replace(b'security/signatures.json', b'security/signature.json')},
+     [], _PINNED, "SIGNATURE-NONE-VALID"),
+    ("positive-review-signed", {"manifest.json": lambda raw: raw.replace(b'"version":"0.1","required"', b'"version":"1.0","required"')
+                                                                .replace(b'security/signatures.json', b'security/signature.json')},
+     [], _PINNED, None),
+    ("positive-frozen-signed", {}, [], _FAILING, "no signature defect is present"),
+    ("warn-frozen-signer-policy-absent", {}, [], _FAILING, "no signature defect is present"),
+    ("positive-frozen-signed", {"security/signatures.json": _signature_entries(lambda s: [])}, [], _FAILING, None),
+    ("positive-frozen-signed", {}, [], _PINNED, None),
 )
 
 
@@ -4091,10 +4205,17 @@ def selftest():
             data = edited(fixture, edits)
             if data is None:
                 continue
-            confirmed, problems = check_case(fixture, codes, data)
+            confirmed, problems = check_case(fixture, codes, _PINNED, data)
             if confirmed != expected or len(problems) != (fragment is not None) or (problems and fragment not in problems[0]):
                 failures.append(f"{fixture} with {list(edits)} edited, expecting {codes}: {confirmed} confirmed, "
                                 f"{problems}; should be {expected} and {fragment!r}")
+        for fixture, edits, codes, disposition, fragment in SIGNATURE_PROBES:
+            data = edited(fixture, edits)
+            if data is None:
+                continue
+            problem = signature_problem(codes, disposition, data)
+            if (problem is None) != (fragment is None) or fragment is not None and fragment not in problem:
+                failures.append(f"{fixture} with {list(edits)} edited, expecting {codes}: {problem!r} should be {fragment!r}")
         for key in ("", ".", "..", "a/b"):
             data = _edited("positive-asset-resolved",
                            {"manifest.json": lambda raw, k=key: raw.replace(b'"images":', f'"{k}":'.encode("utf-8"))},

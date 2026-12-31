@@ -22,12 +22,12 @@
  * document/part layer (`layer: 'document'`) — the manifest/part-load spine. Every
  * committed archive uses Store (method 0) so its bytes are byte-stable across
  * zlib/Node versions; Deflate support is exercised in-memory by check-fixtures.ts,
- * not by a committed archive. The frozen/published INTEGRITY-ERROR ceilings (which
- * §5.3 gates on a valid signature) arrive in B3 on B2's trust material.
+ * not by a committed archive. The signed documents are in signed-fixtures.ts.
  */
 
 import type { ZipRecipe, ZipEntryRecipe } from './zip-writer.js';
 import type { Disposition } from './disposition.js';
+import { SIGNED_FIXTURES } from './signed-fixtures.js';
 
 export interface AuthoredInterval {
   atLeast: Disposition;
@@ -4623,6 +4623,8 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
     ),
     expect: warnOnly('CDX-E-ANCHOR-POSITION-OUT-OF-RANGE'),
   },
+
+  ...SIGNED_FIXTURES,
 ];
 
 /** The committed case.json object for a case (key order is the on-disk order). */

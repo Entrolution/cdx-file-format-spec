@@ -118,13 +118,8 @@ export function evaluateRequiredSigners(
   present: PresentSignerVerdict[],
   required: RequiredSigner[],
 ): RequiredSignersResult {
-  const missing: RequiredSigner[] = [];
-  for (const entry of required) {
-    const { path, identity } = requiredSignerMatcher(entry);
-    const satisfied = present.some(
-      (p) => p.path === path && p.identity === identity && p.state === 'valid',
-    );
-    if (!satisfied) missing.push(entry);
-  }
+  const key = (p: { path: CredentialPath; identity: string }): string => JSON.stringify([p.path, p.identity]);
+  const valid = new Set(present.filter((p) => p.state === 'valid').map(key));
+  const missing = required.filter((entry) => !valid.has(key(requiredSignerMatcher(entry))));
   return { satisfied: missing.length === 0, missing };
 }

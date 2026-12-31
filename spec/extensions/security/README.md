@@ -113,7 +113,7 @@ These fields describe the **JWS shape** (the X.509 and keyId credential paths). 
 | `alg` | Yes | Signature algorithm (section 3.2) |
 | `b64` | Yes | MUST be `false` — the payload is unencoded (RFC 7797) |
 | `crit` | Yes | MUST be exactly `["b64"]` (a registered parameter such as `sigT` MUST NOT appear here; `jkt` is a profile parameter a CDX verifier processes despite its absence from `crit`) |
-| `sigT` | Yes | Signing time (ISO 8601 UTC), replacing the former unsigned `signedAt` |
+| `sigT` | Yes | Signing time: an ISO 8601 date and time in UTC, which MUST end in `Z`. It replaces the former unsigned `signedAt` |
 | `x5c` | X.509 path | Signing certificate chain — standard base64 (RFC 4648 §4, padded; not base64url) of each certificate's DER, leaf-first |
 | `x5t#S256` | X.509 path | base64url SHA-256 thumbprint of the signing certificate |
 | `kid` | keyId path | Key identifier — a `did:key`/`did:jwk`/`did:web` DID (section 3.11); mutually exclusive with `x5c`/`x5t#S256` |
@@ -390,7 +390,7 @@ A document MAY be both signed (Section 3) and encrypted (Section 4). The two com
 
 **Verification requires the plaintext.** Signature verification begins by recomputing the document ID from the content (Section 3.7 step 1) — and, when Dublin Core is encrypted, the ID's Dublin Core projection also requires that plaintext. A consumer that cannot decrypt therefore cannot execute step 1; the JWS itself and the trust path remain computable, but the `documentId` binding — what makes a signature attest *this* document — cannot be confirmed:
 
-- A consumer that cannot decrypt MUST NOT report any signature state stronger than `unknown`, and MUST NOT present the document, its content, or its manifest claims as verified or authentic. The plaintext manifest and its projection are readable, but unconfirmable — a projection cross-check without a recomputed document ID verifies nothing.
+- A consumer that cannot decrypt MUST report `unknown` for a signature to which section 3.8 would otherwise give `valid`. It reports every other state, such as `untrusted`, unchanged. It MUST NOT present the document, its content, or its manifest claims as verified or authentic. The plaintext manifest and its projection are readable, but unconfirmable — a projection cross-check without a recomputed document ID verifies nothing.
 - The step of the frozen/published load-time validation (State Machine section 5.3) that recomputes the document ID runs **after** decryption. An encrypted frozen document presented to a consumer without the key is integrity-indeterminate, unless State Machine section 5.4.2 assigns it a failure that the consumer can detect without the plaintext, such as a missing signature. The consumer MUST surface that verification is unavailable rather than report a verified document, and the declared state's mutability contract still applies (no in-place editing).
 - Decryption order is fixed by Section 4.5: verify the AEAD tag **before** releasing plaintext, then verify `content.hash` and recompute the document ID from the released plaintext **before** reporting any signature state. A tag failure discards the plaintext (Section 8.7); a subsequent hash or ID mismatch is the ordinary integrity failure of State Machine section 5.4.
 
@@ -656,7 +656,7 @@ The encryption model (Section 4) uses AEAD ciphers (AES-256-GCM, ChaCha20-Poly13
 - **No release of unverified plaintext.** A reader MUST verify the authentication tag before releasing or acting on any decrypted bytes; the decryption procedure (Section 4.5) is defined so verification gates plaintext use, and a failed tag MUST discard the plaintext.
 - **Weak password KDF.** Password-based wrapping (`PBES2-HS256+A256KW`) MUST use a unique per-document salt (`p2s`) and a high iteration count (`p2c` ≥ 600000) (Section 4.6); otherwise the encrypted archive is open to offline password cracking and cross-document precomputation.
 
-When encryption is combined with signatures, the composition rules of Section 4.7 govern: sign-then-encrypt only, tag verification before plaintext release, and document-ID recomputation before any signature state stronger than `unknown` is reported — a consumer without the key MUST NOT present the document as verified.
+When encryption is combined with signatures, the composition rules of Section 4.7 govern: sign-then-encrypt only, tag verification before plaintext release, and document-ID recomputation before any signature is reported `valid` — a consumer without the key MUST NOT present the document as verified.
 
 ## 9. Scoped Signatures
 
@@ -715,7 +715,7 @@ With `scope` always present, the scoped checks extend section 3.7 step 3:
 
    a. Verify the signed `scope.documentId` equals the recomputed document ID (`manifest.id`); the unsigned top-level `signatures.documentId` MUST also match but is advisory, never authenticated (Section 9.4). A mismatch makes the signature `invalid` (section 3.7 step 3c)
    b. If `scope.manifest` is present, recompute the manifest projection from `manifest.json` (Section 9.7) and verify it equals `scope.manifest`. A `scope.manifest` that does not equal the recomputed projection makes the signature `invalid` (section 3.7 step 3c) — symmetric with the `scope.documentId` rule of (a). Without this consequence the JWS would still verify over the *stored* `scope.manifest` bytes while the current manifest no longer matches them, so a manifest tamper (state, lineage, extensions, presentation declaration, `signaturePolicy`) would pass on a cryptographically valid signature
-   c. If `scope.layouts` is present, verify each layout path exists and its file hash matches the declared hash. A `scope.layouts` entry whose file hash does not match the declared hash makes the signature `invalid` (section 3.7 step 3c)
+   c. If `scope.layouts` is present, verify each layout path exists and its file hash matches the declared hash. A `scope.layouts` entry whose file hash does not match the declared hash makes the signature `invalid` (section 3.7 step 3c). State Machine section 5.4.2, note 1, governs a file that the reader cannot decompress and a hash algorithm that it does not have
    d. The JWS signature is over the signing input `BASE64URL(protected) + "." + JCS(scope)` (section 3.4); the signature's trust evaluation is deferred per section 3.7
 
 ### 9.6 Use Case

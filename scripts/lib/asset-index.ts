@@ -209,8 +209,8 @@ export function verifyAssetIndexes(
       // The index is PRESENT and intact; this reader simply lacks the decoder for a method
       // §3.2 permits. The container layer already reports the entry integrity-indeterminate,
       // and §5.4.2 note 6 forbids the missing-part rows from firing — so nothing is added
-      // here. The category is still unresolvable, which suspends its asset references and
-      // the document-ID recompute rather than accusing the document of anything.
+      // here. The category is still unresolvable, which suspends the check of its asset
+      // references rather than accusing the document of anything.
       unresolvable.add(category);
       continue;
     }
@@ -316,9 +316,6 @@ export function verifyAssetIndexes(
     });
     for (const category of Object.keys(assets)) unresolvable.add(category);
     // Keep `indexTexts`' documented invariant true — only resolvable categories appear.
-    // Inert today (no caller reads it once `assetsResolvable` is false), but this module's
-    // whole thesis is that a wrong model of the asset map is what manufactures false
-    // INTEGRITY-ERRORs, so a contract a future caller will trust must not be quietly false.
     for (const category of Object.keys(indexTexts)) delete indexTexts[category];
   }
 
@@ -350,7 +347,7 @@ function conflictingPathsIn(category: string, entries: readonly unknown[]): Set<
 }
 
 /** `compute`, run once for each key. */
-function remember<T>(compute: (key: string) => T): (key: string) => T {
+export function remember<T>(compute: (key: string) => T): (key: string) => T {
   const known = new Map<string, T>();
   return (key) => {
     if (!known.has(key)) known.set(key, compute(key));
@@ -503,7 +500,7 @@ function checkStoredFile(
  * so the caller emits nothing, the same treatment the content part's file hash gets
  * (document-verdict.ts).
  */
-function hashOrNull(algorithm: string, data: Buffer): string | null {
+export function hashOrNull(algorithm: string, data: Buffer): string | null {
   try {
     return hashBytes(algorithm, data);
   } catch (err) {

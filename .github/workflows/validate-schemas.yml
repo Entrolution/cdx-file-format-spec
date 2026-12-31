@@ -141,6 +141,9 @@ jobs:
       - name: Check document oracle (independent, non-Node)
         run: npm run check:document-oracle
 
+      - name: Check signature oracle (independent, non-Node)
+        run: npm run check:signature-oracle
+
       - name: Check block merkle
         run: npm run check:block-merkle
 

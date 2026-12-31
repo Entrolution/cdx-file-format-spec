@@ -22,20 +22,20 @@ implementation can pass by asserting the wrong thing.
 ## Levels
 
 The contract is tiered so the common case is trivial and the intrusive hooks are
-required only where a case genuinely needs them. A **case** declares the lowest
-level it needs; an **adapter** declares the highest level it implements
-(`adapter.level` in the report).
+required only where a case genuinely needs them. The **capabilities** that an
+adapter declares decide which cases run (see
+[Capabilities and scoping](#capabilities-and-scoping)). A **level** describes the
+hooks that a group of cases needs, and `adapter.level` in the report is the
+highest level whose shipped hooks your adapter implements.
 
 | Level | Adds | Status |
 |-------|------|--------|
 | **0 — Vectors** | Pure known-answer vectors: deterministic input → deterministic output. No archive, no clock, no trust store, no network. | **shipped** |
-| 1 — Fixtures + clock | Whole-document archive fixtures verified against a per-case virtual clock. | partial (container + document layers) |
-| 2 — Trust + resolver injection | Fixtures whose verdict depends on an injected trust store and identity resolver. | planned |
+| 1 — Fixtures + clock | Whole-document archive fixtures. A virtual clock, for cases whose verdict depends on the time of verification. | partial (the clock is planned) |
+| 2 — Trust + resolver injection | Fixtures whose verdict depends on whom the reader trusts. A resolver, for signers whose key has to be fetched. | partial (pinned keys ship; certificates and the resolver are planned) |
 
-Level 0 (vectors) and the container + document layers of Level 1 (document
-fixtures) ship now; see [Level 1 — Document fixtures](#level-1--document-fixtures-container--document-layers).
-The `virtual-clock` hook of Level 1 and all of Level 2 arrive in later phases;
-their hooks are described here only far enough to show why the tiering exists.
+See [Level 1 — Document fixtures](#level-1--document-fixtures-container--document-layers)
+and [Level 2 — Trusted keys](#level-2--trusted-keys).
 
 ## The minimal Level-0 adapter
 
@@ -239,15 +239,38 @@ to; the normative assertion is the interval. Codes come from
 case-only collisions, and symlink entries. An adapter — or test harness — that
 extracts a fixture to disk attacks its own checkout; never materialize one.
 
-**Level reporting.** Report `adapter.level: 1` once you read fixtures. The
-`archive-reader` hook is exercised by both the container and document fixtures
-shipped now; the `virtual-clock` hook — needed only by the trust-dependent cases a
-later phase adds — is not yet required by any case.
+**Level reporting.** Report `adapter.level: 1` once you read fixtures, and `2` once
+your reader also uses the trusted keys below. No shipped case needs the
+`virtual-clock` hook.
 
 | Fixture kind | Reads | Outcome | `values` |
 |--------------|-------|---------|----------|
 | `container` | `case.cdx` (archive bytes), `case.json` (`requires?`) | value | `documentDisposition` (a disposition); `findings[]` (`{code, disposition}`) |
 | `document` | `case.cdx` (archive bytes), `case.json` (`requires?`) | value | `documentDisposition` (a disposition); `findings[]` (`{code, disposition}`) — same shape; the container verdict is composed with the part-loader verdict |
+
+## Level 2 — Trusted keys
+
+Some `document` fixtures carry signatures. Whether such a signature is `valid`
+depends on whom the reader trusts (Security Extension §3.8, §3.9), so the suite
+says whom: [`trust/pins.json`](trust/pins.json) lists the trusted identifiers.
+
+1. Before the run, configure your implementation to trust the identifiers in
+   `trustedDids`, and nothing else. One configuration serves every case. A case
+   about a signer that is not trusted uses one that the list leaves out.
+2. Declare `trust:pins`, `ext:security`, `did:key` and `sig:es256`.
+
+The list gives each key as a `did:key` and as a `did:jwk`. The private keys are
+public: see [`trust/README.md`](trust/README.md), and never trust these
+identifiers outside the suite.
+
+- A fixture whose verdict depends on reading the signatures lists `ext:security`
+  in its `requires`. Without that capability, a run says of frozen and published
+  documents only that a reader reports one with no signatures file (State Machine
+  §5.4.2, note 1).
+- A signature in these fixtures has no trusted time. Its state never depends on
+  when you run the suite.
+- The report has no field for the state of a signature. Where a case expects no
+  failure, a reader that ignores the signatures passes too.
 
 ## Capabilities and scoping
 
@@ -288,7 +311,7 @@ sinks an otherwise-conformant run. SHOULDs are surfaced, never fatal.
 
 ## Running the suite
 
-This repository ships a reference Level-0 adapter and a harness.
+This repository ships a reference adapter and a harness.
 
 ```sh
 # Produce a report from the reference adapter (the file-based protocol):

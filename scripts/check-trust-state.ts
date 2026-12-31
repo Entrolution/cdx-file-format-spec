@@ -15,6 +15,9 @@
  *   cannot ship a trust anchor or run OCSP; those are normative verifier
  *   obligations, see §3.9/§7.4.)
  *
+ *   The reader's own ES256 check then runs over the committed known answers, and the signer of the
+ *   test fixtures over those of RFC 6979.
+ *
  * Part 3 — Signature-timestamp imprint binding (§3.6): the bespoke binding
  *   H(protected || "." || signature) is reproduced bit-exactly against an
  *   independent oracle, and a different signature yields a different imprint (the
@@ -24,10 +27,14 @@
  */
 
 import * as crypto from 'crypto';
+import * as fs from 'fs';
+import * as path from 'path';
 import { evaluateSignatureState, type SignatureStateInputs } from './lib/signature-state.js';
 import { trustStateVectors } from './kat/trust-state-vectors.js';
 import { encodeProtectedHeader, jwsSigningInput } from './lib/jws-envelope.js';
 import { signatureTimestampImprint, TimestampError } from './lib/timestamp.js';
+import { es256Verifies } from './lib/signature-verdict.js';
+import { signEs256 } from './lib/test-keys.js';
 
 let failures = 0;
 const fail = (msg: string): void => {
@@ -99,6 +106,39 @@ try {
   ground();
 } catch (err) {
   fail(`real-ES256 grounding threw: ${err instanceof Error ? err.message : String(err)}`);
+}
+
+// --- ES256 against answers computed elsewhere -------------------------------
+console.log('\nES256 known answers:');
+interface KnownAnswer {
+  name: string;
+  publicKey: Record<string, string>;
+  signingInput?: string;
+  protected?: string;
+  scope?: unknown;
+  signature: string;
+  verifies: boolean;
+}
+const answersPath = path.join(__dirname, '..', 'conformance', 'oracles', 'es256-known-answers.json');
+const { answers } = JSON.parse(fs.readFileSync(answersPath, 'utf8')) as { answers: KnownAnswer[] };
+for (const a of answers) {
+  const input = a.signingInput ?? jwsSigningInput(a.protected as string, a.scope);
+  const verdicts = [es256Verifies(a.publicKey, input, a.signature), es256Verifies(a.publicKey, input + '\n', a.signature)];
+  if (verdicts[0] !== a.verifies || verdicts[1]) fail(`${a.name} — expected ${a.verifies}, and false for an altered input; got ${verdicts.join(', ')}`);
+  else console.log(`  ✓ ${a.name} → ${a.verifies ? 'verifies' : 'does not verify'}`);
+}
+if (new Set(answers.map((a) => a.verifies)).size !== 2) fail('the known answers need a signature that verifies and one that does not');
+
+// RFC 6979 appendix A.2.5, with SHA-256.
+const RFC6979_KEY = 0xc9afa9d845ba75166b5c215767b1d6934e50c3db36e89b127b8a622b120f6721n;
+const RFC6979_SIGNATURES = [
+  ['sample', 'efd48b2aacb6a8fd1140dd9cd45e81d69d2c877b56aaf991c34d0ea84eaf3716', 'f7cb1c942d657c41d436c7a1b6e29f65f3e900dbb9aff4064dc4ab2f843acda8'],
+  ['test', 'f1abb023518351cd71d881567b1ea663ed3efcf6c5132b354f28d3b0b7d38367', '019f4113742a2b14bd25926b49c649155f267e60d3814b4c0cc84250e46f0083'],
+];
+for (const [message, r, s] of RFC6979_SIGNATURES) {
+  const got = signEs256(RFC6979_KEY, Buffer.from(message, 'utf8')).toString('hex');
+  if (got !== r + s) fail(`the fixture signer does not reproduce RFC 6979 A.2.5 for "${message}": ${got}`);
+  else console.log(`  ✓ the fixture signer reproduces RFC 6979 A.2.5 for "${message}"`);
 }
 
 // --- Part 3: signature-timestamp imprint binding (§3.6) -------------------

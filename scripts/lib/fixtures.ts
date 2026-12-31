@@ -67,6 +67,12 @@ export function loadFixtures(suiteRoot: string): FixtureCase[] {
   return cases;
 }
 
+/** The DIDs that the suite trusts, for a reader's own list of pinned keys (conformance/trust/README.md). */
+export function loadTrustedDids(suiteRoot: string): ReadonlySet<string> {
+  const pins = JSON.parse(fs.readFileSync(path.join(suiteRoot, 'trust', 'pins.json'), 'utf8')) as { trustedDids: string[] };
+  return new Set(pins.trustedDids);
+}
+
 /** Group fixture cases into SuiteCaseGroups the engine can evaluate. */
 export function fixtureGroups(cases: FixtureCase[]): SuiteCaseGroup[] {
   const byKind = new Map<string, SuiteVector[]>();

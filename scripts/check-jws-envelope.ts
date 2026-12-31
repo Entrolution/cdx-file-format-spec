@@ -192,6 +192,14 @@ const shapeCases: { name: string; header: Record<string, unknown>; accept: boole
   { name: 'x5c without x5t#S256', header: { ...baseHeader, x5c: ['MIIBplaceholderDER=='] }, accept: false },
   { name: 'malformed sigT (not a timestamp)', header: { ...baseHeader, x5c: ['MIIBplaceholderDER=='], 'x5t#S256': X5T, sigT: 'banana' }, accept: false },
   { name: 'malformed sigT (date only)', header: { ...baseHeader, x5c: ['MIIBplaceholderDER=='], 'x5t#S256': X5T, sigT: '2025' }, accept: false },
+  ...([
+    ['with fractional seconds', '2024-02-29T23:59:59.5Z', true],
+    ['with an offset', '2025-01-15T10:00:00+00:00', false],
+    ['without a zone', '2025-01-15T10:00:00', false],
+    ['on 29 February of a common year', '2025-02-29T10:00:00Z', false],
+    ['in month 13', '2025-13-01T10:00:00Z', false],
+    ['with a line break after it', '2025-01-15T10:00:00Z\n', false],
+  ] as const).map(([name, sigT, accept]) => ({ name: `sigT ${name}`, header: { ...baseHeader, kid: 'did:key:z6MkPlaceholder', sigT }, accept })),
   { name: 'malformed x5t#S256 (too short)', header: { ...baseHeader, x5c: ['MIIBplaceholderDER=='], 'x5t#S256': 'AAAA' }, accept: false },
 ];
 for (const c of shapeCases) {
