@@ -28,6 +28,7 @@
     "check:fixtures": "npx tsx scripts/check-fixtures.ts",
     "check:archive-oracle": "python3 conformance/oracles/archive_oracle.py check",
     "check:document-oracle": "python3 conformance/oracles/document_oracle.py check",
+    "check:signature-oracle": "python3 conformance/oracles/signature_oracle.py check",
     "build:fixtures": "npx tsx scripts/build-fixtures.ts",
     "check:block-merkle": "npx tsx scripts/check-block-merkle.ts",
     "check:schema-closure": "npx tsx scripts/check-schema-closure.ts",

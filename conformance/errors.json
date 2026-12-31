@@ -1,7 +1,7 @@
 {
   "normative": false,
   "$comment": "NON-NORMATIVE. This vocabulary is a conformance-suite diagnostic aid, not part of the CDX specification. The specification mandates DISPOSITIONS (State Machine section 5.4) and lineage OUTCOMES (Provenance and Lineage section 3.3) \u2014 never error identifiers. A conforming implementation is free to use its own internal errors and map them to these codes in its conformance adapter; it is never required to adopt this vocabulary. A code sharpens a failure report and is never by itself the pass criterion for a MUST \u2014 the normative assertion is the `disposition` each entry records.",
-  "version": "0.23",
+  "version": "0.24",
   "specVersion": "0.1",
   "compatibilityPolicy": {
     "summary": "Codes are append-only and permanently stable once published.",
@@ -425,18 +425,18 @@
       "note": "STATE-VARYING as for the other two metadata codes: WARNING in DRAFT/REVIEW, INTEGRITY-ERROR on FROZEN/PUBLISHED, deferred to B3. The part still parses, so the document ID remains computable and is verified normally — a missing term lowers metadata quality without making the identity indeterminate. Only `title` and `creator` are required; every other Dublin Core term is optional (Metadata section 3.3)."
     },
     "CDX-E-PART-MISSING-UNBOUND": {
-      "summary": "A manifest reference that carries a path but NO hash names an archive entry that does not exist — the provenance record, a `metadata.jsonld` side file, a collaboration comments or changes file, or the phantom clusters file.",
+      "summary": "A manifest reference that carries a path but NO hash names an archive entry that does not exist — the provenance record, a `metadata.jsonld` side file, a collaboration comments or changes file, the phantom clusters file, or the signatures file.",
       "clause": "Security Extension section 9.8; State Machine section 5.4.2",
       "disposition": "WARNING",
       "dispositionClause": "State Machine section 5.4.2 (Missing a referenced part outside the document hash and manifest projection — WARNING in every state).",
-      "note": "STATE-INVARIANT: WARNING in draft, review, frozen and published alike. A path-only reference binds nothing — the target is in neither the document hash nor the manifest projection (extensions overview, Integrity Status of Extension Data) — so its absence degrades a layer and cannot signal tampering. This is deliberately NOT the hash-BOUND missing-part row (a declared presentation layer, an asset index), which escalates to INTEGRITY-ERROR when frozen and is verified in B1b-3b-2. A part that is present but unparseable is CDX-E-EXTENSION-DATA-PART-UNPARSEABLE, not this code. `security.signatures` and `security.encryption` are path-only too but are verified with B2's trust material. Per State Machine section 5.4.2 note 5, an encrypted part mapped to a stored `.enc` entry satisfies presence and MUST NOT fire this code."
+      "note": "STATE-INVARIANT: WARNING in draft, review, frozen and published alike. A path-only reference binds nothing — the target is in neither the document hash nor the manifest projection (extensions overview, Integrity Status of Extension Data) — so its absence degrades a layer and cannot signal tampering. This is deliberately NOT the hash-BOUND missing-part row (a declared presentation layer, an asset index), which is INTEGRITY-ERROR when frozen. A part that is present but unparseable is CDX-E-EXTENSION-DATA-PART-UNPARSEABLE, not this code. A frozen or published document whose signatures file is missing has no signature either, which is CDX-E-SIGNATURE-NONE-VALID. A missing `security.encryption` file is not covered. Per State Machine section 5.4.2 note 5, an encrypted part mapped to a stored `.enc` entry satisfies presence and MUST NOT fire this code."
     },
     "CDX-E-EXTENSION-DATA-PART-UNPARSEABLE": {
-      "summary": "An out-of-hash extension data part — a collaboration comments or changes file, a phantom clusters file, form data, or the core annotations file — is present but is not well-formed JSON.",
+      "summary": "An out-of-hash extension data part — a collaboration comments or changes file, a phantom clusters file, form data, the core annotations file, or the signatures file — is present but is not well-formed JSON.",
       "clause": "Extensions overview (Integrity Status of Extension Data, Out-of-hash version skew); State Machine sections 5.4.2, 5.4.3",
       "disposition": "WARNING",
       "dispositionClause": "State Machine section 5.4.2 (Missing or unparseable out-of-hash extension data part — WARNING in every state).",
-      "note": "STATE-INVARIANT: these bytes sit in no signature scope and in no hash, so a defect in them can never signal tampering — the extensions overview states directly that a missing or unparseable out-of-hash data part is a WARNING in all states and MUST NOT be reported as an INTEGRITY-ERROR. Scoped to the conventional out-of-hash locations (`collaboration/`, `phantoms/`, `forms/`, `security/annotations.json`) plus any path the manifest declares for them; an unrecognized file elsewhere in the archive is IGNORE (State Machine section 5.4.2), never this code. A DUPLICATE KEY in such a part remains the state-invariant REJECT CDX-E-PART-DUPLICATE-KEYS (State Machine section 5.4.3): an unrejected duplicate permits a split-view substitution regardless of which layer carries it."
+      "note": "STATE-INVARIANT: these bytes sit in no signature scope and in no hash, so a defect in them can never signal tampering — the extensions overview states directly that a missing or unparseable out-of-hash data part is a WARNING in all states and MUST NOT be reported as an INTEGRITY-ERROR. Scoped to the conventional out-of-hash locations (`collaboration/`, `phantoms/`, `forms/`, `security/annotations.json`) plus the path-only files that CDX-E-PART-MISSING-UNBOUND covers; an unrecognized file elsewhere in the archive is IGNORE (State Machine section 5.4.2), never this code. A DUPLICATE KEY in such a part remains the state-invariant REJECT CDX-E-PART-DUPLICATE-KEYS (State Machine section 5.4.3): an unrejected duplicate permits a split-view substitution regardless of which layer carries it. A frozen or published document whose signatures file is unparseable has no signature either, which is CDX-E-SIGNATURE-NONE-VALID."
     },
     "CDX-E-ANCHOR-DANGLING": {
       "summary": "A core anchor reference in hashed content resolves to no block or anchor id in the document: a `link` mark whose `href` begins `#` and names an identifier the content does not define.",
@@ -506,7 +506,7 @@
       "clause": "Anchors and References sections 4, 7.2; Document Hashing section 4.3.1; State Machine section 5.4.2",
       "disposition": "INTEGRITY-ERROR",
       "dispositionClause": "Anchors and References section 7.2 (ID collides with another ID in the shared namespace — Error in ALL states), whose severities section 7.2 maps onto the WARNING and INTEGRITY-ERROR dispositions of State Machine section 5.4.",
-      "note": "STATE-INVARIANT, and the only INTEGRITY-ERROR this layer assigns before B2/B3: because the disposition does not vary by state, it needs no projection-covering signature to be sound, unlike every deferred frozen/published escalation. Anchors and References section 7.2 makes a collision an Error in all states — a duplicate makes a reference ambiguous, so which content an anchor addresses is undecidable. The canonicalizer already refuses such a document (Document Hashing section 4.3.1 item 5 rejects a duplicate id while relabelling), which is why this is reported before the document-ID recompute rather than left to surface as an unexplained inability to compute the id. The namespace is the one Document Hashing section 4.3.1 item 5 DEFINES, which is a SUPERSET of what that item relabels: a `semantic:term` or `semantic:footnote` block's id is left as authored and is nonetheless a member, so a duplicate of one is still a collision and a Content Anchor URI still resolves against it. Identifiers addressing SEPARATE namespaces are not members and do not collide — a bibliography entry's citation key, and a `footnote` MARK's `id`, and a `glossary` mark's `ref`. Each is a separate identifier from the block id it resolves to — separate in NAMESPACE, and the two arms differ: Semantic Extension section 4.5.2 requires a `footnote` mark's `id` to be equal in VALUE to its `semantic:footnote` block's `id` when both are present, whereas a `glossary` mark carries no `id` at all and its `ref` resolves against a `semantic:term` block's `id` (or an external glossary file's, section 8.3)."
+      "note": "STATE-INVARIANT. Anchors and References section 7.2 makes a collision an Error in all states — a duplicate makes a reference ambiguous, so which content an anchor addresses is undecidable. The canonicalizer already refuses such a document (Document Hashing section 4.3.1 item 5 rejects a duplicate id while relabelling), which is why this is reported before the document-ID recompute rather than left to surface as an unexplained inability to compute the id. The namespace is the one Document Hashing section 4.3.1 item 5 DEFINES, which is a SUPERSET of what that item relabels: a `semantic:term` or `semantic:footnote` block's id is left as authored and is nonetheless a member, so a duplicate of one is still a collision and a Content Anchor URI still resolves against it. Identifiers addressing SEPARATE namespaces are not members and do not collide — a bibliography entry's citation key, and a `footnote` MARK's `id`, and a `glossary` mark's `ref`. Each is a separate identifier from the block id it resolves to — separate in NAMESPACE, and the two arms differ: Semantic Extension section 4.5.2 requires a `footnote` mark's `id` to be equal in VALUE to its `semantic:footnote` block's `id` when both are present, whereas a `glossary` mark carries no `id` at all and its `ref` resolves against a `semantic:term` block's `id` (or an external glossary file's, section 8.3)."
     },
     "CDX-E-ARCHIVE-COMPRESSION-METHOD-FORBIDDEN": {
       "summary": "An archive entry declares a compression method outside the set Container Format section 3.2 permits (Store 0, Deflate 8, Zstandard 93).",
@@ -668,6 +668,41 @@
       "disposition": "WARNING",
       "dispositionClause": "Semantic Extension section 4.5.2 states the disposition directly, in the State Machine section 5.4 vocabulary: \"A reader that finds a marker resolving to more than one block treats it as a rendering-degradation WARNING (section 11) and resolves to the first block in document order\".",
       "note": "NOT A DANGLING REFERENCE, and a separate code for that reason: the mark DOES resolve — to the first block in document order — so the defect is that the reference is not deterministic, not that its target is absent. WHICH obligation was breached depends on the document, and it is not always the uniqueness MUST: section 4.5.2 qualifies that MUST with \"absent `id`s\", so two blocks sharing a marker while carrying DISTINCT `id`s breach nothing — that is exactly the arrangement the section blesses when it says a bare marker \"can legitimately repeat\". What the MARK then breaches is the other half of the same sentence: an author who repeats a marker MUST \"give each footnote a unique `id` and reference it by `id`\". The reader rule this code implements is stated independently of both, and fires whenever a marker resolves to more than one block. State Machine section 5.4.2 assigns no row of its own to this class; the disposition is transcribed from section 4.5.2, which states it in section 5.4's own vocabulary, exactly as section 8.3 restates the glossary arm's. THE FIRST-IN-DOCUMENT-ORDER HALF IS NOT MODELLED AT ALL, and deliberately: selecting a target is a RENDERER behaviour, and this layer performs no selection — it reports the ambiguity and stops. What IS pinned, in scripts/test-document-verdict.ts, is the set of must-NOT-report properties the fixture comparator cannot express, being a subset check over reported findings: that an `id` match suppresses an otherwise-ambiguous marker, that an ambiguous marker is not also reported dangling, and that duplicate markers no mark references report nothing. SCOPE: reported when a MARK's marker is ambiguous, which is the case section 4.5.2's reader rule addresses. Two blocks sharing a marker that no mark references violate the same MUST but have no stated reader disposition, and are not reported here."
+    },
+    "CDX-E-SIGNATURE-NONE-VALID": {
+      "summary": "A frozen or published document has no signature in the state `valid`: it has no signatures file or none that the reader uses, the file lists no signature, or every signature is in another state. State Machine section 5.4.2, note 1, exempts a signature that the reader cannot check.",
+      "clause": "State Machine sections 5.4.2, 6.2; Security Extension sections 3.7, 3.8",
+      "disposition": "INTEGRITY-ERROR",
+      "dispositionClause": "State Machine section 5.4.2 (No signature in the state `valid` on a frozen or published document, which section 6.2 requires — INTEGRITY-ERROR).",
+      "note": "Not reported for a draft or review document. Whether a key is trusted depends on the reader's configuration, so a case that expects a valid signature requires `trust:pins`. Section 5.4.2, note 1, says when a reader that does not support the security extension reports this code."
+    },
+    "CDX-E-SIGNATURE-PROJECTION-MISSING": {
+      "summary": "A signature on a frozen or published document has a `scope` without a `manifest` member, so it does not cover the manifest projection.",
+      "clause": "Security Extension sections 3.7, 9.4, 9.8; State Machine section 5.4.2",
+      "disposition": "REJECT",
+      "dispositionClause": "State Machine section 5.4.2 (A signature whose `scope` has no `manifest` member, so that it does not cover the manifest projection — REJECT).",
+      "note": "Reported also where another signature covers the projection. In a draft or review document such a signature is allowed, and this code is not reported."
+    },
+    "CDX-E-SIGNATURE-POLICY-ABSENT": {
+      "summary": "A frozen or published document declares no `signaturePolicy`.",
+      "clause": "Security Extension sections 3.7, 3.12; State Machine section 5.4.2",
+      "disposition": "WARNING",
+      "dispositionClause": "State Machine section 5.4.2 (A frozen or published document that declares no `signaturePolicy` — WARNING).",
+      "note": "A policy that is present and names no signer is CDX-E-MANIFEST-REQUIRED-SIGNER-SET-INVALID."
+    },
+    "CDX-E-REQUIRED-SIGNER-UNSATISFIED": {
+      "summary": "A frozen or published document names a required signer that no signature in the state `valid` satisfies.",
+      "clause": "Security Extension sections 3.7, 3.12; State Machine section 5.4.2",
+      "disposition": "REJECT",
+      "dispositionClause": "State Machine section 5.4.2 (Stripped or downgraded signature set — a required signer that no signature in the state `valid` satisfies — REJECT).",
+      "note": "The policy in the manifest applies whether or not a signature covers it (section 5.4.2, note 2). In a draft or review document the same defect is CDX-E-REQUIRED-SIGNER-PENDING."
+    },
+    "CDX-E-REQUIRED-SIGNER-PENDING": {
+      "summary": "A draft or review document names a required signer that no signature in the state `valid` satisfies.",
+      "clause": "Security Extension sections 3.7, 3.12; State Machine section 5.4.2",
+      "disposition": "WARNING",
+      "dispositionClause": "State Machine section 5.4.2 (Stripped or downgraded signature set — a required signer that no signature in the state `valid` satisfies — WARNING).",
+      "note": "In a frozen or published document the same defect is CDX-E-REQUIRED-SIGNER-UNSATISFIED."
     }
   }
 }

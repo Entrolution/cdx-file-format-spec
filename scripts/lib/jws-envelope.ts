@@ -88,8 +88,16 @@ export function base64urlDecode(value: string): Buffer {
 
 /** A base64url-encoded SHA-256 thumbprint: 32 bytes → 43 unpadded base64url chars (jkt, x5t#S256). */
 const BASE64URL_THUMBPRINT = /^[A-Za-z0-9_-]{43}$/;
-/** A well-formed ISO 8601 date-time with a UTC `Z` or numeric offset (JAdES `sigT`). */
-const ISO8601_DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
+/** The form of `sigT` (§3.4). */
+const UTC_DATETIME = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\.\d+)?Z$/;
+
+function isUtcDateTime(value: unknown): boolean {
+  const seconds = typeof value === 'string' ? UTC_DATETIME.exec(value)?.[1] : undefined;
+  if (seconds === undefined) return false;
+  // `Date` moves a day that does not exist, such as 30 February, into the next month.
+  const time = new Date(`${seconds}Z`);
+  return !Number.isNaN(time.getTime()) && time.toISOString().startsWith(seconds);
+}
 
 // ---------------------------------------------------------------------------
 // Protected header
@@ -261,10 +269,9 @@ export function validateProtectedHeader(header: Record<string, unknown>): void {
   if (!Array.isArray(header.crit) || header.crit.length !== 1 || header.crit[0] !== 'b64') {
     throw new JwsEnvelopeError('protected header "crit" must be exactly ["b64"]');
   }
-  // Signing time — required on every credential path, and a well-formed ISO 8601
-  // instant (§3.7 step 3a): a `sigT` of "banana" or "2025" is malformed, not a time.
-  if (typeof header.sigT !== 'string' || !ISO8601_DATETIME.test(header.sigT) || Number.isNaN(Date.parse(header.sigT))) {
-    throw new JwsEnvelopeError('protected header "sigT" (signing time) must be a well-formed ISO 8601 timestamp');
+  // Signing time — required on every credential path (§3.7 step 3a).
+  if (!isUtcDateTime(header.sigT)) {
+    throw new JwsEnvelopeError('protected header "sigT" (signing time) must be an ISO 8601 date and time in UTC, ending in "Z"');
   }
 
   // Exactly one credential path: X.509 (x5c + x5t#S256) XOR keyId (kid) — §3.4.

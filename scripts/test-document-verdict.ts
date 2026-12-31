@@ -30,7 +30,7 @@
  */
 
 import assert from 'assert/strict';
-import { createHash } from 'crypto';
+import { createHash, createPublicKey, verify } from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -38,12 +38,19 @@ import { execFileSync } from 'child_process';
 import { deflateRawSync } from 'zlib';
 import { buildZip, type ZipEntryRecipe } from './lib/zip-writer.js';
 import { readArchive } from './lib/zip-reader.js';
-import { documentVerdict, type ReaderSupport } from './lib/document-verdict.js';
+import { documentVerdict, type DocumentVerdict, type ReaderSupport } from './lib/document-verdict.js';
 import { isOfDeclaredType } from './lib/asset-type.js';
 import { loadSchema } from './lib/ajv-utils.js';
 import { classifyContent, deriveContentVocabulary, supportedVocabulary } from './lib/content-classifier.js';
-import { collectConfigFileReferences, scanConfigFileReferences } from './lib/manifest-projection.js';
-import { canonicalContent, collectDefinedIds, collectStoredTextViolations, firstNonRepresentableNumber, MAX_CANONICALIZATION_DEPTH } from './lib/canonicalize.js';
+import { collectConfigFileReferences, projectManifest, scanConfigFileReferences } from './lib/manifest-projection.js';
+import { decodeProtectedHeader, encodeProtectedHeader, jwsSigningInput } from './lib/jws-envelope.js';
+import { jwkThumbprint } from './lib/keyid-resolution.js';
+import type { SignatureState } from './lib/signature-state.js';
+import { signatureVerdict, type SignatureVerdict, type SignedDocument } from './lib/signature-verdict.js';
+import { SIGNED_FIXTURES } from './lib/signed-fixtures.js';
+import { TEST_SIGNERS, didJwk } from './lib/test-keys.js';
+import { loadTrustedDids } from './lib/fixtures.js';
+import { canonicalContent, collectDefinedIds, hashBytes, collectStoredTextViolations, firstNonRepresentableNumber, MAX_CANONICALIZATION_DEPTH } from './lib/canonicalize.js';
 
 let passed = 0;
 let failed = 0;
@@ -61,7 +68,9 @@ function test(name: string, fn: () => void): void {
 
 const VOCAB = deriveContentVocabulary();
 const EXTENSIONS = ['cdx.semantic', 'cdx.academic', 'cdx.forms', 'cdx.legal', 'cdx.presentation'];
-const SUPPORT: ReaderSupport = { major: 0, minor: 1, extensions: new Map(EXTENSIONS.map((e) => [e, 0])) };
+const SUPPORT: ReaderSupport = { major: 0, minor: 1, extensions: new Map(EXTENSIONS.map((e) => [e, 0])), trustedDids: new Set() };
+const PINNED = loadTrustedDids(path.join(__dirname, '..', 'conformance'));
+const SIGNED_SUPPORT: ReaderSupport = { ...SUPPORT, extensions: new Map([...EXTENSIONS, 'cdx.security'].map((e) => [e, 0])), trustedDids: PINNED };
 
 /** Codes the document mapper reports for an archive assembled from these entries. */
 function codesFor(entries: ZipEntryRecipe[], support = SUPPORT): Set<string> {
@@ -522,6 +531,37 @@ test('a PATH-ONLY side file still establishes its namespace', () => {
   assert.ok(codes.has('CDX-E-CITATION-REFERENCE-DANGLING'), 'the namespace loaded, so the bad ref is genuinely dangling');
 });
 
+/**
+ * What a reader reports whose runtime has no Zstandard decoder, which §3.2 recommends and does not
+ * require. A child process, because the archive reader takes its decoder when it is loaded.
+ */
+function withoutZstandard(entries: ZipEntryRecipe[]): { codes: string[]; states?: SignatureState[] } {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cdx-nozstd-doc-'));
+  try {
+    const [preload, script, archive] = ['hide.cjs', 'probe.ts', 'case.cdx'].map((name) => path.join(dir, name));
+    fs.writeFileSync(preload, "const z = require('zlib'); delete z.zstdDecompressSync;\n");
+    fs.writeFileSync(archive, buildZip({ entries }));
+    const lib = (name: string): string => JSON.stringify(path.resolve('scripts/lib', name));
+    fs.writeFileSync(script, `
+      import { readFileSync } from 'fs';
+      import { readArchive } from ${lib('zip-reader.ts')};
+      import { documentVerdict } from ${lib('document-verdict.ts')};
+      import { deriveContentVocabulary } from ${lib('content-classifier.ts')};
+      const bytes = readFileSync(${JSON.stringify(archive)});
+      const support = {
+        major: 0, minor: 1, extensions: new Map(${JSON.stringify([...SIGNED_SUPPORT.extensions])}),
+        trustedDids: new Set(${JSON.stringify([...PINNED])}),
+      };
+      const v = documentVerdict(bytes, readArchive(bytes), support, deriveContentVocabulary());
+      console.log(JSON.stringify({ codes: v.findings.map((f) => f.code), states: v.signatures?.map((s) => s.state) }));
+    `);
+    const out = execFileSync('npx', ['tsx', '--require', preload, script], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    return JSON.parse(out.trim().split('\n').pop()!);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 test('a hash-bound part this reader cannot decode is NOT reported missing', () => {
   // §5.4.2 note 6, mirroring note 5 for encrypted parts: such a part is PRESENT and intact,
   // and the missing-part rows MUST NOT fire for it. Reporting it missing blames the document
@@ -529,41 +569,20 @@ test('a hash-bound part this reader cannot decode is NOT reported missing', () =
   // INTEGRITY-ERROR against an archive that is not damaged. Before the fix the container
   // layer said "integrity-indeterminate, document unaffected" while the document layer said
   // PART-MISSING-BOUND: two contradictory instructions for one archive.
-  //
-  // Run in a child process with `zlib.zstdDecompressSync` hidden, since the reader captures
-  // the decoder at module load and Zstandard is RECOMMENDED, not required (§3.2).
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cdx-nozstd-doc-'));
-  try {
-    const preload = path.join(dir, 'hide.cjs');
-    fs.writeFileSync(preload, "const z = require('zlib'); delete z.zstdDecompressSync;\n");
-    const script = path.join(dir, 'probe.ts');
-    fs.writeFileSync(
-      script,
-      `import { buildZip } from ${JSON.stringify(path.resolve('scripts/lib/zip-writer.ts'))};\n` +
-        `import { readArchive } from ${JSON.stringify(path.resolve('scripts/lib/zip-reader.ts'))};\n` +
-        `import { documentVerdict } from ${JSON.stringify(path.resolve('scripts/lib/document-verdict.ts'))};\n` +
-        `import { deriveContentVocabulary } from ${JSON.stringify(path.resolve('scripts/lib/content-classifier.ts'))};\n` +
-        `const m = ${JSON.stringify(JSON.stringify({
-          cdx: '0.1', id: 'pending', state: 'draft', created: '2025-01-10T08:00:00Z', modified: '2025-01-10T08:00:00Z',
-          content: { path: 'content/document.json', hash: `sha256:${'0'.repeat(64)}` },
-          metadata: { dublinCore: 'metadata/dublin-core.json' },
-          presentation: [{ type: 'paginated', path: 'presentation/p.json', hash: `sha256:${'0'.repeat(64)}` }],
-        }))};\n` +
-        `const bytes = buildZip({ entries: [\n` +
-        `  { name: 'manifest.json', text: m },\n` +
-        `  { name: 'content/document.json', text: ${JSON.stringify(CONTENT_IMAGE)} },\n` +
-        `  { name: 'metadata/dublin-core.json', text: ${JSON.stringify(DC)} },\n` +
-        `  { name: 'presentation/p.json', text: '{"version":"0.1","type":"paginated","pages":[]}', method: 'zstd' },\n` +
-        `] });\n` +
-        `const v = documentVerdict(bytes, readArchive(bytes), { major: 0, minor: 1, extensions: new Map() }, deriveContentVocabulary());\n` +
-        `console.log(JSON.stringify(v.findings.map(f => f.code)));\n`,
-    );
-    const out = execFileSync('npx', ['tsx', '--require', preload, script], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-    const codes = JSON.parse(out.trim().split('\n').pop()!) as string[];
-    assert.ok(!codes.includes('CDX-E-PART-MISSING-BOUND'), `a present-but-undecodable part must not be reported missing, got ${JSON.stringify(codes)}`);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+  const { codes } = withoutZstandard([
+    {
+      name: 'manifest.json',
+      text: JSON.stringify({
+        cdx: '0.1', id: 'pending', state: 'draft', created: '2025-01-10T08:00:00Z', modified: '2025-01-10T08:00:00Z',
+        content: { path: 'content/document.json', hash: `sha256:${'0'.repeat(64)}` },
+        metadata: { dublinCore: 'metadata/dublin-core.json' },
+        presentation: [{ type: 'paginated', path: 'presentation/p.json', hash: `sha256:${'0'.repeat(64)}` }],
+      }),
+    },
+    ...body(),
+    { name: 'presentation/p.json', text: '{"version":"0.1","type":"paginated","pages":[]}', method: 'zstd' },
+  ]);
+  assert.ok(!codes.includes('CDX-E-PART-MISSING-BOUND'), `a present-but-undecodable part must not be reported missing, got ${JSON.stringify(codes)}`);
 });
 
 // --- a declared-but-unloadable side file suspends its namespace --------------
@@ -2029,15 +2048,19 @@ const withoutIndex = (entries: ZipEntryRecipe[]): ZipEntryRecipe[] =>
 test('an unloadable input to the document ID is reported once, as itself', () => {
   const doc = anchorDoc([para('p1', 'x')]);
   assert.deepEqual(sorted(codesFor(withManifest(doc, (m) => { m.id = FABRICATED_ID; }))), ['CDX-E-DOCUMENT-ID-MISMATCH'], 'control');
-  assert.deepEqual(sorted(codesFor(withoutIndex(doc))), ['CDX-E-PART-MISSING-BOUND']);
+  const illustrated = anchorDoc([{ type: 'image', src: 'assets/images/a.png', alt: 'x' }]);
+  assert.deepEqual(sorted(codesFor(withoutIndex(illustrated))), ['CDX-E-PART-MISSING-BOUND']);
+  assert.deepEqual(sorted(codesFor(withoutIndex(doc))), ['CDX-E-DOCUMENT-ID-MISMATCH', 'CDX-E-PART-MISSING-BOUND'], 'content that refers to no asset');
+  const reserved = anchorDoc([{ type: 'paragraph', children: [{ type: 'text', value: 'x', id: 'b0' }] }]);
+  assert.deepEqual(sorted(codesFor(withoutIndex(reserved))), ['CDX-E-DOCUMENT-ID-UNCOMPUTABLE', 'CDX-E-PART-MISSING-BOUND']);
   const noMetadata = withManifest(doc, (m) => { m.id = FABRICATED_ID; }).filter((e) => e.name !== 'metadata/dublin-core.json');
   assert.deepEqual(sorted(codesFor(noMetadata)), ['CDX-E-METADATA-PART-MISSING']);
 });
 
-test('a part past the depth bound is rejected, also when the assets cannot be loaded', () => {
-  // An unloadable index suspends canonicalization, so only the scan of the stored part reports the depth.
+test('a part past the depth bound is rejected, also when the document ID is not computed', () => {
+  const without = (entries: ZipEntryRecipe[], part: string): ZipEntryRecipe[] => entries.filter((e) => e.name !== part);
   const deep = anchorDoc(nestBlockquotes(200, [para('p1', 'x')]));
-  assert.deepEqual(sorted(codesFor(withoutIndex(deep))), ['CDX-E-PART-MISSING-BOUND', NESTING_CODE].sort());
+  assert.deepEqual(sorted(codesFor(without(deep, 'metadata/dublin-core.json'))), ['CDX-E-METADATA-PART-MISSING', NESTING_CODE].sort());
 
   const withRights = (depth: number): ZipEntryRecipe[] => {
     let rights: unknown = 'x';
@@ -2062,7 +2085,7 @@ test('a part past the depth bound is rejected, also when the assets cannot be lo
   ] as const) {
     assert.deepEqual(sorted(codesFor(withDublinCore(dc))), ['CDX-E-METADATA-PART-UNPARSEABLE', NESTING_CODE].sort(), name);
   }
-  assert.deepEqual(sorted(codesFor(withoutIndex(withRights(MAX_CANONICALIZATION_DEPTH - 1)))), ['CDX-E-PART-MISSING-BOUND', NESTING_CODE].sort());
+  assert.deepEqual(sorted(codesFor(without(withRights(MAX_CANONICALIZATION_DEPTH - 1), 'content/document.json'))), ['CDX-E-CONTENT-PART-MISSING', NESTING_CODE].sort());
 });
 
 test('a canonicalization failure with a row of its own is reported under that code alone', () => {
@@ -2475,6 +2498,348 @@ test('a data file at an unsafe path is not used either', () => {
 test('a data file of a later major version is still held to its hash', () => {
   const doc = withManifest(anchorDoc([para('p1', 'x')]), (m) => { m.semantic = { glossary: { path: 'x.json', hash: WRONG_HASH } }; });
   assert.deepEqual(sorted(codesFor([...doc, { name: 'x.json', text: '{"version":"1.0"}' }])), ['CDX-E-CONFIG-FILE-HASH-MISMATCH', VERSION_MISMATCH]);
+});
+
+// --- signatures ---------------------------------------------------------------
+
+const NONE_VALID = 'CDX-E-SIGNATURE-NONE-VALID';
+const UNSATISFIED = 'CDX-E-REQUIRED-SIGNER-UNSATISFIED';
+
+const verdictOf = (entries: ZipEntryRecipe[], support = SIGNED_SUPPORT): DocumentVerdict => {
+  const bytes = buildZip({ entries });
+  return documentVerdict(bytes, readArchive(bytes), support, VOCAB);
+};
+
+test('each signature of the signed fixtures gets the state that its case describes', () => {
+  // The report of a reader does not carry these states, so a fixture that expects no failure
+  // also passes for a reader that never looked at the signatures.
+  const expected: Record<string, SignatureState[]> = {
+    'positive-frozen-signed': ['valid'],
+    'positive-published-signed': ['valid', 'valid'],
+    'positive-review-signed': ['valid'],
+    'positive-frozen-manifest-projection': ['valid', 'valid'],
+    'positive-frozen-unbound-fields-edited': ['valid', 'valid'],
+    'positive-frozen-header-member-order': ['valid'],
+    'positive-frozen-scope-member-order': ['valid'],
+    'positive-frozen-layout-attested': ['valid'],
+    'positive-frozen-timestamp-unverifiable': ['valid'],
+    'positive-frozen-second-signature-not-valid': ['valid', 'invalid'],
+    'positive-review-signature-not-valid': ['invalid'],
+    'positive-review-signature-without-manifest': ['valid'],
+    'warn-frozen-signer-policy-absent': ['valid'],
+    'warn-published-signer-policy-absent': ['valid'],
+    'warn-review-required-signer-unsatisfied': ['valid'],
+    'integrity-error-signature-altered': ['invalid'],
+    'integrity-error-signature-for-another-document': ['invalid'],
+    'integrity-error-content-edited-after-signing': ['invalid'],
+    'integrity-error-metadata-edited-after-signing': ['invalid'],
+    'integrity-error-manifest-edited-after-signing': ['invalid'],
+    'integrity-error-state-edited-after-signing': ['invalid'],
+    'integrity-error-signer-not-trusted': ['untrusted'],
+    'integrity-error-signature-header-alg-none': ['invalid'],
+    'integrity-error-signature-header-b64-true': ['invalid'],
+    'integrity-error-signature-header-b64-omitted': ['invalid'],
+    'integrity-error-signature-header-crit-extra': ['invalid'],
+    'integrity-error-signature-header-signing-time-missing': ['invalid'],
+    'integrity-error-signature-header-signing-time-offset': ['invalid'],
+    'integrity-error-signature-header-signing-time-impossible': ['invalid'],
+    'integrity-error-signature-header-thumbprint-beside-did-key': ['invalid'],
+    'integrity-error-signature-header-two-credentials': ['invalid'],
+    'integrity-error-signature-key-type': ['invalid'],
+    'integrity-error-signature-der-encoded': ['invalid'],
+    'integrity-error-signature-all-zero': ['invalid'],
+    'integrity-error-signature-layout-missing': ['invalid'],
+    'integrity-error-signature-layout-hash-mismatch': ['invalid'],
+    'integrity-error-signature-scope-unknown-member': ['invalid'],
+    'integrity-error-signer-policy-empty': ['invalid'],
+    'reject-frozen-signature-without-manifest': ['valid'],
+    'reject-published-signature-without-manifest': ['valid'],
+    'reject-frozen-second-signature-without-manifest': ['valid', 'valid'],
+    'reject-frozen-required-signer-missing': ['valid'],
+    'reject-published-required-signer-missing': ['valid'],
+    'reject-frozen-required-signer-not-valid': ['valid', 'invalid'],
+    'reject-frozen-required-signer-not-trusted': ['valid', 'untrusted'],
+    'reject-frozen-required-signer-certificate': ['valid'],
+    'reject-frozen-required-signer-webauthn': ['valid'],
+  };
+  const got = Object.fromEntries(SIGNED_FIXTURES.flatMap((c) => {
+    const { signatures = [] } = verdictOf(c.recipe.entries);
+    return signatures.length === 0 ? [] : [[c.name, signatures.map((s) => s.state)]];
+  }));
+  assert.deepEqual(got, expected);
+});
+
+test('a signature of the signed fixtures verifies unless its case says otherwise', () => {
+  // A fixture for another defect proves nothing where the signature is bad as well.
+  const signers = new Map<unknown, (typeof TEST_SIGNERS)[keyof typeof TEST_SIGNERS]>(Object.values(TEST_SIGNERS).map((s) => [s.did, s]));
+  const failing = SIGNED_FIXTURES.flatMap((c) => {
+    const text = c.recipe.entries.find((e) => e.name === 'security/signatures.json')?.text;
+    let entries: Array<{ protected: string; signature: string; scope: unknown }>;
+    try {
+      entries = (JSON.parse(text ?? '{}') as { signatures?: typeof entries }).signatures ?? [];
+    } catch {
+      return [];
+    }
+    return entries.filter((e) => e.protected !== undefined).flatMap((e, i) => {
+      const { jwk } = signers.get(decodeProtectedHeader(e.protected).kid) as (typeof TEST_SIGNERS)['alice'];
+      const key = createPublicKey({ key: jwk, format: 'jwk' });
+      const verifies = verify(jwk.kty === 'EC' ? 'sha256' : null, Buffer.from(jwsSigningInput(e.protected, e.scope)), { key, dsaEncoding: 'ieee-p1363' }, Buffer.from(e.signature, 'base64url'));
+      return verifies ? [] : [`${c.name} ${i}`];
+    });
+  });
+  assert.deepEqual(failing.sort(), [
+    'integrity-error-signature-all-zero 0', 'integrity-error-signature-altered 0', 'integrity-error-signature-der-encoded 0',
+    'positive-frozen-second-signature-not-valid 1', 'positive-review-signature-not-valid 0', 'reject-frozen-required-signer-not-valid 1',
+  ]);
+});
+
+/** A frozen document that requires alice, as the signature check sees it. */
+const signedDocument = (overrides: Partial<SignedDocument> = {}, manifestOverrides: Record<string, unknown> = {}): SignedDocument => {
+  const m = {
+    cdx: '0.1', id: WRONG_HASH, state: 'frozen', content: { path: 'content/document.json', hash: WRONG_HASH },
+    signaturePolicy: { requiredSigners: [{ did: TEST_SIGNERS.alice.did }] }, ...manifestOverrides,
+  };
+  return { manifest: m, manifestText: JSON.stringify(m), file: undefined, fileUnobtained: false, documentId: 'match', checkFile: () => 'match', trustedDids: PINNED, ...overrides };
+};
+const signatureBy = (doc: SignedDocument, header: Record<string, unknown> = {}, scope: Record<string, unknown> = {}, signer: typeof TEST_SIGNERS.alice = TEST_SIGNERS.alice): Record<string, unknown> => {
+  const protectedHeader = encodeProtectedHeader({ alg: 'ES256', b64: false, crit: ['b64'], kid: signer.did, sigT: '2025-01-15T10:00:00Z', ...header });
+  const signedScope = { documentId: doc.manifest.id, manifest: projectManifest(doc.manifestText), ...scope };
+  return { id: 's', protected: protectedHeader, signature: signer.sign(jwsSigningInput(protectedHeader, signedScope)).toString('base64url'), scope: signedScope };
+};
+const verdictWith = (doc: SignedDocument, ...signatures: unknown[]): SignatureVerdict => signatureVerdict({ ...doc, file: { signatures } });
+const statesWith = (doc: SignedDocument, ...signatures: unknown[]): string[] => verdictWith(doc, ...signatures).signatures.map((s) => s.state);
+const reported = (v: SignatureVerdict): [string[], string[]] => [v.signatures.map((s) => s.state), v.codes];
+
+test('a signature whose scope the reader cannot check is no failure of the document', () => {
+  // State Machine section 5.4.2, note 1.
+  const doc = signedDocument({ documentId: 'indeterminate' });
+  const good = signatureBy(doc);
+  assert.deepEqual(reported(verdictWith(doc, good)), [['unknown'], []]);
+  assert.deepEqual(reported(verdictWith(doc)), [[], [NONE_VALID, UNSATISFIED]], 'no signature at all');
+  assert.deepEqual(reported(verdictWith(doc, { ...good, signature: 'AAAA' })), [['invalid'], [NONE_VALID, UNSATISFIED]], 'a signature proven false');
+  const two = signedDocument({ documentId: 'indeterminate' }, { signaturePolicy: { requiredSigners: [{ did: TEST_SIGNERS.alice.did }, { did: TEST_SIGNERS.bob.did }] } });
+  assert.deepEqual(reported(verdictWith(two, signatureBy(two))), [['unknown'], [UNSATISFIED]], 'a required signer that no signature names');
+  assert.deepEqual(reported(verdictWith(doc, signatureBy(doc, {}, {}, TEST_SIGNERS.mallory))), [['untrusted'], [NONE_VALID, UNSATISFIED]], 'a signer that the reader does not trust');
+  assert.deepEqual(signatureVerdict(signedDocument({ fileUnobtained: true })).codes, [], 'a signatures file that cannot be decompressed');
+});
+
+test('a part of a signed document that the reader cannot decompress is no failure', () => {
+  const compressed = (fixture: string, part: string): ZipEntryRecipe[] => {
+    const { recipe } = SIGNED_FIXTURES.find((c) => c.name === fixture) as (typeof SIGNED_FIXTURES)[number];
+    assert.ok(recipe.entries.some((e) => e.name === part), part);
+    return recipe.entries.map((e) => (e.name === part ? { ...e, methodCodeOverride: 93 } : e));
+  };
+  const cases: Array<[string, string, SignatureState[]]> = [
+    ['positive-frozen-signed', 'content/document.json', ['unknown']],
+    ['positive-frozen-signed', 'metadata/dublin-core.json', ['unknown']],
+    ['positive-frozen-signed', 'security/signatures.json', []],
+    ['positive-frozen-manifest-projection', 'assets/images/index.json', ['valid', 'valid']],
+    ['positive-frozen-layout-attested', 'presentation/layouts/letter.json', ['unknown']],
+  ];
+  for (const [fixture, part, states] of cases) {
+    assert.deepEqual(withoutZstandard(compressed(fixture, part)), { codes: [], states }, `${fixture}, ${part}`);
+  }
+});
+
+/** The signed document `name` with `parts` in place of its own, and a file for each part that it does not have. */
+const signedWith = (name: string, parts: Record<string, string | null>): ZipEntryRecipe[] => {
+  const { recipe } = SIGNED_FIXTURES.find((c) => c.name === name) as (typeof SIGNED_FIXTURES)[number];
+  const own = recipe.entries.map((e) => String(e.name));
+  return [
+    ...recipe.entries.filter((e) => parts[String(e.name)] !== null).map((e) => ({ ...e, text: parts[String(e.name)] ?? e.text })),
+    ...Object.entries(parts).flatMap(([part, text]) => (text === null || own.includes(part) ? [] : [{ name: part, text }])),
+  ];
+};
+const statesOf = (v: DocumentVerdict): string[] | undefined => v.signatures?.map((s) => s.state);
+const codesOf = (v: DocumentVerdict): string[] => [...new Set(v.findings.map((f) => f.code))].sort();
+
+test('an asset index that the content does not need leaves the signatures valid', () => {
+  for (const [index, code] of [[null, 'CDX-E-PART-MISSING-BOUND'], ['{', 'CDX-E-ASSET-INDEX-UNUSABLE']] as const) {
+    const v = verdictOf(signedWith('positive-frozen-manifest-projection', { 'assets/images/index.json': index }));
+    assert.deepEqual([statesOf(v), codesOf(v)], [['valid', 'valid'], [code]]);
+  }
+});
+
+test('no signature is valid where the content refers to an asset whose index is missing', () => {
+  const content = '{"version":"0.1","blocks":[{"type":"image","src":"assets/images/fig1.svg","alt":"A figure"}]}';
+  const v = verdictOf(signedWith('positive-frozen-manifest-projection', { 'assets/images/index.json': null, 'content/document.json': content }));
+  assert.deepEqual(statesOf(v), ['invalid', 'invalid']);
+  assert.ok(!codesOf(v).some((code) => ['CDX-E-ASSET-REFERENCE-DANGLING', 'CDX-E-DOCUMENT-ID-MISMATCH', 'CDX-E-DOCUMENT-ID-UNCOMPUTABLE'].includes(code)), codesOf(v).join(', '));
+});
+
+test('a defect that leaves no document ID is told apart from a part that the reader cannot obtain', () => {
+  const { text: manifestText } = signedWith('positive-frozen-manifest-projection', {})[0];
+  const image = (src: string): string => JSON.stringify({ version: '0.1', blocks: [{ type: 'image', src, alt: 'x' }] });
+  const [content, metadata, images] = ['content/document.json', 'metadata/dublin-core.json', 'assets/images/index.json'];
+  const statesWithout = (part: string, parts: Record<string, string | null>): string[] | undefined => {
+    const entries = signedWith('positive-frozen-manifest-projection', parts);
+    return withoutZstandard(entries.map((e) => (e.name === part ? { ...e, methodCodeOverride: 93 } : e))).states;
+  };
+  const reserved = '{"version":"0.1","blocks":[{"type":"paragraph","children":[{"type":"text","value":"x","id":"b0"}]}]}';
+  assert.deepEqual(statesWithout(images, { [content]: image('assets/images/fig1.svg') }), ['unknown', 'unknown'], 'an asset of the category');
+  const defects: Array<[string, string, Record<string, string | null>]> = [
+    ['a reserved name', images, { [content]: reserved }],
+    ['an asset that another category does not have', images, { [content]: image('assets/embeds/none.svg') }],
+    ['an asset of an undeclared category', images, { [content]: image('assets/other/none.svg') }],
+    ['no metadata', images, { [metadata]: null }],
+    ['metadata that is not JSON', images, { [metadata]: '{' }],
+    ['no metadata, and content that cannot be read', content, { [metadata]: null }],
+    ['no content', metadata, { [content]: null }],
+    ['content that is not JSON', metadata, { [content]: '{' }],
+  ];
+  for (const [name, part, parts] of defects) assert.deepEqual(statesWithout(part, parts), ['invalid', 'invalid'], name);
+
+  // The signature covers the malformed ID, so nothing else about it is wrong.
+  const manifest = { ...(JSON.parse(manifestText as string) as Record<string, unknown>), id: 'garbage' };
+  const malformed = JSON.stringify(manifest);
+  const signatures = [signatureBy(signedDocument({ manifest, manifestText: malformed }))];
+  const parts = { 'manifest.json': malformed, 'security/signatures.json': JSON.stringify({ version: '0.1', signatures }) };
+  assert.deepEqual(statesWithout(content, parts), ['invalid'], 'a malformed ID');
+  assert.deepEqual(statesWithout(images, { ...parts, [content]: image('assets/images/fig1.svg') }), ['invalid'], 'a malformed ID, and an asset of the category');
+});
+
+test('a file that a scope attests is hashed as it is stored', () => {
+  const signed = JSON.parse(signedWith('positive-frozen-signed', {})[0].text as string) as Record<string, unknown>;
+  const doc = signedDocument({}, signed);
+  const path = 'presentation/layouts/letter.json';
+  const sha256Of = (text: string): string => hashBytes('sha256', Buffer.from(text, 'utf8'));
+  const attested = (stored: string, hash: string): DocumentVerdict => verdictOf(signedWith('positive-frozen-signed', {
+    [path]: stored,
+    'security/signatures.json': JSON.stringify({ version: '0.1', signatures: [1, 2].map(() => signatureBy(doc, {}, { layouts: { [path]: hash } })) }),
+  }));
+  for (const stored of ['not JSON', '{"a":1,"a":2}']) assert.deepEqual(statesOf(attested(stored, sha256Of(stored))), ['valid', 'valid'], stored);
+  assert.deepEqual(statesOf(attested('not JSON', sha256Of('other'))), ['invalid', 'invalid']);
+  const uncheckable = attested('not JSON', `blake3:${'0'.repeat(64)}`);
+  assert.deepEqual([statesOf(uncheckable), codesOf(uncheckable).filter((code) => code.includes('SIGN'))], [['unknown', 'unknown'], []]);
+});
+
+test('no signature is valid on a document whose ID a defect leaves uncomputable', () => {
+  const [signed] = SIGNED_FIXTURES;
+  const v = verdictOf(signed.recipe.entries.filter((e) => e.name !== 'metadata/dublin-core.json'));
+  assert.deepEqual(v.signatures?.map((s) => s.state), ['invalid']);
+});
+
+test('a signatures file at an unsafe path is not used', () => {
+  const [signed] = SIGNED_FIXTURES;
+  const moved = signed.recipe.entries.map((e) =>
+    e.name === 'security/signatures.json' ? { ...e, name: 'a b.json' } : { ...e, text: e.text?.replace('security/signatures.json', 'a b.json') });
+  const v = verdictOf(moved);
+  assert.deepEqual([v.signatures, new Set(v.findings.map((f) => f.code))], [[], new Set([NONE_VALID, UNSATISFIED, 'CDX-E-MANIFEST-PATH-TRAVERSAL'])]);
+});
+
+test('a signer policy that is malformed is reported once, and no signature covers it', () => {
+  const good = signatureBy(signedDocument());
+  const doc = signedDocument({}, { signaturePolicy: { requiredSigners: [] } });
+  assert.deepEqual(reported(verdictWith(doc, good)), [['invalid'], ['CDX-E-MANIFEST-REQUIRED-SIGNER-SET-INVALID', NONE_VALID]]);
+});
+
+test('a certificate or WebAuthn signer that the reader cannot check is matched by its own kind of entry', () => {
+  const { alice, bob } = TEST_SIGNERS;
+  const thumbprint = jwkThumbprint(alice.jwk);
+  const certificate = { kid: undefined, x5c: ['MIIB'], 'x5t#S256': thumbprint };
+  const webauthn = (doc: SignedDocument, publicKey: unknown): Record<string, unknown> => {
+    const { id, scope } = signatureBy(doc);
+    return { id, scope, webauthn: { algorithm: 'ES256', publicKey } };
+  };
+  const requiring = (signer: Record<string, string>): SignedDocument =>
+    signedDocument({ documentId: 'indeterminate' }, { signaturePolicy: { requiredSigners: [signer] } });
+  for (const kind of ['x5tS256', 'jkt']) {
+    const doc = requiring({ [kind]: thumbprint });
+    assert.deepEqual(verdictWith(doc, signatureBy(doc, certificate)).codes, kind === 'x5tS256' ? [] : [UNSATISFIED], kind);
+    assert.deepEqual(verdictWith(doc, webauthn(doc, alice.jwk)).codes, kind === 'jkt' ? [] : [UNSATISFIED], kind);
+  }
+  const doc = requiring({ jkt: thumbprint });
+  for (const other of [bob.jwk, {}, 'x']) assert.deepEqual(verdictWith(doc, webauthn(doc, other)).codes, [UNSATISFIED]);
+});
+
+test('a credential that this reader cannot evaluate is no valid signature where the scope can be checked', () => {
+  const doc = signedDocument();
+  const { alice } = TEST_SIGNERS;
+  const headers = {
+    'a certificate': { kid: undefined, x5c: ['MIIB'], 'x5t#S256': jwkThumbprint(alice.jwk) },
+    'did:web': { kid: 'did:web:example.com', jkt: jwkThumbprint(alice.jwk) },
+    'did:jwk': { kid: didJwk(alice.jwk) },
+    'a did:key of an unknown kind': { kid: 'did:key:zUnknown' },
+  };
+  for (const [name, header] of Object.entries(headers)) {
+    assert.deepEqual(reported(verdictWith(doc, signatureBy(doc, header))), [['unknown'], [NONE_VALID, UNSATISFIED]], name);
+  }
+  const { id, scope } = signatureBy(doc);
+  assert.deepEqual(reported(verdictWith(doc, { id, scope, webauthn: { algorithm: 'ES256', publicKey: alice.jwk } })), [['unknown'], [NONE_VALID, UNSATISFIED]]);
+});
+
+test('an entry of the wrong shape is an invalid signature', () => {
+  const doc = signedDocument();
+  const good = signatureBy(doc);
+  assert.deepEqual(reported(verdictWith(doc, good)), [['valid'], []]);
+  const { protected: _, ...noHeader } = good;
+  const shapes = [null, 'x', {}, { ...good, scope: undefined }, { ...good, webauthn: {} }, { id: 's', scope: good.scope }, noHeader, { ...good, signature: 7 }, { ...good, signature: '!' }, { ...good, protected: 'e30' }, { ...good, protected: '!' }, signatureBy(doc, { sigT: '2025-13-01T10:00:00Z' })];
+  for (const shape of shapes) assert.deepEqual(verdictWith(doc, shape).signatures.map((s) => s.state), ['invalid'], JSON.stringify(shape));
+});
+
+test('a layout that a scope attests has to be stored with its hash', () => {
+  const doc = signedDocument();
+  const attesting = (layouts: unknown): Record<string, unknown> => signatureBy(doc, {}, { layouts });
+  const state = (layouts: unknown, checkFile: SignedDocument['checkFile'] = () => 'match'): string => verdictWith({ ...doc, checkFile }, attesting(layouts)).signatures[0].state;
+  const layouts = { 'a.json': WRONG_HASH, 'b.json': WRONG_HASH };
+  assert.equal(state(layouts), 'valid');
+  assert.equal(state(layouts, (name) => (name === 'a.json' ? 'match' : 'mismatch')), 'invalid');
+  assert.equal(state(layouts, (name) => (name === 'a.json' ? 'indeterminate' : 'match')), 'unknown');
+  assert.equal(state(layouts, (name) => (name === 'a.json' ? 'indeterminate' : 'mismatch')), 'invalid');
+  assert.equal(state({ 'a.json': 'sha256:0' }), 'invalid');
+  const elsewhere = { ...doc, documentId: 'mismatch' as const, checkFile: () => 'indeterminate' as const };
+  assert.equal(verdictWith(elsewhere, attesting(layouts)).signatures[0].state, 'invalid');
+  const missigned = { ...attesting(layouts), signature: 'AAAA' };
+  assert.equal(verdictWith({ ...doc, checkFile: () => 'indeterminate' }, missigned).signatures[0].state, 'invalid');
+  assert.deepEqual(verdictWith({ ...doc, checkFile: () => 'indeterminate' }, attesting(layouts)).codes, []);
+  for (const malformed of [['a.json'], [], null, 7]) assert.equal(state(malformed), 'invalid', JSON.stringify(malformed));
+});
+
+test('a document ID whose algorithm the reader does not have leaves the signatures unknown', () => {
+  const [signed] = SIGNED_FIXTURES;
+  const stored = JSON.parse(signed.recipe.entries[0].text as string) as Record<string, unknown>;
+  // The BLAKE3 digest of the canonical form whose SHA-256 digest is the ID of the fixture.
+  const doc = signedDocument({}, { ...stored, id: 'blake3:d9ddec027c4b3fe7a6a60aaa484198451065a7c86d029351215363c8edac025c' });
+  const files: Record<string, string> = {
+    'manifest.json': doc.manifestText,
+    'security/signatures.json': JSON.stringify({ version: '0.1', signatures: [signatureBy(doc)] }),
+  };
+  const v = verdictOf(signed.recipe.entries.map((e) => ({ ...e, text: files[String(e.name)] ?? e.text })));
+  assert.deepEqual(v.signatures?.map((s) => s.state), ['unknown']);
+  assert.deepEqual(v.findings, []);
+});
+
+test('a reader without the security extension reports a locked document that has no signatures file', () => {
+  // State Machine section 5.4.2, note 1.
+  const edited = (edit: (m: Record<string, unknown>) => void, file: string | null | undefined, support = SUPPORT): string[] => {
+    const manifest = JSON.parse(signedWith('positive-frozen-signed', {})[0].text as string) as Record<string, unknown>;
+    manifest.extensions = [{ id: 'cdx.security', version: '0.1', required: false }];
+    edit(manifest);
+    const parts = signedWith('positive-frozen-signed', { 'manifest.json': JSON.stringify(manifest), ...(file === undefined ? {} : { 'security/signatures.json': file }) });
+    const v = verdictOf(parts, support);
+    assert.equal(v.signatures, undefined);
+    return codesOf(v).filter((code) => code !== 'CDX-E-EXTENSION-OPTIONAL-UNSUPPORTED');
+  };
+  const nothing = (): void => {};
+  assert.deepEqual(edited(nothing, undefined), []);
+  assert.deepEqual(edited(nothing, '{"version":"0.1","signatures":[]}'), [], 'a file that the reader does not read');
+  assert.deepEqual(edited(nothing, '{'), [], 'a file that the reader does not read');
+  const later = (m: Record<string, unknown>): void => { m.extensions = [{ id: 'cdx.security', version: '1.0', required: false }]; };
+  assert.deepEqual(edited(later, '{"version":"1.0","signatures":[]}', SIGNED_SUPPORT), [], 'a later major version in both places');
+  assert.deepEqual(edited(nothing, null), ['CDX-E-PART-MISSING-UNBOUND', NONE_VALID]);
+  assert.deepEqual(edited((m) => { delete m.security; }, undefined), [NONE_VALID]);
+  assert.deepEqual(edited((m) => { m.state = 'published'; delete m.security; }, null), [NONE_VALID]);
+  assert.deepEqual(edited((m) => { delete m.extensions; delete m.security; }, null), [NONE_VALID]);
+  assert.deepEqual(edited((m) => { m.state = 'review'; delete m.security; }, null), []);
+});
+
+test('a scope that is nested too deeply is an invalid signature', () => {
+  const doc = signedDocument();
+  const { scope, ...good } = signatureBy(doc);
+  const nested = JSON.parse('['.repeat(20000) + ']'.repeat(20000)) as unknown;
+  for (const deep of [{ manifest: nested }, { layouts: { 'a.json': nested } }, { other: nested }]) {
+    assert.deepEqual(statesWith(doc, { ...good, scope: { ...(scope as object), ...deep } }), ['invalid']);
+  }
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

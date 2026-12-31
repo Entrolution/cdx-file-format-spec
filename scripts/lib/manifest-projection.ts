@@ -70,6 +70,7 @@ import {
   CanonicalizationError,
 } from './canonicalize.js';
 import { CONFIG_SLOTS } from './config-slots.js';
+import type { RequiredSigner } from './signature-set.js';
 
 /** Semantic-version pattern for `cdx` and extension/presentation versions. */
 const VERSION_PATTERN = /^\d+\.\d+$/;
@@ -139,6 +140,25 @@ function projectRequiredSigner(entry: unknown): Record<string, unknown> {
     throw new CanonicalizationError(`requiredSigners ${kind} is malformed for its identity kind`, 'CDX-E-MANIFEST-REQUIRED-SIGNER-ID-MALFORMED');
   }
   return { [kind]: value };
+}
+
+/** The projected form of a declared `manifest.signaturePolicy` (Security Extension section 9.7). */
+export function projectSignaturePolicy(policy: unknown): { requiredSigners: RequiredSigner[] } {
+  if (!isPlainObject(policy)) {
+    throw new CanonicalizationError('manifest.signaturePolicy must be an object');
+  }
+  const required = policy.requiredSigners;
+  if (!Array.isArray(required) || required.length === 0) {
+    throw new CanonicalizationError('manifest.signaturePolicy.requiredSigners must be a non-empty array', 'CDX-E-MANIFEST-REQUIRED-SIGNER-SET-INVALID');
+  }
+  const items = required.map((entry) => projectRequiredSigner(entry));
+  items.sort(byJcs);
+  for (let i = 1; i < items.length; i++) {
+    if (jcsOf(items[i]) === jcsOf(items[i - 1])) {
+      throw new CanonicalizationError('duplicate manifest.signaturePolicy.requiredSigners entry', 'CDX-E-MANIFEST-REQUIRED-SIGNER-DUPLICATE');
+    }
+  }
+  return { requiredSigners: items as RequiredSigner[] };
 }
 
 /**
@@ -495,22 +515,7 @@ export function projectManifest(manifestText: string): Record<string, unknown> {
   // expressible; an absent policy is omitted (a document with no policy has no
   // set integrity — surfaced as a verifier-side warning, §3.12, not bound here).
   if (manifest.signaturePolicy !== undefined && manifest.signaturePolicy !== null) {
-    const policy = manifest.signaturePolicy;
-    if (!isPlainObject(policy)) {
-      throw new CanonicalizationError('manifest.signaturePolicy must be an object');
-    }
-    const required = policy.requiredSigners;
-    if (!Array.isArray(required) || required.length === 0) {
-      throw new CanonicalizationError('manifest.signaturePolicy.requiredSigners must be a non-empty array', 'CDX-E-MANIFEST-REQUIRED-SIGNER-SET-INVALID');
-    }
-    const items = required.map((entry) => projectRequiredSigner(entry));
-    items.sort(byJcs);
-    for (let i = 1; i < items.length; i++) {
-      if (jcsOf(items[i]) === jcsOf(items[i - 1])) {
-        throw new CanonicalizationError('duplicate manifest.signaturePolicy.requiredSigners entry', 'CDX-E-MANIFEST-REQUIRED-SIGNER-DUPLICATE');
-      }
-    }
-    projection.signaturePolicy = { requiredSigners: items };
+    projection.signaturePolicy = projectSignaturePolicy(manifest.signaturePolicy);
   }
 
   // --- extension config file references (optional) — bind their hashes ---------

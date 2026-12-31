@@ -15,18 +15,19 @@
 | `capabilities.json` | The catalogue of capability keys an adapter declares support for. `core` is mandatory; optional capabilities scope the cases that require them. |
 | `vectors/` | Portable known-answer vectors (`vectors/*.json`), validated by `vectors/vectors.schema.json`. The source of truth for the Level-0 track. |
 | `report.schema.json` | Schema for the JSON an adapter writes to stdout under the file-based protocol. |
-| `oracles/` | Independent oracle tools that derive vector expectations without this repository's own libraries, so the vectors cannot silently snapshot the code under test. `oracles/canonicalize_oracle.py` (Python stdlib only) generates and re-verifies the `canonicalize` vectors' JCS bytes and digests; `check:canonicalize-oracle` runs it in CI. |
+| `oracles/` | Independent oracle tools that derive vector expectations without this repository's own libraries, so the vectors cannot silently snapshot the code under test. `oracles/canonicalize_oracle.py` (Python stdlib only) generates and re-verifies the `canonicalize` vectors' JCS bytes and digests; `check:canonicalize-oracle` runs it in CI. `oracles/archive_oracle.py` and `oracles/document_oracle.py` confirm that each fixture has the defect it claims. `oracles/signature_oracle.py` verifies the signatures of the signed fixtures; `check:signature-oracle` runs it over the published vectors for the manifest projection, the signature scope, the JWS signing input and multibase keys, and over `oracles/es256-known-answers.json`. |
+| `fixtures/` | Whole-document archives, each with a `case.json` that says what a reader has to report. Built by `scripts/build-fixtures.ts`. |
+| `trust/` | The test keys that the suite trusts. Their private keys are public; see `trust/README.md`. |
 | `errors.json` | The defect-code vocabulary — stable identifiers for defect classes, each carrying the specification clause it comes from and the load-time disposition the specification assigns. |
 | `errors.schema.json` | Schema for `errors.json`, enforced by `check:enumeration-coverage`. Lives here rather than in `schemas/` because everything in `schemas/` describes normative CDX structures. |
 
-The reference Level-0 adapter and the enforcing harness are repo-internal test
+The reference adapter and the enforcing harness are repo-internal test
 infrastructure: `scripts/conformance-reference-adapter.ts` (the worked example
 that wraps this repository's libraries) and `scripts/check-conformance.ts` (the
 `check:conformance` gate that self-tests the verdict engine and runs the
-reference adapter end-to-end over every published vector).
+reference adapter end-to-end over every published vector and fixture).
 
-Document fixtures, test trust material, and the Level-1/2 tracks arrive in later
-phases; `suite.json` records their status.
+`suite.json` records the status of each level.
 
 ## The Level-0 vector track
 

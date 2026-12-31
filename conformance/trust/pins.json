@@ -1,0 +1,14 @@
+{
+  "normative": false,
+  "$comment": "NON-NORMATIVE. The keys that the conformance suite trusts. Their private keys are public (README.md): never trust one of them outside this suite.",
+  "suite": "cdx-conformance",
+  "version": "0.1",
+  "trustedDids": [
+    "did:key:zDnaeuYgCopKTedgNfqvEsUCn4YLvB8rLMMkavVxi5YwaQ32Q",
+    "did:jwk:eyJjcnYiOiJQLTI1NiIsImt0eSI6IkVDIiwieCI6InNKcnhoZ1BtSXlmUTNCRV9OM2Q1UnBEQkE5Wjg2SVZtZ3NYTjg1Z19wY0UiLCJ5Ijoid0w4Zmx5amgzbHVpRlRyS2lhOFZsY3J5TXRCa2VmbDVNWDNKWVF4T1RSRSJ9",
+    "did:key:zDnaev8dxWUiWpyoXA9WLCQeC1SyNNu3byUpyocvyJvSrUR3N",
+    "did:jwk:eyJjcnYiOiJQLTI1NiIsImt0eSI6IkVDIiwieCI6InVVNG1tcGc1b1FwbTczekpCaG9Td0c0clZPT0VGRmNuWEtjdEZ3ZXo3cEUiLCJ5Ijoib0FDT056dVpXS0QySHdvbDJISkxrQkJaS3NrVTBIRTNYbS1LQ084YWZwTSJ9",
+    "did:key:z6Mkoxo4rx4knyJ9DYvHLdHsmnUELmfqPwdgzfDVgTwxJ288",
+    "did:jwk:eyJjcnYiOiJFZDI1NTE5Iiwia3R5IjoiT0tQIiwieCI6ImpVb2FOZXhMWVNUVlVIMzRwMXJ6aExuWDFDbWpZazMzSWNHdDliRXZDWmsifQ"
+  ]
+}

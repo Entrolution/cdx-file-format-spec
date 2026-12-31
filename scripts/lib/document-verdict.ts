@@ -48,8 +48,7 @@
  *   - reference resolution over the content tree (reference-resolver.ts): a dangling
  *     core anchor, a dangling extension-block target field, and a dangling extension
  *     cross-reference mark each WARN, and a duplicate id in the shared namespace is an
- *     INTEGRITY-ERROR in every state (Anchors & References §7.2) — the one such ceiling
- *     this layer can assign before B2/B3, because it does not vary by state;
+ *     INTEGRITY-ERROR in every state (Anchors & References §7.2);
  *   - out-of-hash annotation parts: unparseable WARNs, and an anchor pointing at no
  *     content id WARNs, both state-invariantly.
  * SCOPE (B1b-3b-2, Tier 3 part 3): the hash-BOUND material outside the content part —
@@ -114,12 +113,14 @@ import {
   collectBibliographyIds,
   collectGlossaryIds,
   collectFootnoteTargets,
+  RESOLVER_CODE,
   type SemanticNamespaces,
   type AnchorTarget,
 } from './reference-resolver.js';
-import { verifyAssetIndexes } from './asset-index.js';
+import { derivedIndexPath, hashOrNull, remember, verifyAssetIndexes } from './asset-index.js';
 import { resolveVerdict, type LayerVerdict, type VerdictFinding } from './verdict.js';
 import { classifyContent, supportedVocabulary, checkContentRoot, type ContentVocabulary } from './content-classifier.js';
+import { SIGNATURE_CODE, signatureVerdict, type Check, type SignatureReport } from './signature-verdict.js';
 import type { ArchiveResult } from './zip-reader.js';
 
 /** Document-layer defect codes this mapper assigns (registered in errors.json). */
@@ -228,7 +229,10 @@ function dublinCoreDefect(dublinCore: Record<string, unknown>): DublinCoreDefect
 }
 
 export type { VerdictFinding };
-export type DocumentVerdict = LayerVerdict;
+export interface DocumentVerdict extends LayerVerdict {
+  /** The state of each signature, where the reader looked at the signatures. */
+  signatures?: SignatureReport[];
+}
 
 /**
  * The reader's support envelope: the single major version it implements, the
@@ -240,6 +244,8 @@ export interface ReaderSupport {
   major: number;
   minor: number;
   extensions: ReadonlyMap<string, number>;
+  /** The self-certifying DIDs that the reader's configuration pins (Security Extension §3.11). */
+  trustedDids: ReadonlySet<string>;
 }
 
 /** The major version a version string starts with, or null if it starts with none. */
@@ -501,10 +507,10 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
   // document hash nor in the manifest projection, so a missing target degrades a layer
   // rather than impugning integrity — WARNING in every state. The hash-BOUND references
   // (a presentation layer, an asset index) are a different row and arrive in B1b-3b-2.
-  // `security.{signatures,encryption}` are path-only too, but belong with B2's trust
-  // material rather than here.
+  // `security.encryption` is path-only too, and this reader does not support encryption.
   const collaboration = isPlainObject(manifest.collaboration) ? manifest.collaboration : undefined;
   const phantoms = isPlainObject(manifest.phantoms) ? manifest.phantoms : undefined;
+  const security = isPlainObject(manifest.security) ? manifest.security : undefined;
   // `metadata.custom` is an open map of path references (manifest schema: "Custom
   // metadata references"), so its values are path-only references like the named ones.
   const customMetadata = isPlainObject(metadata) && isPlainObject(metadata.custom) ? Object.values(metadata.custom) : [];
@@ -515,6 +521,7 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
     collaboration?.comments,
     collaboration?.changes,
     phantoms?.clusters,
+    security?.signatures,
   ].filter((ref): ref is string => typeof ref === 'string' && !unsafePaths.has(ref));
   for (const ref of unboundRefs) {
     if (!hasEntry(archive.entries, ref)) add(CODE.PART_MISSING_UNBOUND);
@@ -529,9 +536,6 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
   // whose content part is missing still has verifiable asset hashes.
   const assetResult = verifyAssetIndexes(manifest, archive.entries, bytes, load);
   for (const f of assetResult.findings) add(f.code);
-  // Every asset-dependent check downstream is suspended when ANY declared category failed
-  // to load: the recompute would otherwise run over a partial asset map and manufacture a
-  // spurious id mismatch, exactly as it would over an empty Dublin Core basis.
   const assetsResolvable = assetResult.unresolvable.size === 0 && assetResult.assetMap !== null;
   /** The map for the categories that DID load — enough to resolve their own references. */
   const assetMap = assetResult.assetMap ?? new Map<string, string>();
@@ -549,6 +553,15 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
    * packaged href keys alike, so the walk over-merges and can only MISS a collision.
    */
   const trustedAssetMap = assetsResolvable ? assetMap : undefined;
+
+  // The recomputed document ID against the declared one, for the signatures below. Until it is
+  // recomputed it is a mismatch, as for a document that a defect leaves without an ID (Security
+  // Extension §3.7 step 1), or indeterminate where this reader cannot decompress a part that it needs.
+  const contentStatus = load(core.content.path).status;
+  const metadataUnobtainable = !dcResolvable && typeof dcRef === 'string' && load(dcRef).status === 'unobtainable';
+  const hasNoId =
+    !isValidContentHash(manifest.id) || contentStatus === 'absent' || contentStatus === 'defect' || (!dcResolvable && !metadataUnobtainable);
+  let documentId: Check = !hasNoId && (contentStatus === 'unobtainable' || metadataUnobtainable) ? 'indeterminate' : 'mismatch';
 
   // --- Extension config-slot side files: presence + hash (§5.4.2) ------------
   // The projection's own walk (Security Extension §9.7), so this check and the signature
@@ -747,28 +760,37 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
       }
 
       // Document-ID mismatch (§5.4.2 same row; §4.4/§6.3), not state-gated: a draft carrying
-      // a real, stale id is still a WARNING. Metadata and asset hashes enter the id
-      // (§4.3.1), so while either cannot be loaded the id is indeterminate, and comparing
-      // against a substitute basis would manufacture a mismatch.
-      if (dcResolvable && assetsResolvable) {
+      // a real, stale id is still a WARNING. Metadata enters the id (§4.3.1), so while it cannot
+      // be loaded, comparing against a substitute basis would manufacture a mismatch. An asset
+      // enters the id only where the content refers to it, and a reference into a category that
+      // is not given here stops the canonicalization.
+      if (dcResolvable) {
+        const loaded = JSON.stringify({ assets: Object.fromEntries(Object.keys(assetResult.indexTexts).map((category) => [category, {}])) });
         // Canonicalized whether or not there is a declared id to compare: content that cannot
         // be canonicalized has no document ID in any state. Only the first failure surfaces
         // here; a defect that has its own scan above does not depend on this.
         let canonical: string | null = null;
         try {
-          canonical = jcsOf(canonicalContent({ manifest: m.text, content: c.text, dublinCore, assetIndexes: assetResult.indexTexts }));
+          canonical = jcsOf(canonicalContent({ manifest: loaded, content: c.text, dublinCore, assetIndexes: assetResult.indexTexts }));
         } catch (err) {
           if (!(err instanceof CanonicalizationError)) throw err;
-          add(err.code ?? CODE.DOCUMENT_ID_UNCOMPUTABLE);
+          if (assetsResolvable || err.code !== RESOLVER_CODE.ASSET_REFERENCE_DANGLING) {
+            add(err.code ?? CODE.DOCUMENT_ID_UNCOMPUTABLE);
+          } else if (!hasNoId) {
+            const unobtainable = new Set([...assetResult.unresolvable].filter((category) => load(derivedIndexPath(category)).status === 'unobtainable'));
+            if (resolveAssetReferences(c.value, assetMap, unobtainable).length === 0) documentId = 'indeterminate';
+          }
         }
         if (canonical !== null && isValidContentHash(manifest.id)) {
           try {
             const recomputed = hashBytes(algorithmOf(manifest.id), Buffer.from(canonical, 'utf8'));
-            if (recomputed !== manifest.id) add(CODE.DOCUMENT_ID_MISMATCH);
+            documentId = recomputed === manifest.id ? 'match' : 'mismatch';
+            if (documentId === 'mismatch') add(CODE.DOCUMENT_ID_MISMATCH);
           } catch (err) {
             // An id algorithm this runtime cannot compute is a limit of the reader, not a
             // defect of the document.
             if (!(err instanceof CanonicalizationError)) throw err;
+            documentId = 'indeterminate';
           }
         }
       }
@@ -878,6 +900,7 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
   // double-report one defect under two codes.
   outOfHashPaths.delete('manifest.json');
   outOfHashPaths.delete(core.content.path);
+  if (!supported.has('cdx.security') && typeof security?.signatures === 'string') outOfHashPaths.delete(security.signatures); // §5.4.2 note 1
 
   // ANCHOR resolution is scoped more tightly than the unparseable check. The unparseable
   // row applies to any out-of-hash data part, but only an ANNOTATION layer anchors into
@@ -928,5 +951,36 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
     if (p.status === 'defect' && p.code === CODE.PART_DUPLICATE_KEYS) add(p.code);
   }
 
-  return resolveVerdict(codes);
+  // --- Signatures (Security Extension §3.7, State Machine §5.4.2) -------------
+  const signaturesPath = typeof security?.signatures === 'string' && !unsafePaths.has(security.signatures) ? security.signatures : undefined;
+  if (!supported.has('cdx.security')) {
+    const locked = manifest.state === 'frozen' || manifest.state === 'published';
+    const stored = typeof security?.signatures === 'string' && hasEntry(archive.entries, security.signatures);
+    if (locked && !stored) add(SIGNATURE_CODE.NONE_VALID); // §5.4.2 note 1
+    return resolveVerdict(codes);
+  }
+  const signaturesPart = signaturesPath !== undefined && !setAside.has(signaturesPath) ? load(signaturesPath) : undefined;
+  // Each file is hashed once per algorithm: any number of signatures can name it (Container Format §5.3).
+  const digestsOf = remember((path) => {
+    const part = load(path);
+    const stored = part.status === 'ok' || part.status === 'defect' ? part.bytes : undefined;
+    return remember((algorithm) => (stored === undefined ? undefined : hashOrNull(algorithm, stored)));
+  });
+  const checkFile = (path: string, hash: string): Check => {
+    if (load(path).status === 'unobtainable') return 'indeterminate';
+    const digest = digestsOf(path)(algorithmOf(hash));
+    if (digest === null) return 'indeterminate';
+    return digest === hash ? 'match' : 'mismatch';
+  };
+  const signed = signatureVerdict({
+    manifest,
+    manifestText: m.text,
+    file: signaturesPart?.status === 'ok' ? signaturesPart.value : undefined,
+    fileUnobtained: signaturesPart?.status === 'unobtainable',
+    documentId,
+    checkFile,
+    trustedDids: support.trustedDids,
+  });
+  for (const code of signed.codes) add(code);
+  return { ...resolveVerdict(codes), signatures: signed.signatures };
 }

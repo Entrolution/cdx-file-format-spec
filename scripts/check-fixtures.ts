@@ -23,8 +23,10 @@
  *      malformation is actually present in the committed bytes.
  *   8. Independent document oracle: document_oracle.py does the same for the part layer,
  *      and its selftest proves its clean-case guards refuse what they check for.
- *   9. Extension scoping: a fixture whose expectation the reader misses without an extension
- *      requires that extension, so an adapter that does not declare it skips the case.
+ *   9. Trusted keys: trust/pins.json lists the test keys that the suite means to trust.
+ *  10. Capability scoping: a fixture whose expectation the reader misses without an extension, or
+ *      without the trusted keys, requires that capability, so an adapter that does not declare it
+ *      skips the case.
  *
  * Plus one unnumbered check between 3 and 4: every authored disposition interval is
  * well-formed (atLeast <= atMost), which the case schema does not constrain.
@@ -33,7 +35,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { execFileSync } from 'child_process';
-import { isValidContentHash, algorithmOf, hashBytes, CanonicalizationError } from './lib/canonicalize.js';
+import { isValidContentHash, algorithmOf, hashBytes, jcsOf, CanonicalizationError } from './lib/canonicalize.js';
 import { isFileReference } from './lib/manifest-projection.js';
 import { createAjv } from './lib/ajv-utils.js';
 import { FIXTURE_CORPUS, caseJson } from './lib/fixture-corpus.js';
@@ -45,6 +47,9 @@ import { CLASSIFIER_CODE, deriveContentVocabulary } from './lib/content-classifi
 import { evaluate } from './lib/conformance-suite.js';
 import { isRegisteredCode } from './lib/error-codes.js';
 import { isWellFormedInterval } from './lib/disposition.js';
+import { loadTrustedDids } from './lib/fixtures.js';
+import { SIGNATURE_CODE } from './lib/signature-verdict.js';
+import { TEST_SIGNERS, didJwk } from './lib/test-keys.js';
 
 const CONF = path.join(__dirname, '..', 'conformance');
 const fixturesRoot = path.join(CONF, 'fixtures');
@@ -364,7 +369,7 @@ console.log('\nFixture hash coherence:');
 
 // 5. Reader + document-mapper + content-classifier codes registered.
 console.log('\nReader defect codes:');
-const codes = [...Object.values(CODE), ...Object.values(DOC_CODE), ...Object.values(CLASSIFIER_CODE)];
+const codes = [...Object.values(CODE), ...Object.values(DOC_CODE), ...Object.values(CLASSIFIER_CODE), ...Object.values(SIGNATURE_CODE)];
 const unreg = codes.filter((c) => !isRegisteredCode(c));
 if (unreg.length === 0) ok(`all ${codes.length} reader/document/classifier codes registered in errors.json`);
 else fail(`reader/document/classifier codes not registered in errors.json: ${unreg.join(', ')}`);
@@ -407,33 +412,50 @@ try {
   fail(`document_oracle.py check failed${e.message ? `: ${e.message}` : ''}`);
 }
 
-// 9. Extension scoping.
-console.log('\nExtension scoping:');
+// 9. The keys that the suite trusts.
+console.log('\nTrusted test keys:');
+{
+  const pins = JSON.parse(fs.readFileSync(path.join(CONF, 'trust', 'pins.json'), 'utf8')) as { trustedDids: string[] };
+  const validatePins = createAjv().compile(JSON.parse(fs.readFileSync(path.join(CONF, 'trust', 'pins.schema.json'), 'utf8')));
+  const { alice, bob, edith } = TEST_SIGNERS;
+  const expected = [alice, bob, edith].flatMap((s) => [s.did, didJwk(s.jwk)]);
+  if (!validatePins(pins)) fail(`trust/pins.json fails pins.schema.json: ${JSON.stringify(validatePins.errors)}`);
+  else if (jcsOf(pins.trustedDids) !== jcsOf(expected)) fail(`trust/pins.json must list exactly: ${expected.join(', ')}`);
+  else ok(`trust/pins.json lists the ${expected.length} identifiers of the trusted test keys`);
+}
+
+// 10. Capability scoping.
+console.log('\nCapability scoping:');
 {
   const vocabulary = deriveContentVocabulary();
-  const extensions = [...new Set([...vocabulary.extensionBlocks.values(), ...vocabulary.extensionMarks.values()].map((t) => t.extension))].sort();
+  const extensions = [...new Set(['cdx.security', ...[...vocabulary.extensionBlocks.values(), ...vocabulary.extensionMarks.values()].map((t) => t.extension)])].sort();
+  const trustedDids = loadTrustedDids(CONF);
   const cases = FIXTURE_CORPUS.filter((c) => c.layer === 'document');
-  /** Why the reader misses a fixture's expectation with these extensions, or null. */
-  const miss = (c: (typeof cases)[number], supported: string[]): string | null => {
+  /** Why a reader with this support misses a fixture's expectation, or null. */
+  const miss = (c: (typeof cases)[number], supported: string[], trusted: ReadonlySet<string>): string | null => {
     const bytes = buildZip(c.recipe);
-    const support = { major: 0, minor: 1, extensions: new Map(['cdx.security', ...supported].map((e) => [e, 0] as const)) };
+    const support = { major: 0, minor: 1, extensions: new Map(supported.map((e) => [e, 0] as const)), trustedDids: trusted };
     const values = documentVerdict(bytes, readArchive(bytes), support, vocabulary) as unknown as Record<string, unknown>;
     const report = { capabilities: ['core'], results: [{ kind: c.layer, name: c.name, outcome: 'value', values }] };
     const [verdict] = evaluate([{ kind: c.layer, vectors: [{ name: c.name, expect: c.expect }] }] as never, report as never).cases;
     return verdict.status === 'pass' ? null : (verdict.detail ?? verdict.status);
   };
   const met = cases.filter((c) => {
-    const why = miss(c, extensions);
-    if (why !== null) fail(`${c.name} fails with every extension supported: ${why}`);
+    const why = miss(c, extensions, trustedDids);
+    if (why !== null) fail(`${c.name} fails with every capability supported: ${why}`);
     return why === null;
   });
-  for (const extension of extensions) {
-    const capability = `ext:${extension.slice('cdx.'.length)}`;
-    const missed = met.filter((c) => miss(c, extensions.filter((e) => e !== extension)) !== null);
+  const lacking: Array<[string, (c: (typeof cases)[number]) => string | null]> = [
+    ...extensions.map((extension): (typeof lacking)[number] =>
+      [`ext:${extension.slice('cdx.'.length)}`, (c) => miss(c, extensions.filter((e) => e !== extension), trustedDids)]),
+    ['trust:pins', (c) => miss(c, extensions, new Set())],
+  ];
+  for (const [capability, missWithout] of lacking) {
+    const missed = met.filter((c) => missWithout(c) !== null);
     const unscoped = missed.filter((c) => !(c.requires ?? []).includes(capability));
-    if (missed.length === 0) fail(`no fixture depends on ${extension}, so nothing here was tested`);
+    if (missed.length === 0) fail(`no fixture depends on ${capability}, so nothing here was tested`);
     else if (unscoped.length > 0) fail(`must require ${capability}: ${unscoped.map((c) => c.name).join(', ')}`);
-    else ok(`${missed.length} fixture(s) depend on ${extension}, each requiring ${capability}`);
+    else ok(`${missed.length} fixture(s) depend on ${capability}, each requiring it`);
   }
 }
 

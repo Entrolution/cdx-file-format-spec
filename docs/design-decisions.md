@@ -745,7 +745,7 @@ This document records key design decisions made during the CDX format specificat
 
 **Consequences**:
 - **A reference into the file is not judged**, as when the file cannot be loaded.
-- **A signature in the file does not count as present.** The rows for a missing signature still apply, so a changed version cannot lower an integrity error to a warning.
+- **A signature in the file does not count as present** for a reader that supports the extension (DD-040 has the other case). The rows for a missing signature still apply, so a changed version cannot lower an integrity error to a warning.
 - **An encrypted document is not reported as missing its parts** when the reader does not use the encryption metadata (State Machine §5.4.2, note 5).
 - **The suite has one code for both cases**, a WARNING in every state.
 
@@ -901,7 +901,7 @@ This document records key design decisions made during the CDX format specificat
 
 ## DD-039: A Signature That the Reader Cannot Check Is Not a Failure
 
-**Decision**: If a reader cannot recompute the document ID because it does not have the key, the compression method or the hash algorithm, a signature in the state `unknown` is not a failure of the document. The reader reports the document integrity-indeterminate (State Machine section 5.4.2, note 1).
+**Decision**: If a reader cannot recompute the document ID, or cannot hash a layout file that a signature attests, because it does not have the key, the compression method or the hash algorithm, that signature in the state `unknown` is not a failure of the document. The reader reports the document integrity-indeterminate (State Machine section 5.4.2, note 1).
 
 **The problem**: Security Extension section 3.12 rejected a document with an unsatisfied required signer. For a reader without the key, section 4.7 reported the same document integrity-indeterminate.
 
@@ -914,6 +914,27 @@ This document records key design decisions made during the CDX format specificat
 
 **Consequences**:
 - **A document with no signature is still a failure**, as is one whose signatures are all `invalid`.
+- **A signer that the reader does not trust is still `untrusted`.** Otherwise a document could avoid the failure by naming a hash algorithm that the reader does not have.
+
+---
+
+## DD-040: Any Reader Reports a Frozen Document Without Signatures
+
+**Decision**: A reader that does not support the security extension, or not at the major version that the manifest declares, reports an integrity error for a `frozen` or `published` document that names no signatures file, or names one that the archive does not hold. If the file is there, the reader reports the document integrity-indeterminate (State Machine section 5.4.2, note 1).
+
+**The problem**: A reader ignores an optional extension that it does not support. A person could remove every signature, declare a later major version of the security extension, and get a frozen document without an error.
+
+**Alternatives Considered**:
+1. Ignore the extension, as any other
+2. Report an integrity error in both cases
+3. Report an integrity error if there is no signatures file (chosen)
+
+**Rationale**:
+- **A reader needs no support for the extension to see that the file is not there.** The manifest names it in a core field.
+- **Under alternative 2, a document signed under a later version is an integrity error** in a reader that cannot read the signatures.
+
+**Consequences**:
+- **A signatures file that the reader cannot read is never reported as verified**, whatever is in it.
 
 ---
 
