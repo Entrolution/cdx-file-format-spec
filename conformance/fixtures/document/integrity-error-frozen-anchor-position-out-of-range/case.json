@@ -1,0 +1,45 @@
+{
+  "description": "A link in a frozen document points to a position past the end of its target's text.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document",
+    "ext:security",
+    "did:key",
+    "trust:pins"
+  ],
+  "clause": "Anchors and References sections 3, 7.2, 7.3; State Machine section 5.4.2",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"sha256:d73da8ed1ab41eab49e8c053e5c748707acdbece61a81a1b0bc6eee56bb14246\",\"state\":\"frozen\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-15T10:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:c6504e85abf43345626ccc69a49d8099aa8e3992b3c5c27782640afa0a25beaa\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"security\":{\"signatures\":\"security/signatures.json\"},\"extensions\":[{\"id\":\"cdx.security\",\"version\":\"0.1\",\"required\":true}],\"signaturePolicy\":{\"requiredSigners\":[{\"did\":\"did:key:zDnaeuYgCopKTedgNfqvEsUCn4YLvB8rLMMkavVxi5YwaQ32Q\"}]}}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"id\":\"p1\",\"children\":[{\"type\":\"text\",\"value\":\"Hello, world!\"}]},{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"see\",\"marks\":[{\"type\":\"link\",\"href\":\"#p1/20-25\"}]}]}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Signed Document\",\"creator\":\"A. Author\"}}"
+      },
+      {
+        "name": "security/signatures.json",
+        "text": "{\"version\":\"0.1\",\"documentId\":\"sha256:d73da8ed1ab41eab49e8c053e5c748707acdbece61a81a1b0bc6eee56bb14246\",\"signatures\":[{\"id\":\"sig-1\",\"protected\":\"eyJhbGciOiJFUzI1NiIsImI2NCI6ZmFsc2UsImNyaXQiOlsiYjY0Il0sImtpZCI6ImRpZDprZXk6ekRuYWV1WWdDb3BLVGVkZ05mcXZFc1VDbjRZTHZCOHJMTU1rYXZWeGk1WXdhUTMyUSIsInNpZ1QiOiIyMDI1LTAxLTE1VDEwOjAwOjAwWiJ9\",\"signature\":\"9Hw0h3J6-aPIr944VIvIbs-HskN25By-Vod9NYg-p_U4ymoNpHu-DcmasNZRYPtEXVE5Y1HjQSTKWarH-aNEIQ\",\"scope\":{\"documentId\":\"sha256:d73da8ed1ab41eab49e8c053e5c748707acdbece61a81a1b0bc6eee56bb14246\",\"manifest\":{\"cdx\":\"0.1\",\"content\":{\"hash\":\"sha256:c6504e85abf43345626ccc69a49d8099aa8e3992b3c5c27782640afa0a25beaa\",\"path\":\"content/document.json\"},\"extensions\":[{\"id\":\"cdx.security\",\"required\":true,\"version\":\"0.1\"}],\"signaturePolicy\":{\"requiredSigners\":[{\"did\":\"did:key:zDnaeuYgCopKTedgNfqvEsUCn4YLvB8rLMMkavVxi5YwaQ32Q\"}]},\"state\":\"frozen\"}}}]}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "INTEGRITY-ERROR",
+      "atMost": "REJECT"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-ANCHOR-POSITION-OUT-OF-RANGE",
+        "atLeast": "INTEGRITY-ERROR",
+        "atMost": "REJECT"
+      }
+    ]
+  }
+}

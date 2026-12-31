@@ -162,6 +162,9 @@ jobs:
       - name: Check enumeration coverage
         run: npm run check:enumeration-coverage
 
+      - name: Check the defect codes against the disposition table
+        run: npm run check:dispositions
+
       - name: Check block-content positions
         run: npm run check:block-content-positions
 

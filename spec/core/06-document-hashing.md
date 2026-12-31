@@ -314,7 +314,7 @@ This indicates the document is in active editing and the ID hasn't been computed
 
 ### 7.2 ID Computation Triggers
 
-The document ID MUST be (re)computed when the document state transitions from `draft` to `review`. A document MUST NOT enter `review` (or any later state) carrying a `pending` or stale ID.
+The document ID MUST be (re)computed when the document state transitions from `draft` to `review`. A document MUST NOT enter `review` (or any later state) carrying a `pending` or stale ID. A reader treats an ID that is still `pending` there as a document-ID mismatch (State Machine section 5.4.2).
 
 The document ID SHOULD additionally be computed when:
 
@@ -476,7 +476,13 @@ function verifyDocument(archive) {
     }
   }
 
-  // 3. Recompute the document ID from canonical content
+  // 3. Only a draft may have no ID yet (7.1, 7.2)
+  if (manifest.id === "pending") {
+    if (manifest.state !== "draft") throw new Error(`Document ID is still pending`)
+    return true
+  }
+
+  // 4. Recompute the document ID from canonical content
   const algorithm = algorithmOf(manifest.id)        // derived from the id prefix
   if (manifest.hashAlgorithm && manifest.hashAlgorithm !== algorithm) {
     throw new Error(`hashAlgorithm does not match id prefix`)
@@ -492,7 +498,7 @@ function verifyDocument(archive) {
   const canonicalBytes = JCS.serialize(canonical)
   const computedId = algorithm + ":" + hashHex(algorithm, canonicalBytes)
 
-  if (manifest.id !== "pending" && computedId !== manifest.id) {
+  if (computedId !== manifest.id) {
     throw new Error(`Document ID mismatch`)
   }
 

@@ -938,6 +938,74 @@ This document records key design decisions made during the CDX format specificat
 
 ---
 
+## DD-041: A Pending ID After Draft Is a Document-ID Mismatch
+
+**Decision**: A reader treats an `id` that is still `pending` in a `review`, `frozen` or `published` document as a document-ID mismatch: a warning in `review`, an integrity error once the document is frozen (State Machine section 5.4.2).
+
+**The problem**: Document Hashing section 7.2 forbids such a document, and the pseudo-code in section 11.3 of the same document accepted it.
+
+**Alternatives Considered**:
+1. Reject the document, as one with a malformed required field
+2. Treat it as a wrong ID (chosen)
+
+**Rationale**:
+- **`pending` is a well-formed value.** The manifest can be read, and so can the content.
+- **The two defects tell a reader the same thing.** The ID does not identify the content.
+
+**Consequences**:
+- **A frozen document with a `pending` ID also has no valid signature**, because verification requires the manifest's ID to equal the computed one.
+- **It cannot be forked** (State Machine section 4.1). A fork records its parent's ID, and nobody has vouched for the ID of this document.
+
+---
+
+## DD-042: Only the Signatures File That the Manifest Names Counts
+
+**Decision**: A reader does not use the signatures in a file that the manifest does not name, even at `security/signatures.json` (Security Extension section 3.3).
+
+**The problem**: The extension gives the file a fixed location, and the manifest also names it. No text said which of the two a reader follows.
+
+**Alternatives Considered**:
+1. Look at the fixed location too
+2. Use only the named file (chosen)
+
+**Rationale**:
+- **Anyone can add a file to an archive.** Under alternative 1, that changes what a reader reports about the document's signatures.
+
+**Consequences**:
+- **A frozen document whose manifest names no signatures file has no signature**, which is an integrity error.
+
+---
+
+## DD-043: A Wrong Copy of the Document ID Is a Warning
+
+**Decision**: A top-level `documentId` in the signatures file that differs from the document ID is a warning in every state (State Machine section 5.4.2). It changes no signature's state (Security Extension section 9.5).
+
+**The problem**: Security Extension sections 3.7 and 9.5 require the copy to match and call it advisory. Section 9.5 went on to say that "a mismatch" makes the signature `invalid`, and did not say whether it meant this copy.
+
+**Alternatives Considered**:
+1. Make every signature `invalid`
+2. Report a warning (chosen)
+
+**Rationale**:
+- **No signature covers the copy.** Under alternative 1, a person who changes one unsigned field turns off every signature in the document.
+
+---
+
+## DD-044: A Missing Image Variant Is a Warning
+
+**Decision**: An image variant that the asset index lists and that is not in the archive is a warning in every state (State Machine section 5.4.2).
+
+**The problem**: Asset Embedding section 4.3 tells a reader to use the full-resolution image and to warn. The table in State Machine section 5.4.2 could be read as making the missing file an integrity error in a frozen document, because the signed manifest binds the index that lists it.
+
+**Alternatives Considered**:
+1. Make it an integrity error in a frozen or published document
+2. Report a warning (chosen)
+
+**Rationale**:
+- **The reader still has the image.** The full-resolution file has a hash of its own, which the reader checks.
+
+---
+
 ## Open Questions
 
 ### OQ-001: Binary Variant

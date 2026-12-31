@@ -1,5 +1,5 @@
 {
-  "description": "A known `link` mark object is missing its required `href` field — a structurally malformed mark of a known type. WARNING in draft/review (the frozen/published INTEGRITY-ERROR ceiling is deferred to B3).",
+  "description": "A known `link` mark object is missing its required `href` field — a structurally malformed mark of a known type. WARNING in draft/review.",
   "layer": "document",
   "requires": [
     "container",

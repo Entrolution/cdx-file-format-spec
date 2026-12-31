@@ -18,7 +18,7 @@
  * part of the document's addressing layer or resolved at render time, and the frozen
  * column differs:
  *   - a CORE ANCHOR (a `link` mark `href` beginning `#`) is signed content's internal
- *     consistency → WARNING in draft/review, INTEGRITY-ERROR when frozen (B3);
+ *     consistency → WARNING in draft/review, INTEGRITY-ERROR when frozen;
  *   - an EXTENSION-BLOCK TARGET FIELD (`academic:proof.of`, `academic:theorem.uses[]`,
  *     `semantic:ref.target`, `presentation:reference.target`) is an extension
  *     cross-reference (§5.4.2) → WARNING in EVERY state;
@@ -32,16 +32,14 @@
  * one, which is why they waited for the parts that carry those namespaces:
  *   - an ASSET REFERENCE (`image`/`svg` `src`, `signature` `image`, a `link` mark `href`)
  *     resolves against the ASSET MAP the category indexes build → WARNING in draft/review,
- *     INTEGRITY-ERROR when frozen (B3), because §5.4.2 defines the row as a canonicalization
+ *     INTEGRITY-ERROR when frozen, because §5.4.2 defines the row as a canonicalization
  *     error, i.e. a failure of the very resolution the document ID depends on;
  *   - a PRESENTATION REFERENCE (`blockId`/`blockRefs`/`blockIds`) points INTO content from a
  *     part outside the document-hash boundary → WARNING in every state (04 §13.4);
  *   - a CITATION or GLOSSARY mark resolves against the bibliography / glossary namespaces
  *     carried by the projection-bound side files → WARNING in every state, the same row and
  *     reasoning as the academic cross-reference marks above.
- * A duplicate id is an error in every state (03a §7.2), which §5.4.2's preamble maps onto
- * §5.4's dispositions — the one INTEGRITY-ERROR this layer can assign without B2/B3 trust
- * material, since it is state-invariant.
+ * A duplicate id is an error in every state (03a §7.2).
  *
  * An out-of-range POSITION is disposed of as a dangle in the same field is, by the kind of
  * reference that carries it (`POSITION_OUT_OF_RANGE_CODE`). §5.4.2 assigns no row to a
@@ -532,11 +530,9 @@ export function resolveAnnotationAnchors(
    * The position half, for an anchor originating OUTSIDE the document hash. One code
    * covers the structural defects, the out-of-bounds case, and every anchor-bearing field
    * of every layer — where hashed content splits the same defects four ways (one
-   * structural code, and one out-of-range code per kind of reference). Each of those
-   * splits exists to keep dispositions that MAY DIVERGE once B3 lights the frozen column
-   * separable under an append-only vocabulary. Here there is nothing to keep separable:
-   * every arm and every field takes the out-of-hash annotation row, WARNING in every
-   * state, so a split would record a distinction the specification does not make.
+   * structural code, and one out-of-range code per kind of reference). Here every arm and
+   * every field takes the out-of-hash annotation row, WARNING in every state, so a split
+   * would record a distinction the specification does not make.
    */
   const reportPosition = (pos: AnchorPosition, target: string | null, at: string): void => {
     const verdict = checkAnchorPosition(pos, target === null ? undefined : targets.get(target));

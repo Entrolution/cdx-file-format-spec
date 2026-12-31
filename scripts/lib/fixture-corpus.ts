@@ -986,8 +986,7 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
   // recognized vocabulary (content-classifier.ts): an unknown BARE type REJECTs, an
   // unknown NAMESPACED type is IGNOREd, and a structurally malformed KNOWN block/mark
   // WARNs (§5.4.2 rows for Content Blocks §5/§5.1, draft/review column). Every case
-  // is a draft; the FROZEN/PUBLISHED INTEGRITY-ERROR ceiling for the malformed rows
-  // is deferred to B3. Each `content.hash` is the real SHA-256 of the content bytes.
+  // is a draft. Each `content.hash` is the real SHA-256 of the content bytes.
   // ===========================================================================
 
   // --- positives (a reject-everything reader fails these) --------------------
@@ -1400,10 +1399,10 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
     expect: ignoreOnly('CDX-E-MARK-TYPE-UNKNOWN-NAMESPACED'),
   },
 
-  // --- malformed KNOWN type => WARNING (draft/review; B3 lifts frozen/published) ---
+  // --- malformed KNOWN type => WARNING (draft/review) ------------------------
   {
     name: 'warn-block-malformed-known',
-    description: 'A known `tableCell` block appears at the document root instead of under a `tableRow` — a structural containment violation JSON Schema cannot express. A malformed block of a known type is a WARNING in draft/review (the frozen/published INTEGRITY-ERROR ceiling is deferred to B3).',
+    description: 'A known `tableCell` block appears at the document root instead of under a `tableRow` — a structural containment violation JSON Schema cannot express. A malformed block of a known type is a WARNING in draft/review.',
     layer: 'document',
     requires: ['container', 'document'],
     clause: 'Content Blocks section 7.1; State Machine section 5.4.2',
@@ -1415,7 +1414,7 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
   },
   {
     name: 'warn-mark-malformed-known',
-    description: 'A known `link` mark object is missing its required `href` field — a structurally malformed mark of a known type. WARNING in draft/review (the frozen/published INTEGRITY-ERROR ceiling is deferred to B3).',
+    description: 'A known `link` mark object is missing its required `href` field — a structurally malformed mark of a known type. WARNING in draft/review.',
     layer: 'document',
     requires: ['container', 'document'],
     clause: 'Content Blocks section 5.1; State Machine section 5.4.2',
@@ -1933,14 +1932,12 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
   // The file-level content.hash is verified against the exact stored content bytes
   // (Document Hashing §5.1), and — for a document carrying a real (non-pending) id —
   // the canonical document ID is recomputed and compared to manifest.id (§4.4/§6.3).
-  // The FROZEN/PUBLISHED INTEGRITY-ERROR escalation (state-keyed, §6.3) needs a
-  // projection-covering signature (§5.4.2 note 3) and arrives in B3; the asset-index
-  // and presentation-file hash rows arrive in B1b-3b. Content is transform-trivial
+  // Content is transform-trivial
   // (empty blocks) so the id math is verifiable by the independent oracle.
   // ===========================================================================
   {
     name: 'warn-file-hash-mismatch',
-    description: 'A draft whose content part is well-formed but whose declared `content.hash` does not match the stored content bytes (one hex digit flipped) — the file hash pins the exact stored bytes (Document Hashing §5.1), so a mismatch is a WARNING in draft/review. Draft ⇒ id is `pending`, so only the file-hash finding fires. (FROZEN/PUBLISHED escalation to INTEGRITY-ERROR is deferred to B3.)',
+    description: 'A draft whose content part is well-formed but whose declared `content.hash` does not match the stored content bytes (one hex digit flipped) — the file hash pins the exact stored bytes (Document Hashing §5.1), so a mismatch is a WARNING in draft/review. Draft ⇒ id is `pending`, so only the file-hash finding fires.',
     layer: 'document',
     requires: ['container', 'document'],
     clause: 'Document Hashing sections 5.1, 6.3; State Machine section 5.4.2',
@@ -2005,12 +2002,8 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
   // Document/part layer (B1b-3b-1, Tier 3 part 2): required-metadata presence, the
   // path-only referenced-part row, and reference resolution over the content tree and
   // the out-of-hash annotation layers. Every case is a DRAFT, so `id` is `pending` and
-  // no document-ID recompute runs — each fixture isolates exactly one row. The
-  // FROZEN/PUBLISHED INTEGRITY-ERROR escalations for the metadata and core-anchor rows
-  // are state-keyed and arrive in B3; the rows that are WARNING in every state
-  // (path-only part, extension cross-reference, out-of-hash anchor and data part) are
-  // already at their final disposition here. Each `content.hash` is the real SHA-256 of
-  // the content bytes.
+  // no document-ID recompute runs — each fixture isolates exactly one row.
+  // Each `content.hash` is the real SHA-256 of the content bytes.
   // ===========================================================================
 
   // --- required metadata: the Dublin Core part and its terms (§5.4.2) ---------
@@ -2106,7 +2099,7 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
   // --- reference resolution over hashed content (§5.4.2) ---------------------
   {
     name: 'warn-anchor-dangling',
-    description: 'A `link` mark whose `href` is the Content Anchor URI `#nope`, which names no block or anchor id in the document. A core anchor is part of the document\'s addressing layer, so a dangling one is an internal-consistency failure of signed content — WARNING in draft/review, escalating to INTEGRITY-ERROR once frozen (Anchors & References §7.2; deferred to B3).',
+    description: 'A `link` mark whose `href` is the Content Anchor URI `#nope`, which names no block or anchor id in the document. A core anchor is part of the document\'s addressing layer, so a dangling one is an internal-consistency failure of signed content — WARNING in draft/review, escalating to INTEGRITY-ERROR once frozen (Anchors & References §7.2).',
     layer: 'document',
     requires: ['container', 'document'],
     clause: 'Anchors and References sections 2.1, 7.2; State Machine section 5.4.2',
@@ -2178,7 +2171,7 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
   },
   {
     name: 'integrity-error-id-collision',
-    description: 'Two paragraph blocks share the id `dup`. The block/anchor/equation-line/subfigure ids form ONE namespace requiring uniqueness, so a collision makes every reference to that id ambiguous — an Error in ALL states (Anchors & References §7.2), which §5.4.2 maps onto INTEGRITY-ERROR. The only INTEGRITY-ERROR this layer can assign before B2/B3, precisely because it does not vary by state. Authored [INTEGRITY-ERROR, REJECT]: INTEGRITY-ERROR is a floor with MAY-escalation to refusal (§5.4.1), so a reader that refuses the document is equally conformant.',
+    description: 'Two paragraph blocks share the id `dup`. The block/anchor/equation-line/subfigure ids form ONE namespace requiring uniqueness, so a collision makes every reference to that id ambiguous — an Error in ALL states (Anchors & References §7.2), which is an INTEGRITY-ERROR. It does not vary by state. Authored [INTEGRITY-ERROR, REJECT]: INTEGRITY-ERROR is a floor with MAY-escalation to refusal (§5.4.1), so a reader that refuses the document is equally conformant.',
     layer: 'document',
     requires: ['container', 'document'],
     clause: 'Anchors and References sections 4, 7.2; Document Hashing section 4.3.1; State Machine sections 5.4.1, 5.4.2',
@@ -2801,7 +2794,7 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
   // Document/part layer (B1b-3b-2, Tier 3 part 3): the hash-BOUND material
   // outside the content part — asset categories, presentation layers, and the
   // extension config-slot side files, plus the reference rows that resolve
-  // against them (§5.4.2). Every FROZEN/PUBLISHED escalation is B3.
+  // against them (§5.4.2).
   // ===========================================================================
 
   // --- assets: the positives -------------------------------------------------
@@ -3571,7 +3564,7 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
   },
   {
     name: 'warn-presentation-undeclared',
-    description: 'A precise-layout file sits in `presentation/layouts/` but no `manifest.presentation[]` entry declares it, so no hash binds it and no manifest-covering signature can attest it. §5.4.2\'s preamble expressly refuses to treat such a file as a benign out-of-hash annotation — "an injected layout is an attempt to alter signed content" — and Presentation Layers §12 directs that its presence be surfaced as an integrity concern. The finding reports the file\'s presence; the normative requirement it backs is that a renderer MUST NOT present it as the document\'s appearance. Pinned EXACTLY at WARNING, and the erratum is why: the preamble formerly removed this file from the out-of-hash row without supplying a replacement, so WARNING was only a floor and a ceiling would have failed a reader that escalated. §5.4.2 now carries a dedicated row assigning WARNING in draft/review, and §5.4.1 makes escalating a WARNING non-conformant ("The document remains valid and a warning never blocks loading"), so the exact pin is now the correct assertion and an interval would be too loose. The frozen/published INTEGRITY-ERROR the same row assigns is exercised in B3.',
+    description: 'A precise-layout file sits in `presentation/layouts/` but no `manifest.presentation[]` entry declares it, so no hash binds it and no manifest-covering signature can attest it. §5.4.2\'s preamble expressly refuses to treat such a file as a benign out-of-hash annotation — "an injected layout is an attempt to alter signed content" — and Presentation Layers §12 directs that its presence be surfaced as an integrity concern. The finding reports the file\'s presence; the normative requirement it backs is that a renderer MUST NOT present it as the document\'s appearance. Pinned EXACTLY at WARNING, and the erratum is why: the preamble formerly removed this file from the out-of-hash row without supplying a replacement, so WARNING was only a floor and a ceiling would have failed a reader that escalated. §5.4.2 now carries a dedicated row assigning WARNING in draft/review, and §5.4.1 makes escalating a WARNING non-conformant ("The document remains valid and a warning never blocks loading"), so the exact pin is now the correct assertion and an interval would be too loose.',
     layer: 'document',
     requires: ['container', 'document'],
     clause: 'Presentation Layers sections 12, 12.1; State Machine section 5.4.2',
@@ -3785,7 +3778,7 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
   },
   {
     name: 'warn-config-part-missing',
-    description: 'The `semantic.bibliography` config reference names a file the archive omits, while the glossary it also declares is present and intact. WHICH §5.4.2 row governs was previously open — the out-of-hash row gave "a PATH-ONLY semantic/academic side file (bibliography, glossary, numbering)" as an example, contradicting its own qualifier, since semantic.schema.json declares the reference as `{path, hash}` with `additionalProperties: false` and the manifest projection binds every such pair (Security Extension §9.7). The erratum removed those examples: the hash-bound row governs, which is WARNING in draft/review and INTEGRITY-ERROR when frozen (B3). The draft/review disposition never depended on the answer, so this case is now pinned exactly. The content carries BOTH a citation and a glossary mark, which is the point: the citation namespace is INDETERMINATE (declared but unloadable) so no citation may be reported dangling, while the glossary namespace loaded and resolves — a reader that treated an unloadable side file as an EMPTY namespace would report a spurious cross-reference finding here.',
+    description: 'The `semantic.bibliography` config reference names a file the archive omits, while the glossary it also declares is present and intact. WHICH §5.4.2 row governs was previously open — the out-of-hash row gave "a PATH-ONLY semantic/academic side file (bibliography, glossary, numbering)" as an example, contradicting its own qualifier, since semantic.schema.json declares the reference as `{path, hash}` with `additionalProperties: false` and the manifest projection binds every such pair (Security Extension §9.7). The erratum removed those examples: the hash-bound row governs, which is WARNING in draft/review and INTEGRITY-ERROR when frozen. The draft/review disposition never depended on the answer, so this case is now pinned exactly. The content carries BOTH a citation and a glossary mark, which is the point: the citation namespace is INDETERMINATE (declared but unloadable) so no citation may be reported dangling, while the glossary namespace loaded and resolves — a reader that treated an unloadable side file as an EMPTY namespace would report a spurious cross-reference finding here.',
     layer: 'document',
     requires: ['container', 'document'],
     clause: 'State Machine section 5.4.2; Security Extension section 9.7',

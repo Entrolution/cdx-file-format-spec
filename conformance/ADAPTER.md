@@ -233,7 +233,8 @@ so an equality assertion would be toothless), and that each intended finding is
 reported — a **subset** check, so reporting additional findings is fine. The
 disposition values are diagnostics your adapter maps its native reader's decision
 to; the normative assertion is the interval. Codes come from
-[`errors.json`](errors.json).
+[`errors.json`](errors.json). Some defects are more severe in a `frozen` or
+`published` document: such a code has a `frozenDisposition` there.
 
 **Read fixtures in memory only.** The corpus deliberately carries zip-slip names,
 case-only collisions, and symlink entries. An adapter — or test harness — that

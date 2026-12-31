@@ -1,0 +1,39 @@
+{
+  "description": "The document ID of a frozen document uses BLAKE3, which is optional. A reader without it cannot check the ID or a signature that covers it, and reports neither as a failure.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document",
+    "ext:security",
+    "did:key",
+    "trust:pins"
+  ],
+  "clause": "Document Hashing section 3.2; Security Extension section 3.7; State Machine section 5.4.1",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"blake3:d9ddec027c4b3fe7a6a60aaa484198451065a7c86d029351215363c8edac025c\",\"state\":\"frozen\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-15T10:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:5d69e5acc01e8b76df35531f9199eda7f594a972eec7d5718071842062fb39cc\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"security\":{\"signatures\":\"security/signatures.json\"},\"extensions\":[{\"id\":\"cdx.security\",\"version\":\"0.1\",\"required\":true}],\"signaturePolicy\":{\"requiredSigners\":[{\"did\":\"did:key:zDnaeuYgCopKTedgNfqvEsUCn4YLvB8rLMMkavVxi5YwaQ32Q\"}]},\"hashAlgorithm\":\"blake3\"}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Signed Document\",\"creator\":\"A. Author\"}}"
+      },
+      {
+        "name": "security/signatures.json",
+        "text": "{\"version\":\"0.1\",\"documentId\":\"blake3:d9ddec027c4b3fe7a6a60aaa484198451065a7c86d029351215363c8edac025c\",\"signatures\":[{\"id\":\"sig-1\",\"protected\":\"eyJhbGciOiJFUzI1NiIsImI2NCI6ZmFsc2UsImNyaXQiOlsiYjY0Il0sImtpZCI6ImRpZDprZXk6ekRuYWV1WWdDb3BLVGVkZ05mcXZFc1VDbjRZTHZCOHJMTU1rYXZWeGk1WXdhUTMyUSIsInNpZ1QiOiIyMDI1LTAxLTE1VDEwOjAwOjAwWiJ9\",\"signature\":\"IzkatYa0qsImiRtDW7U4uee7nO5AlxkcAZ18fYnJrh7fZCvjjtrYzJyGVGfdb-ugmtbYfKnDGjYG0uwHg9iV4g\",\"scope\":{\"documentId\":\"blake3:d9ddec027c4b3fe7a6a60aaa484198451065a7c86d029351215363c8edac025c\",\"manifest\":{\"cdx\":\"0.1\",\"content\":{\"hash\":\"sha256:5d69e5acc01e8b76df35531f9199eda7f594a972eec7d5718071842062fb39cc\",\"path\":\"content/document.json\"},\"extensions\":[{\"id\":\"cdx.security\",\"required\":true,\"version\":\"0.1\"}],\"signaturePolicy\":{\"requiredSigners\":[{\"did\":\"did:key:zDnaeuYgCopKTedgNfqvEsUCn4YLvB8rLMMkavVxi5YwaQ32Q\"}]},\"state\":\"frozen\"}}}]}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "IGNORE",
+      "atMost": "WARNING"
+    },
+    "findings": []
+  }
+}

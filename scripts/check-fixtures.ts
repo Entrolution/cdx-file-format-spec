@@ -343,6 +343,9 @@ console.log('\nFixture hash coherence:');
   // pinned by name and reported separately rather than folded into the total. Every one today is
   // a reference whose target the archive deliberately omits — there are no bytes to hash.
   const EXPECTED_DECLINED = [
+    'integrity-error-frozen-asset-index-missing:assets.images (target absent)',
+    'integrity-error-frozen-config-part-missing:semantic.glossary (target absent)',
+    'integrity-error-frozen-presentation-part-missing:presentation[0] (target absent)',
     'reject-access-control-path-traversal:security.accessControl (target absent)',
     'reject-asset-index-path-divergent:assets.images (target absent)',
     'reject-content-part-missing:content (target absent)',

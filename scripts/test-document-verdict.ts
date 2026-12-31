@@ -47,6 +47,7 @@ import { decodeProtectedHeader, encodeProtectedHeader, jwsSigningInput } from '.
 import { jwkThumbprint } from './lib/keyid-resolution.js';
 import type { SignatureState } from './lib/signature-state.js';
 import { signatureVerdict, type SignatureVerdict, type SignedDocument } from './lib/signature-verdict.js';
+import { resolveVerdict } from './lib/verdict.js';
 import { SIGNED_FIXTURES } from './lib/signed-fixtures.js';
 import { TEST_SIGNERS, didJwk } from './lib/test-keys.js';
 import { loadTrustedDids } from './lib/fixtures.js';
@@ -301,7 +302,7 @@ test('an aliasOf entry whose bytes are stored once is not reported missing', () 
   // 05 §10.2: `aliasOf` "marks that an entry's bytes are identical to another entry's — a
   // hint that storage tooling MAY keep the bytes once". A document following that guidance
   // stores one copy, so flagging the alias's own path would report the specification's own
-  // worked example as defective — at a row that escalates to INTEGRITY-ERROR in B3.
+  // worked example as defective.
   const aliased =
     `{"version":"0.1","assets":[{"id":"fig1","path":"fig1.svg","type":"image/svg+xml","size":62,"hash":"${FIG1_HASH}"},` +
     `{"id":"fig1alias","path":"fig1-copy.svg","type":"image/svg+xml","size":62,"hash":"${FIG1_HASH}","aliasOf":"fig1"}]}`;
@@ -2523,12 +2524,14 @@ test('each signature of the signed fixtures gets the state that its case describ
     'positive-frozen-scope-member-order': ['valid'],
     'positive-frozen-layout-attested': ['valid'],
     'positive-frozen-timestamp-unverifiable': ['valid'],
+    'positive-frozen-document-id-blake3': ['unknown'],
     'positive-frozen-second-signature-not-valid': ['valid', 'invalid'],
     'positive-review-signature-not-valid': ['invalid'],
     'positive-review-signature-without-manifest': ['valid'],
     'warn-frozen-signer-policy-absent': ['valid'],
     'warn-published-signer-policy-absent': ['valid'],
     'warn-review-required-signer-unsatisfied': ['valid'],
+    'warn-draft-required-signer-signed-pending-id': ['invalid'],
     'integrity-error-signature-altered': ['invalid'],
     'integrity-error-signature-for-another-document': ['invalid'],
     'integrity-error-content-edited-after-signing': ['invalid'],
@@ -2536,6 +2539,10 @@ test('each signature of the signed fixtures gets the state that its case describ
     'integrity-error-manifest-edited-after-signing': ['invalid'],
     'integrity-error-state-edited-after-signing': ['invalid'],
     'integrity-error-signer-not-trusted': ['untrusted'],
+    'integrity-error-frozen-signatures-file-unnamed': [],
+    'integrity-error-frozen-signatures-file-not-the-named-one': [],
+    'integrity-error-frozen-signatures-version-newer-major': [],
+    'reject-signatures-file-duplicate-keys': [],
     'integrity-error-signature-header-alg-none': ['invalid'],
     'integrity-error-signature-header-b64-true': ['invalid'],
     'integrity-error-signature-header-b64-omitted': ['invalid'],
@@ -2552,6 +2559,7 @@ test('each signature of the signed fixtures gets the state that its case describ
     'integrity-error-signature-layout-hash-mismatch': ['invalid'],
     'integrity-error-signature-scope-unknown-member': ['invalid'],
     'integrity-error-signer-policy-empty': ['invalid'],
+    'reject-frozen-duplicate-key': ['invalid'],
     'reject-frozen-signature-without-manifest': ['valid'],
     'reject-published-signature-without-manifest': ['valid'],
     'reject-frozen-second-signature-without-manifest': ['valid', 'valid'],
@@ -2562,11 +2570,13 @@ test('each signature of the signed fixtures gets the state that its case describ
     'reject-frozen-required-signer-certificate': ['valid'],
     'reject-frozen-required-signer-webauthn': ['valid'],
   };
-  const got = Object.fromEntries(SIGNED_FIXTURES.flatMap((c) => {
-    const { signatures = [] } = verdictOf(c.recipe.entries);
-    return signatures.length === 0 ? [] : [[c.name, signatures.map((s) => s.state)]];
-  }));
-  assert.deepEqual(got, expected);
+  const signed = SIGNED_FIXTURES.filter((c) => c.recipe.entries.some((e) => e.name === 'security/signatures.json' && e.text?.includes('"id":"sig-1"')));
+  for (const c of signed) {
+    // The other cases are about a defect outside the signature.
+    const state = c.expect.findings.some((f) => f.code === NONE_VALID) ? 'invalid' : 'valid';
+    assert.deepEqual(verdictOf(c.recipe.entries).signatures?.map((s) => s.state), expected[c.name] ?? [state], c.name);
+  }
+  assert.deepEqual(Object.keys(expected).filter((name) => !signed.some((c) => c.name === name)), []);
 });
 
 test('a signature of the signed fixtures verifies unless its case says otherwise', () => {
@@ -2717,6 +2727,41 @@ test('no signature is valid on a document whose ID a defect leaves uncomputable'
   const [signed] = SIGNED_FIXTURES;
   const v = verdictOf(signed.recipe.entries.filter((e) => e.name !== 'metadata/dublin-core.json'));
   assert.deepEqual(v.signatures?.map((s) => s.state), ['invalid']);
+});
+
+test('the disposition of a defect follows the document state', () => {
+  const of = (codes: string[], state?: string): unknown => resolveVerdict(codes, state).documentDisposition;
+  const [dangling, annotation, bareType] = ['CDX-E-ANCHOR-DANGLING', 'CDX-E-ANNOTATION-ANCHOR-DANGLING', 'CDX-E-BLOCK-TYPE-UNKNOWN-BARE'];
+  assert.deepEqual(['draft', 'review', 'frozen', 'published'].map((state) => of([dangling], state)), ['WARNING', 'WARNING', 'INTEGRITY-ERROR', 'INTEGRITY-ERROR']);
+  assert.deepEqual([of([annotation], 'frozen'), of([bareType], 'frozen'), of([annotation, dangling], 'frozen')], ['WARNING', 'REJECT', 'INTEGRITY-ERROR']);
+  assert.throws(() => of([dangling]), /depends on the document state/);
+  assert.equal(of([annotation]), 'WARNING');
+});
+
+test('a document ID that is still pending after draft is a mismatch', () => {
+  const inState = (state: string): unknown => {
+    const v = verdictOf(withManifest(anchorDoc([para('p1', 'x')]), (m) => { m.state = state; m.id = 'pending'; }), SUPPORT);
+    return v.findings.find((f) => f.code === 'CDX-E-DOCUMENT-ID-MISMATCH')?.disposition;
+  };
+  assert.deepEqual(['draft', 'review', 'frozen', 'published'].map(inState), [undefined, 'WARNING', 'INTEGRITY-ERROR', 'INTEGRITY-ERROR']);
+});
+
+test('a top-level document ID that differs is reported, and the signatures keep their state', () => {
+  const COPY = 'CDX-E-SIGNATURES-DOCUMENT-ID-MISMATCH';
+  const doc = signedDocument();
+  const good = signatureBy(doc);
+  const withCopy = (file: unknown, d = doc): [string[], string[]] => reported(signatureVerdict({ ...d, file }));
+  assert.deepEqual(withCopy({ documentId: WRONG_HASH, signatures: [good] }), [['valid'], []]);
+  assert.deepEqual(withCopy({ signatures: [good] }), [['valid'], []], 'no copy');
+  for (const other of [`sha256:${'1'.repeat(64)}`, 'pending', 7, null, [WRONG_HASH]]) {
+    assert.deepEqual(withCopy({ documentId: other, signatures: [good] }), [['valid'], [COPY]], JSON.stringify(other));
+  }
+  assert.deepEqual(withCopy([{ documentId: 'x' }]), [[], [NONE_VALID, UNSATISFIED]], 'a file that is no object');
+  const pending = signedDocument({ documentId: 'mismatch' }, { id: 'pending', state: 'review', signaturePolicy: undefined });
+  assert.deepEqual(withCopy({ documentId: WRONG_HASH, signatures: [] }, pending), [[], []], 'no document ID to compare with');
+  const parts = SIGNED_FIXTURES.find((c) => c.name === 'warn-review-signatures-document-id-differs')?.recipe.entries ?? [];
+  const optional = withManifest(parts, (m) => { m.extensions = [{ id: 'cdx.security', version: '0.1', required: false }]; });
+  assert.deepEqual(codesOf(verdictOf(optional, SUPPORT)), ['CDX-E-EXTENSION-OPTIONAL-UNSUPPORTED'], 'a reader without the extension');
 });
 
 test('a signatures file at an unsafe path is not used', () => {

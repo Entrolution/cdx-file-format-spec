@@ -1,0 +1,46 @@
+{
+  "description": "A `semantic:ref` block in a frozen document points to a position past the end of its target's text.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document",
+    "ext:security",
+    "did:key",
+    "trust:pins",
+    "ext:semantic"
+  ],
+  "clause": "Anchors and References sections 3, 7.2, 7.3, 11; State Machine section 5.4.2",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"sha256:ec890ae496583a293eb80067c869716aa3b57923d627653a6c1c45a81105c305\",\"state\":\"frozen\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-15T10:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:9ba8fa85b8abb2d3e63ba8bcdf4e3314cd0d456051f9c40c1533f459c879445c\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"security\":{\"signatures\":\"security/signatures.json\"},\"extensions\":[{\"id\":\"cdx.security\",\"version\":\"0.1\",\"required\":true},{\"id\":\"cdx.semantic\",\"version\":\"0.1\",\"required\":false}],\"signaturePolicy\":{\"requiredSigners\":[{\"did\":\"did:key:zDnaeuYgCopKTedgNfqvEsUCn4YLvB8rLMMkavVxi5YwaQ32Q\"}]}}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"id\":\"p1\",\"children\":[{\"type\":\"text\",\"value\":\"Hello, world!\"}]},{\"type\":\"semantic:ref\",\"target\":\"#p1/20-25\"}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Signed Document\",\"creator\":\"A. Author\"}}"
+      },
+      {
+        "name": "security/signatures.json",
+        "text": "{\"version\":\"0.1\",\"documentId\":\"sha256:ec890ae496583a293eb80067c869716aa3b57923d627653a6c1c45a81105c305\",\"signatures\":[{\"id\":\"sig-1\",\"protected\":\"eyJhbGciOiJFUzI1NiIsImI2NCI6ZmFsc2UsImNyaXQiOlsiYjY0Il0sImtpZCI6ImRpZDprZXk6ekRuYWV1WWdDb3BLVGVkZ05mcXZFc1VDbjRZTHZCOHJMTU1rYXZWeGk1WXdhUTMyUSIsInNpZ1QiOiIyMDI1LTAxLTE1VDEwOjAwOjAwWiJ9\",\"signature\":\"jGzmE-jOBmFEY2I-2rcAYkQ0V4zEsUkCxBO2qz-jYUjD55WyP0QluK05amDGkI-fgQTINIsvfxkH6cIj0x0UrA\",\"scope\":{\"documentId\":\"sha256:ec890ae496583a293eb80067c869716aa3b57923d627653a6c1c45a81105c305\",\"manifest\":{\"cdx\":\"0.1\",\"content\":{\"hash\":\"sha256:9ba8fa85b8abb2d3e63ba8bcdf4e3314cd0d456051f9c40c1533f459c879445c\",\"path\":\"content/document.json\"},\"extensions\":[{\"id\":\"cdx.security\",\"required\":true,\"version\":\"0.1\"},{\"id\":\"cdx.semantic\",\"required\":false,\"version\":\"0.1\"}],\"signaturePolicy\":{\"requiredSigners\":[{\"did\":\"did:key:zDnaeuYgCopKTedgNfqvEsUCn4YLvB8rLMMkavVxi5YwaQ32Q\"}]},\"state\":\"frozen\"}}}]}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "WARNING",
+      "atMost": "WARNING"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-BLOCK-REFERENCE-POSITION-OUT-OF-RANGE",
+        "atLeast": "WARNING",
+        "atMost": "WARNING"
+      }
+    ]
+  }
+}

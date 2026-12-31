@@ -34,6 +34,9 @@ export function isDisposition(v: unknown): v is Disposition {
   return typeof v === 'string' && (DISPOSITIONS as readonly string[]).includes(v);
 }
 
+/** Whether a document in `state` takes the frozen and published column of State Machine section 5.4.2. */
+export const isLocked = (state: unknown): boolean => state === 'frozen' || state === 'published';
+
 /**
  * The document-level disposition is the most severe (MAX) over per-finding
  * dispositions. This is a SUITE convention, not a spec quotation: §5.4 assigns a
