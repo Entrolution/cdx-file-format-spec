@@ -1006,6 +1006,25 @@ This document records key design decisions made during the CDX format specificat
 
 ---
 
+## DD-045: A Key Identifier That Cannot Be Decoded Makes a Signature `unknown`
+
+**Decision**: A signature whose `did:key` or `did:jwk` cannot be decoded into a key is `unknown`, not `invalid` (Security Extension section 3.7). A key of a kind that the reader does not support counts as one that it cannot decode (section 3.11).
+
+**The problem**: Security Extension section 3.11 said `unknown`. The header check in section 3.7 could be read as making the signature `invalid`.
+
+**Alternatives Considered**:
+1. Make the signature `invalid`
+2. Make it `unknown` (chosen)
+
+**Rationale**:
+- **No check has failed.** `invalid` says that one did. Without a key, the reader cannot check the signature. A `did:web` key that cannot be fetched is `unknown` for the same reason.
+
+**Consequences**:
+- **An `unknown` signature is not a valid one.**
+- **Two readers can disagree.** Where one reports `unknown` for a key of a kind that it does not support, a reader that supports the kind can report another state.
+
+---
+
 ## Open Questions
 
 ### OQ-001: Binary Variant

@@ -93,7 +93,7 @@ Published sources for the PDF classes (informative): Mladenov, Mainka, Meyer zu 
 
 ## 8. Verifier Obligations Index
 
-The conformance gates in this repository pin structure, canonical bytes, and decision rules; they **cannot execute the trust model**. A green build does not certify cryptographic verification (Security Extension section 8.5). The obligations a conforming verifier MUST perform, consolidated:
+The conformance gates in this repository pin structure, canonical bytes, and decision rules; they **cannot execute the trust model** of a deployment. A green build does not certify cryptographic verification (Security Extension section 8.5). The obligations a conforming verifier MUST perform, consolidated:
 
 - **Certificate-path validation** to a verifier-configured trust store, with revocation via OCSP/CRL and the trusted-time derivation rules (Security Extension sections 3.9, 7.4).
 - **keyId resolution and pinning** — did:key/did:jwk decoding, the did:web HTTPS resolution with its SSRF/redirect/rebinding defences, `jkt` thumbprint matching, and exact pin comparison (Security Extension section 3.11).

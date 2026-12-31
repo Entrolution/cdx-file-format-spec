@@ -2,7 +2,7 @@
   "normative": false,
   "$comment": "NON-NORMATIVE. This is the entry-point manifest for the CDX conformance suite, a testing artifact that references the specification and never extends it. The specification (spec/) and the published schemas (schemas/) are the only normative artifacts. Where anything here appears to disagree with spec/, the specification governs.",
   "suite": "cdx-conformance",
-  "suiteVersion": "0.4.0",
+  "suiteVersion": "0.5.0",
   "specVersion": "0.1",
   "title": "CDX Conformance Suite",
   "description": "An independently-runnable suite that lets a third-party implementation check itself against the CDX specification. This manifest binds a suite version to the specification version its expectations were derived against.",
@@ -50,7 +50,7 @@
       "status": "partial",
       "location": "fixtures/",
       "schema": "fixtures/fixtures.schema.json",
-      "summary": "Whole-document archive fixtures with per-finding verdicts over the disposition lattice (IGNORE < WARNING < INTEGRITY-ERROR < REJECT). The container layer needs the `archive-reader` hook. The document layer covers strict-JSON part loading, the manifest, version and extension REJECTs, the dispositions of State Machine section 5.4.2 in draft and review documents and in frozen and published ones, content-part validity (the root envelope, the stored-byte NFC and well-formed-Unicode invariants, and anchor position validity), and signatures under a pinned `did:key`."
+      "summary": "Whole-document archive fixtures with per-finding verdicts over the disposition lattice (IGNORE < WARNING < INTEGRITY-ERROR < REJECT). The container layer needs the `archive-reader` hook. The document layer covers strict-JSON part loading, the manifest, version and extension REJECTs, the dispositions of State Machine section 5.4.2 in draft and review documents and in frozen and published ones, content-part validity (the root envelope, the stored-byte NFC and well-formed-Unicode invariants, and anchor position validity), and the state of each signature under a `did:key` or `did:jwk`."
     }
   },
   "artifacts": {

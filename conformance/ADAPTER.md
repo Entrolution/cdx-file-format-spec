@@ -247,7 +247,7 @@ your reader also uses the trusted keys below. No shipped case needs the
 | Fixture kind | Reads | Outcome | `values` |
 |--------------|-------|---------|----------|
 | `container` | `case.cdx` (archive bytes), `case.json` (`requires?`) | value | `documentDisposition` (a disposition); `findings[]` (`{code, disposition}`) |
-| `document` | `case.cdx` (archive bytes), `case.json` (`requires?`) | value | `documentDisposition` (a disposition); `findings[]` (`{code, disposition}`) — same shape; the container verdict is composed with the part-loader verdict |
+| `document` | `case.cdx` (archive bytes), `case.json` (`requires?`) | value | `documentDisposition` (a disposition); `findings[]` (`{code, disposition}`) — same shape; the container verdict is composed with the part-loader verdict; `signatures[]` (`{id, state}`), where your reader checks signatures (Level 2) |
 
 ## Level 2 — Trusted keys
 
@@ -258,11 +258,29 @@ says whom: [`trust/pins.json`](trust/pins.json) lists the trusted identifiers.
 1. Before the run, configure your implementation to trust the identifiers in
    `trustedDids`, and nothing else. One configuration serves every case. A case
    about a signer that is not trusted uses one that the list leaves out.
-2. Declare `trust:pins`, `ext:security`, `did:key` and `sig:es256`.
+2. Declare `trust:pins`, `ext:security`, `sig:es256`, and `did:key`, `did:jwk` or
+   both.
+3. Report the state of each signature as `signatures`, a list of `{id, state}`.
+   `id` is the `id` of the entry in the signatures file, or `null` for an entry
+   without one. `state` is one of the states of Security Extension §3.8. The order
+   does not matter.
 
-The list gives each key as a `did:key` and as a `did:jwk`. The private keys are
-public: see [`trust/README.md`](trust/README.md), and never trust these
-identifiers outside the suite.
+The suite compares `signatures` with the case's `expect.signatures` as a complete
+set: a signature that is missing, extra or in another state fails the case.
+
+- An entry of `expect.signatures` has a `state`, or an `anyOf` list where the
+  state depends on what a reader supports.
+- The expected list is empty where the document has no signature that a reader
+  uses. Report an empty list there.
+- If your reader refuses the document (`REJECT`), you can leave out some of the
+  signatures or the whole list, because a reader can refuse a document before it
+  checks every signature. States that you do report are compared.
+- A case without `expect.signatures` checks no state.
+
+The list gives each key as a `did:key` and as a `did:jwk`, without a fragment. A
+`kid` can have a fragment, which the comparison ignores (Security Extension
+§3.11). The private keys are public: see [`trust/README.md`](trust/README.md),
+and never trust these identifiers outside the suite.
 
 - A fixture whose verdict depends on reading the signatures lists `ext:security`
   in its `requires`. Without that capability, a run says of frozen and published
@@ -270,8 +288,6 @@ identifiers outside the suite.
   §5.4.2, note 1).
 - A signature in these fixtures has no trusted time. Its state never depends on
   when you run the suite.
-- The report has no field for the state of a signature. Where a case expects no
-  failure, a reader that ignores the signatures passes too.
 
 ## Capabilities and scoping
 

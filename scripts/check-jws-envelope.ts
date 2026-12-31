@@ -177,6 +177,7 @@ const shapeCases: { name: string; header: Record<string, unknown>; accept: boole
   { name: 'neither credential path', header: { ...baseHeader }, accept: false },
   { name: 'did:web without jkt (required)', header: { ...baseHeader, kid: 'did:web:example.com:alice' }, accept: false },
   { name: 'did:key with jkt (forbidden on self-certifying)', header: { ...baseHeader, alg: 'EdDSA', kid: 'did:key:z6MkPlaceholder', jkt: JKT }, accept: false },
+  { name: 'did:jwk with jkt (forbidden on self-certifying)', header: { ...baseHeader, kid: 'did:jwk:eyJrdHkiOiJFQyJ9', jkt: JKT }, accept: false },
   { name: 'X.509 with jkt (forbidden)', header: { ...baseHeader, x5c: ['MIIBplaceholderDER=='], 'x5t#S256': X5T, jkt: JKT }, accept: false },
   { name: 'did:web malformed jkt (too short)', header: { ...baseHeader, kid: 'did:web:example.com:alice', jkt: 'AAAA' }, accept: false },
   { name: 'did:web IP-literal host (SSRF)', header: { ...baseHeader, kid: 'did:web:127.0.0.1:alice', jkt: JKT }, accept: false },

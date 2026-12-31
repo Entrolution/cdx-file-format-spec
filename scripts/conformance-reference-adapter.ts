@@ -43,7 +43,7 @@ import {
 } from './lib/structural-constraints.js';
 import { readArchive, canDecompress, METHOD_ZSTD } from './lib/zip-reader.js';
 import { archiveVerdict } from './lib/archive-verdict.js';
-import { documentVerdict } from './lib/document-verdict.js';
+import { documentVerdict, type DocumentVerdict } from './lib/document-verdict.js';
 import { deriveContentVocabulary } from './lib/content-classifier.js';
 import { maxDisposition } from './lib/disposition.js';
 import type { LayerVerdict } from './lib/verdict.js';
@@ -59,8 +59,9 @@ const sha256Of = (s: string): string => 'sha256:' + crypto.createHash('sha256').
  * part-layer read can never mask it; conversely a clean container passes through
  * to the part loader's verdict unchanged.
  */
-function composeLevel1Verdict(container: LayerVerdict, document: LayerVerdict): LayerVerdict {
+function composeLevel1Verdict(container: LayerVerdict, document: DocumentVerdict): DocumentVerdict {
   return {
+    ...document,
     documentDisposition: maxDisposition([container.documentDisposition, document.documentDisposition]),
     findings: [...container.findings, ...document.findings],
   };
@@ -87,7 +88,7 @@ function nestDeep(depth: number, leaf: unknown): unknown {
  *   - `ext:security` — the security-extension functions (manifest projection,
  *     JWS protected header / signing input, JWK thumbprint, multibase key), and
  *     the check of ES256 signatures on a document (signature-verdict.ts).
- *   - `sig:es256`, `did:key`, `trust:pins` — what those signatures need.
+ *   - `sig:es256`, `did:key`, `did:jwk`, `trust:pins` — what those signatures need.
  *   - `ext:semantic`, `ext:academic`, `ext:forms`, `ext:legal`, `ext:presentation` — what
  *     capabilities.json gives for each. Rendering them is out of this adapter's scope.
  *   - `provenance` — cdx-bmt-1 block-Merkle and RFC 3161 timestamp binding.
@@ -106,7 +107,7 @@ function nestDeep(depth: number, leaf: unknown): unknown {
 const CAPABILITIES = [
   'core', 'container', 'document', 'ext:security', 'provenance',
   'ext:semantic', 'ext:academic', 'ext:forms', 'ext:legal', 'ext:presentation',
-  'sig:es256', 'did:key', 'trust:pins',
+  'sig:es256', 'did:key', 'did:jwk', 'trust:pins',
   'hash:sha-384', 'hash:sha-512', 'hash:sha3-256', 'hash:sha3-512',
   ...(canDecompress(METHOD_ZSTD) ? ['compression:zstd'] : []),
 ];

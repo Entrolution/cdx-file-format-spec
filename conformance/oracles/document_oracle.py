@@ -3168,7 +3168,7 @@ def _document_id_holds(data, cd):
 
 
 def _signatures(data, cd):
-    """(the defects among the signature rows of State Machine section 5.4.2, each signature's state)."""
+    """(the defects among the signature rows of State Machine section 5.4.2, each signature's id and state)."""
     m = manifest_obj(data, cd) or {}
     cdm = cd_map(cd)
     path = _signatures_path(m)
@@ -3523,8 +3523,29 @@ OPEN_ABOVE = {"warn-asset-index-unusable"}
 # Fixtures without a failure in which a reader has something to report, for which section 5.4.2
 # names no disposition.
 REPORTED = {"positive-frozen-document-id-blake3", "positive-frozen-second-signature-not-valid",
-            "positive-frozen-timestamp-unverifiable", "positive-review-signature-not-valid",
-            "positive-review-signature-without-manifest"}
+            "positive-frozen-signature-rule-order", "positive-frozen-signature-states", "positive-frozen-timestamp-unverifiable",
+            "positive-review-signature-not-valid", "positive-review-signature-without-manifest"}
+
+
+# Signatures whose state depends on what the reader supports: a reader without BLAKE3 cannot
+# recompute the document ID, and one without Ed25519 cannot decode the key.
+STATE_DEPENDS = {
+    ("positive-frozen-document-id-blake3", "sig-1"): ("valid", "unknown"),
+    ("integrity-error-signature-key-type", "sig-1"): ("invalid", "unknown"),
+    ("integrity-error-signature-did-jwk-key-type", "sig-1"): ("invalid", "unknown"),
+}
+
+
+def state_problems(name, expected, states):
+    """What is wrong with the signature states that a fixture expects, given (id, state) for each signature."""
+    if [e["id"] for e in expected] != [i for i, _ in states]:
+        return [f"expects states for the signatures {[e['id'] for e in expected]}, and the document has {[i for i, _ in states]}"]
+    problems = []
+    for e, (i, state) in zip(expected, states):
+        allowed = tuple(e["anyOf"]) if "anyOf" in e else (e["state"],)
+        if state not in allowed or allowed != STATE_DEPENDS.get((name, i), (state,)):
+            problems.append(f"expects {' or '.join(allowed)} for {i}, which is {state}")
+    return problems
 
 
 def _holds(interval, assigned, open_above):
@@ -3564,9 +3585,12 @@ def check_fixture(name, expect, data, dispositions):
     cd = parse_cd(data)
     state = (manifest_obj(data, cd) or {}).get("state")
     try:
-        unlisted = () if expect["findings"] else signature_codes(data, cd)
+        found, states = _signatures(data, cd)
     except OracleUnsupported:
         return confirmed, problems  # check_case has reported it
+    unlisted = () if expect["findings"] else {SIGNATURE_CODES[f] for f in found}
+    if "signatures" in expect:
+        problems = problems + state_problems(name, expect["signatures"], states)
     return confirmed, problems + interval_problems(name, expect, state, dispositions, unlisted)
 
 
@@ -4242,6 +4266,30 @@ NUMBER_SCOPE_PROBES = (
 )
 
 
+def _wrong_states(dispositions):
+    """The expectations of signature states that are wrong and that `check_fixture` accepts."""
+    name = "positive-frozen-signature-states"
+    expect, data = _load_case(name)
+    signatures = expect["signatures"]
+    wrong = {"no signature": [], "one signature too few": signatures[1:], "another order": signatures[::-1],
+             "one signature too many": signatures + [{"id": "sig-9", "state": "valid"}]}
+    for i, e in enumerate(signatures):
+        for state in ("valid", "invalid", "expired", "revoked", "untrusted", "unknown"):
+            if state != e["state"]:
+                for entry in ({"state": state}, {"anyOf": [e["state"], state]}):
+                    wrong[f"{entry} for {e}"] = signatures[:i] + [{"id": e["id"], **entry}] + signatures[i + 1:]
+    for why, signatures in wrong.items():
+        if not check_fixture(name, {**expect, "signatures": signatures}, data, dispositions)[1]:
+            yield f"{why} in {name}"
+    name = "positive-frozen-document-id-blake3"
+    expect, data = _load_case(name)
+    for state in ("valid", "unknown"):
+        if not check_fixture(name, {**expect, "signatures": [{"id": "sig-1", "state": state}]}, data, dispositions)[1]:
+            yield f"only {state} in {name}"
+    if not state_problems(name, expect["signatures"], [("sig-1", "invalid")]):
+        yield f"another state than the ones allowed in {name}"
+
+
 def selftest():
     """Assert the clean-case guards REFUSE every document carrying what they look for.
 
@@ -4460,6 +4508,7 @@ def selftest():
         data = _edited("positive-frozen-signed", {"content/document.json": lambda _: _ADJACENT_TEXT})
         if not any("cannot model this fixture" in p for p in check_fixture("positive-frozen-signed", expect, data, dispositions)[1]):
             failures.append("a signed fixture whose content is not modelled was not reported")
+        failures += [f"accepted {why}" for why in _wrong_states(dispositions)]
         # From the test vectors that the BLAKE3 authors publish: byte i of the input is i mod 251.
         for length, digest in ((0, "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"),
                                (1024, "42214739f095a406f3fc83deb889744ac00df831c10daa55189b5d121c855af7")):

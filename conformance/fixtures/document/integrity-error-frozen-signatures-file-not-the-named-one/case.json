@@ -44,6 +44,7 @@
         "atLeast": "INTEGRITY-ERROR",
         "atMost": "REJECT"
       }
-    ]
+    ],
+    "signatures": []
   }
 }

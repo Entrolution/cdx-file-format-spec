@@ -3,7 +3,8 @@
 Independent signature oracle for the document fixtures. NON-NORMATIVE testing artifact.
 
 A second implementation of the signature rules of the Security Extension (sections 3.4, 3.7, 3.8,
-3.11, 3.12, 9.5 and 9.7), for ES256 under a `did:key`. It shares no code with scripts/lib/.
+3.11, 3.12, 9.5 and 9.7), for ES256 under a `did:key` or `did:jwk`. It shares no code with
+scripts/lib/.
 
 Python + standard library only.
 
@@ -141,8 +142,13 @@ G = (0x6B17D1F2E12C4247F8BCE6E563A440F277037D812DEB33A0F4A13945D898C296,
 _INFINITY = (1, 1, 0)
 
 
-def _on_curve(x, y):
-    return 0 <= x < P and 0 <= y < P and (y * y - (x * x * x - 3 * x + B)) % P == 0
+# P-384, for the check of a public key alone.
+P384 = 2 ** 384 - 2 ** 128 - 2 ** 96 + 2 ** 32 - 1
+B384 = 0xB3312FA7E23EE7E4988E056BE3F82D19181D9C6EFE8141120314088F5013875AC656398D8A2ED19D2A85C8EDD3EC2AEF
+
+
+def _on_curve(x, y, p=P, b=B):
+    return 0 <= x < p and 0 <= y < p and (y * y - (x * x * x - 3 * x + b)) % p == 0
 
 
 def _double(p):
@@ -193,7 +199,7 @@ def es256_verifies(x, y, message, signature):
     return point[0] * pow(point[2], -2, P) % P % N == r
 
 
-# --- did:key (section 3.11) --------------------------------------------------
+# --- did:key and did:jwk (section 3.11) --------------------------------------
 
 def multibase_jwk(multibase):
     """The JWK of a Multikey: base58btc of a multicodec prefix and the public key."""
@@ -210,6 +216,50 @@ def multibase_jwk(multibase):
         if _on_curve(x, y):
             return {"kty": "EC", "crv": "P-256", "x": b64url(raw[3:]), "y": b64url(y.to_bytes(32, "big"))}
     raise Refused("not a P-256 or Ed25519 public key")
+
+
+# The octets of a coordinate, for each kind of key that has one.
+_COORDINATE = {("EC", "P-256"): 32, ("EC", "P-384"): 48, ("OKP", "Ed25519"): 32}
+
+
+def _kind(jwk):
+    """(key type, curve), or (`RSA`, None). A type or curve that is not a string has no kind."""
+    kind = jwk.get("kty"), None if jwk.get("kty") == "RSA" else jwk.get("crv")
+    return kind if all(isinstance(v, str) for v in kind) or kind == ("RSA", None) else None
+
+
+def did_jwk(encoded):
+    """The JWK of a `did:jwk`: the base64url of its JSON text."""
+    try:
+        jwk = parse(b64url_decode(encoded).decode("utf-8"))
+    except UnicodeDecodeError as exc:
+        raise Refused("not UTF-8") from exc
+    if not isinstance(jwk, dict):
+        raise Refused("not a JWK")
+    if _kind(jwk) == ("RSA", None):
+        members = ("e", "kty", "n")
+    elif _kind(jwk) in _COORDINATE:
+        members = ("crv", "kty", "x", "y")[:4 if jwk["kty"] == "EC" else 3]
+    else:
+        raise Refused("not a kind of key that this oracle knows")
+    if not all(isinstance(jwk.get(m), str) for m in members):
+        raise Refused("a JWK without its key")
+    octets = [b64url_decode(jwk[m]) for m in members if m in "xyen"]
+    if jwk["kty"] == "RSA":
+        if not all(octets):
+            raise Refused("an empty RSA key")
+    elif any(len(o) != _COORDINATE[_kind(jwk)] for o in octets):
+        raise Refused("a coordinate of the wrong length")
+    elif jwk["kty"] == "EC":
+        curve = (P, B) if jwk["crv"] == "P-256" else (P384, B384)
+        if not _on_curve(*(int.from_bytes(o, "big") for o in octets), *curve):
+            raise Refused("not a point on the curve")
+    return {m: jwk[m] for m in members}
+
+
+def self_certifying_key(did):
+    method, encoded = did.split(":", 2)[1:]
+    return multibase_jwk(encoded) if method == "key" else did_jwk(encoded)
 
 
 # --- the manifest projection (section 9.7) -----------------------------------
@@ -339,7 +389,7 @@ def project(manifest):
 # --- one signature (sections 3.4, 3.7, 3.8, 9.5) -------------------------------
 
 _ALGORITHM_KEY = {"ES256": ("EC", "P-256"), "ES384": ("EC", "P-384"), "EdDSA": ("OKP", "Ed25519"),
-                  "PS256": None, "ML-DSA-65": None}
+                  "PS256": ("RSA", None), "ML-DSA-65": None}
 
 
 def _is_time(v):
@@ -351,6 +401,10 @@ def _is_time(v):
     year, month, day, hour, minute, second = map(int, match.groups()[:6])
     return (1 <= month <= 12 and 1 <= day <= calendar.monthrange(year, month)[1]
             and hour < 24 and minute < 60 and second < 60)
+
+
+# A DID with an optional fragment. The identifier of a `did:key` or `did:jwk` has no colon.
+_KID = re.compile("did:(?:(?:key|jwk):[A-Za-z0-9._%-]+|web:[A-Za-z0-9._%:-]+)(?:#[A-Za-z0-9._%-]+)?")
 
 
 def _credential(header):
@@ -366,7 +420,7 @@ def _credential(header):
         if not header.get("x5c") or "x5t#S256" not in header or "jkt" in header:
             raise Refused("malformed certificate credential")
         return "x5c"
-    if not isinstance(header["kid"], str) or not re.match("did:(key|jwk|web):.", header["kid"]):
+    if not isinstance(header["kid"], str) or not _KID.fullmatch(header["kid"]):
         raise Refused("malformed `kid`")
     if ("jkt" in header) != header["kid"].startswith("did:web:"):
         raise Refused("`jkt` belongs to `did:web` alone")
@@ -401,14 +455,14 @@ def signature_state(entry, manifest, projection, id_holds, file_hash, trusted):
         header = parse(b64url_decode(entry["protected"]).decode("utf-8", "replace"))
         if not isinstance(header, dict):
             raise Refused("the header is not an object")
-        if _credential(header) != "kid" or not header["kid"].startswith("did:key:"):
+        if _credential(header) != "kid" or header["kid"].startswith("did:web:"):
             return "unknown", None
         did = header["kid"].split("#")[0]
         try:
-            jwk = multibase_jwk(did[len("did:key:"):])
+            jwk = self_certifying_key(did)
         except Refused:
             return "unknown", None
-        if _ALGORITHM_KEY[header["alg"]] != (jwk["kty"], jwk["crv"]):
+        if _ALGORITHM_KEY[header["alg"]] != _kind(jwk):
             raise Refused("the key does not fit the algorithm")
         if header["alg"] != "ES256":
             return "unknown", None
@@ -424,7 +478,7 @@ def signature_state(entry, manifest, projection, id_holds, file_hash, trusted):
 # --- the document (State Machine section 5.4.2) --------------------------------
 
 def findings(manifest, file, id_holds, file_hash, trusted):
-    """(the defects among the signature rows of section 5.4.2, the state of each signature)."""
+    """(the defects among the signature rows of section 5.4.2, the id and state of each signature)."""
     locked = manifest.get("state") in ("frozen", "published")
     try:
         projection = project(manifest)
@@ -452,7 +506,8 @@ def findings(manifest, file, id_holds, file_hash, trusted):
             required = []  # the projection's own defect
         if any(r.get("did") not in signers for r in required):
             out.add("signer-unsatisfied" if locked else "signer-pending")
-    return out, [state for state, _ in results]
+    ids = [e.get("id") if isinstance(e, dict) else None for e in entries]
+    return out, list(zip(ids, (state for state, _ in results)))
 
 
 def trusted_dids():
@@ -479,6 +534,55 @@ def _refuses(manifest_text):
     return False
 
 
+# The example of the did:jwk method specification for a P-256 key.
+_DID_JWK = ("eyJjcnYiOiJQLTI1NiIsImt0eSI6IkVDIiwieCI6ImFjYklRaXVNczNpOF91c3pFakoydHBUdFJNNEVVM3l6OTFQSDZDZEgyVjAi"
+            "LCJ5IjoiX0tjeUxqOXZXTXB0bm1LdG00NkdxRHo4d2Y3NEk1TEtncmwyR3pIM25TRSJ9")
+_DID_JWK_KEY = {"crv": "P-256", "kty": "EC", "x": "acbIQiuMs3i8_uszEjJ2tpTtRM4EU3yz91PH6CdH2V0",
+                "y": "_KcyLj9vWMptnmKtm46GqDz8wf74I5LKgrl2GzH3nSE"}
+
+
+# A point of P-256 whose x coordinate is 5, which a JWK has to pad to its full length.
+SHORT_X, SHORT_X_Y = "BQ", "RZJDuapYGAb-kTvOmYF63hHKUDxk2aPFM0FcCDJI-8w"
+
+
+# The P-384 key of RFC 6979 section A.2.6.
+_P384_KEY = {"crv": "P-384", "kty": "EC", "x": "7DpOQVtOGaRWhhgCn0J_pdqai8SukuAuBqrlKGswDGTe-PDqkFWGYGSiVFFUgLwT",
+             "y": "gBXZty19VyROqO-awMYhiWcIpZNn-d-59UyoSz8cnbEoiyMcOuDU_nNE_SUzJkcg"}
+
+
+def _encoded(jwk):
+    return b64url(json.dumps(jwk).encode("utf-8"))
+
+
+def _refuses_jwk(encoded):
+    try:
+        did_jwk(encoded)
+    except Refused:
+        return True
+    return False
+
+
+def _state_under(alg, kid, **members):
+    """The state of a signature that does not verify, under a header with this algorithm and `kid`."""
+    header = {"alg": alg, "b64": False, "crit": ["b64"], "sigT": "2025-01-15T10:00:00Z", "kid": kid, **members}
+    entry = {"protected": b64url(jcs(header).encode("utf-8")), "signature": "AA", "scope": {"documentId": "x"}}
+    return signature_state(entry, {"id": "x"}, None, lambda: True, lambda *_: None, frozenset())[0]
+
+
+def _header_checks():
+    p256, p384 = f"did:jwk:{_DID_JWK}", f"did:jwk:{_encoded(_P384_KEY)}"
+    rsa = f"did:jwk:{_encoded({'kty': 'RSA', 'n': 'AQAB', 'e': 'AQAB'})}"
+    jkt = {"jkt": "A" * 43}
+    for want, alg, kid, members in (
+            ("unknown", "ES384", p384, {}), ("unknown", "PS256", rsa, {}), ("invalid", "ES256", p384, {}),
+            ("invalid", "PS256", p256, {}), ("invalid", "ES384", p256, {}), ("invalid", "ML-DSA-65", p256, {}),
+            ("unknown", "ES384", p384 + "#0", {}), ("invalid", "ES384", p384 + "#", {}), ("invalid", "ES384", p384 + "#a:b", {}),
+            ("invalid", "ES384", p384.replace("jwk:", "jwk:a:"), {}), ("invalid", "ES384", "did:jwk:", {}),
+            ("invalid", "ES384", "did:peer:0", {}), ("invalid", "ES384", p384, jkt),
+            ("unknown", "ES384", "did:web:example.com:a#0", jkt), ("invalid", "ES384", "did:web:example.com", {})):
+        yield f"{alg} under {kid[:20]}...{kid[-4:]} {members}", _state_under(alg, kid, **members) == want
+
+
 def _checks():
     """(name, whether it holds) of each answer."""
     # RFC 8785 section 3.2.2.
@@ -494,6 +598,18 @@ def _checks():
         yield v["name"], _sha256(f"{b64url(jcs(v['header']).encode('utf-8'))}.{jcs(v['scope'])}") == v["expectedSha256"]
     for v in _vectors("multibase"):
         yield v["name"], multibase_jwk(v["multibase"]) == v["expectedJwk"]
+    yield "did-jwk-example", did_jwk(_DID_JWK) == _DID_JWK_KEY and did_jwk(_encoded(_P384_KEY)) == _P384_KEY
+    yield "did-jwk-not-utf-8", _refuses_jwk(b64url(json.dumps(_DID_JWK_KEY).encode("utf-8").replace(b"{", b'{"a": "\xff", ', 1)))
+    yield from _header_checks()
+    x, y = _DID_JWK_KEY["x"], _DID_JWK_KEY["y"]
+    for edits in ({"kty": "OKP"}, {"kty": ["EC"]}, {"crv": "P-384"}, {"crv": ["P-256"]}, {"x": None}, {"x": y, "y": x}, {"x": x + "="},
+                  {"x": SHORT_X, "y": SHORT_X_Y}, {"kty": "OKP", "crv": "Ed25519", "x": x[4:]}, {"kty": "RSA", "n": "", "e": "AQAB"}):
+        yield f"did-jwk-refused {edits}", _refuses_jwk(_encoded({**_DID_JWK_KEY, **edits}))
+    yield "did-jwk-full-length", not _refuses_jwk(_encoded({**_DID_JWK_KEY, "x": "A" * 42 + "U", "y": SHORT_X_Y}))
+    with open(PINS, encoding="utf-8") as f:
+        pins = json.load(f)["trustedDids"]
+    for did_key, jwk in zip(pins[::2], pins[1::2], strict=True):
+        yield f"the key of {did_key} in both forms", self_certifying_key(did_key) == self_certifying_key(jwk)
     with open(KNOWN_ANSWERS, encoding="utf-8") as f:
         answers = json.load(f)["answers"]
     for a in answers:

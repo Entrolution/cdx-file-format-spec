@@ -20,13 +20,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import type { SuiteCaseGroup, SuiteVector } from './conformance-suite.js';
-import type { Disposition, DispositionInterval } from './disposition.js';
-
-export interface FixtureVerdict {
-  documentDisposition: DispositionInterval;
-  findings: Array<{ code: string; atLeast: Disposition; atMost: Disposition }>;
-}
+import type { FixtureVerdict, SuiteCaseGroup, SuiteVector } from './conformance-suite.js';
 
 /** The on-disk case.json shape (subset the loader needs). */
 export interface FixtureCaseFile {

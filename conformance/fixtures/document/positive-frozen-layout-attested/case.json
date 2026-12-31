@@ -38,6 +38,12 @@
       "atLeast": "IGNORE",
       "atMost": "IGNORE"
     },
-    "findings": []
+    "findings": [],
+    "signatures": [
+      {
+        "id": "sig-1",
+        "state": "valid"
+      }
+    ]
   }
 }

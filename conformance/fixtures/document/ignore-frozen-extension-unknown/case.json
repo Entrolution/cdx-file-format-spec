@@ -50,6 +50,12 @@
         "atLeast": "IGNORE",
         "atMost": "IGNORE"
       }
+    ],
+    "signatures": [
+      {
+        "id": "sig-1",
+        "state": "valid"
+      }
     ]
   }
 }

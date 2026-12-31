@@ -29,6 +29,7 @@
  */
 
 import { type Disposition, type DispositionInterval, inInterval, isDisposition } from './disposition.js';
+import type { SignatureState } from './signature-state.js';
 
 export type Severity = 'MUST' | 'SHOULD';
 
@@ -137,21 +138,44 @@ function values(r: AdapterResult): Values {
   return { ok: true, v: r.values ?? {} };
 }
 
-// Level-1 fixture verdict comparator, shared by the `container` (B1a) and
-// `document` (B1b) fixture kinds — they report the SAME verdict shape, and the
-// only difference is which reader layer produced it (archive vs part loader). The
-// adapter reports what its reader DECIDED: a documentDisposition (the max over
-// detected findings) and the diagnostic findings. The suite asserts the
+/** The state that a reader gives one signature, or the states that it may give. */
+export type ExpectedSignature = { id: string } & ({ state: SignatureState } | { anyOf: SignatureState[] });
+
+export interface FixtureVerdict {
+  documentDisposition: DispositionInterval;
+  findings: Array<{ code: string; atLeast: Disposition; atMost: Disposition }>;
+  /** The state of every signature that a reader uses, or undefined where the case checks none. */
+  signatures?: ExpectedSignature[];
+}
+
+/**
+ * What is wrong with the states that a reader reports, or null. Signatures are matched by `id`.
+ * A reader that refuses a document may report some of the states, or none: it can refuse the
+ * document before it checks every signature (Security Extension section 3.7 step 2).
+ */
+function signatureProblem(expected: ExpectedSignature[], reported: unknown, refused: boolean): string | null {
+  if (reported === undefined && refused) return null;
+  if (!Array.isArray(reported)) return `signatures is not a list: ${JSON.stringify(reported)}`;
+  const awaited = new Map(expected.map((e): [unknown, unknown[]] => [e.id, 'anyOf' in e ? e.anyOf : [e.state]]));
+  for (const entry of reported as Array<{ id?: unknown; state?: unknown } | null>) {
+    const allowed = awaited.get(entry?.id);
+    if (allowed === undefined) return `reported twice, or not a signature of the document: ${JSON.stringify(entry)}`;
+    if (!allowed.includes(entry?.state)) return `signature ${entry?.id}: expected ${allowed.join(' or ')}, got ${JSON.stringify(entry?.state)}`;
+    awaited.delete(entry?.id);
+  }
+  return awaited.size === 0 || refused ? null : `no state reported for: ${[...awaited.keys()].join(', ')}`;
+}
+
+// Level-1 fixture verdict comparator, shared by the `container` and `document`
+// fixture kinds. The adapter reports what its reader DECIDED: a documentDisposition
+// (the max over detected findings) and the diagnostic findings. The suite asserts the
 // disposition lies within the case's expected interval — INTEGRITY-ERROR is a
 // floor with MAY-escalation (07 §5.4.1), so equality would be toothless — and that
 // each intended finding is reported, a SUBSET check: a correct reader MAY report more.
 const compareFixtureVerdict: Comparator = (v, r) => {
   const a = values(r);
   if (!a.ok) return a.comparison;
-  const expect = v.expect as {
-    documentDisposition: DispositionInterval;
-    findings: Array<{ code: string; atLeast: Disposition; atMost: Disposition }>;
-  };
+  const expect = v.expect as FixtureVerdict;
   const actualDoc = a.v.documentDisposition;
   if (!isDisposition(actualDoc)) {
     return { pass: false, detail: `documentDisposition is not a disposition: ${JSON.stringify(actualDoc)}` };
@@ -171,7 +195,8 @@ const compareFixtureVerdict: Comparator = (v, r) => {
       return { pass: false, detail: `finding ${ef.code} disposition ${JSON.stringify(d)} outside [${ef.atLeast}, ${ef.atMost}]` };
     }
   }
-  return { pass: true };
+  const problem = expect.signatures === undefined ? null : signatureProblem(expect.signatures, a.v.signatures, actualDoc === 'REJECT');
+  return problem === null ? { pass: true } : { pass: false, detail: problem };
 };
 
 const COMPARATORS: Record<string, Comparator> = {

@@ -2,14 +2,14 @@
  * The signatures of one document: the state of each (Security Extension sections 3.7, 3.8 and 9.5),
  * and what they mean for the document (State Machine section 5.4.2).
  *
- * This reader verifies ES256 under a `did:key`. It does not evaluate any other credential.
+ * This reader verifies ES256 under a `did:key` or `did:jwk`. It does not evaluate any other credential.
  */
 
 import * as crypto from 'crypto';
 import { CanonicalizationError, isPlainObject, isValidContentHash, jcsOf, nestingExceeded } from './canonicalize.js';
 import { isLocked } from './disposition.js';
 import { JwsEnvelopeError, base64urlDecode, decodeProtectedHeader, jwsSigningInput, validateProtectedHeader } from './jws-envelope.js';
-import { KeyResolutionError, jwkThumbprint, multibaseKeyToJwk } from './keyid-resolution.js';
+import { KeyResolutionError, jwkThumbprint, keyKind, selfCertifyingKey } from './keyid-resolution.js';
 import { projectManifest, projectSignaturePolicy } from './manifest-projection.js';
 import { evaluateRequiredSigners, type PresentSignerVerdict } from './signature-set.js';
 import { evaluateSignatureState, type SignatureState, type SignatureStateInputs } from './signature-state.js';
@@ -50,8 +50,8 @@ export interface SignatureVerdict {
   signatures: SignatureReport[];
 }
 
-/** The key type and curve that an algorithm of section 3.2 needs, for the kinds of key that `multibaseKeyToJwk` decodes. */
-const KEY_OF_ALGORITHM: ReadonlyMap<string, string> = new Map([['ES256', 'EC P-256'], ['ES384', 'EC P-384'], ['EdDSA', 'OKP Ed25519']]);
+/** The `keyKind` that an algorithm of section 3.2 needs. */
+const KEY_OF_ALGORITHM: ReadonlyMap<string, string> = new Map([['ES256', 'EC P-256'], ['ES384', 'EC P-384'], ['EdDSA', 'OKP Ed25519'], ['PS256', 'RSA']]);
 
 /** The states of these inputs are the ones a pinned self-certifying key has (section 3.11). */
 const VERIFIED: SignatureStateInputs = {
@@ -100,11 +100,11 @@ function stateInputs(entry: Record<string, unknown>, scope: Record<string, unkno
   if (typeof entry.protected !== 'string' || typeof entry.signature !== 'string') return INVALID;
   const header = decodeProtectedHeader(entry.protected);
   validateProtectedHeader(header);
-  if (typeof header.kid !== 'string' || !header.kid.startsWith('did:key:')) return UNEVALUATED;
+  if (typeof header.kid !== 'string' || header.kid.startsWith('did:web:')) return UNEVALUATED;
 
   const did = header.kid.split('#')[0];
-  const jwk = multibaseKeyToJwk(did.slice('did:key:'.length));
-  if (KEY_OF_ALGORITHM.get(header.alg as string) !== `${jwk.kty} ${jwk.crv}`) return INVALID;
+  const jwk = selfCertifyingKey(did);
+  if (KEY_OF_ALGORITHM.get(header.alg as string) !== keyKind(jwk)) return INVALID;
   if (header.alg !== 'ES256') return UNEVALUATED;
 
   if (!es256Verifies(jwk, jwsSigningInput(entry.protected, scope), entry.signature)) return INVALID;

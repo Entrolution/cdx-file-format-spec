@@ -16,9 +16,7 @@
  * Part 3 — Corpus grounding: the real `signaturePolicy` in the signed-document
  *   example is consumable by the combinator — all-required-present-and-valid is
  *   satisfied, and downgrading any required signer to a non-`valid` state makes
- *   the set stripped. (The set rule's identity-match itself is a verifier
- *   obligation a spec-repo gate cannot execute — see §8.5 — exactly as the trust
- *   core's chain/revocation inputs are; this grounds the combinator, not a PKI.)
+ *   the set stripped. The states are assumed here: no signature is verified.
  */
 
 import * as fs from 'fs';

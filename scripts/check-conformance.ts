@@ -153,6 +153,13 @@ const err = (code: string): Pick<AdapterResult, 'outcome' | 'error'> => ({ outco
 // 10 of 12 kinds would go undetected. Each row feeds a deliberately-wrong actual
 // and asserts the single case FAILS — one perturbation per asserted field.
 {
+  const signedVector = {
+    name: 'n',
+    expect: {
+      documentDisposition: { atLeast: 'INTEGRITY-ERROR', atMost: 'REJECT' }, findings: [],
+      signatures: [{ id: 'a', anyOf: ['valid', 'unknown'] }, { id: 'b', state: 'untrusted' }],
+    },
+  } as unknown as SuiteVector;
   const NEG: Array<[string, string, SuiteVector, Pick<AdapterResult, 'outcome' | 'values' | 'error'>]> = [
     ['document-id id', 'document-id', { name: 'n', expectedCanonicalJcs: '{}', expectedId: 'sha256:aa' }, val({ canonicalJcs: '{}', id: 'sha256:bb' })],
     ['document-id jcs', 'document-id', { name: 'n', expectedCanonicalJcs: '{}', expectedId: 'sha256:aa' }, val({ canonicalJcs: '{"x":1}', id: 'sha256:aa' })],
@@ -200,6 +207,24 @@ const err = (code: string): Pick<AdapterResult, 'outcome' | 'error'> => ({ outco
     // comparator with `container`, so its fail branches must be independently proven:
     ['document doc-disposition-out-of-interval', 'document', { name: 'n', expect: { documentDisposition: { atLeast: 'REJECT', atMost: 'REJECT' }, findings: [] } } as unknown as SuiteVector, val({ documentDisposition: 'WARNING', findings: [] })],
     ['document missing-finding', 'document', { name: 'n', expect: { documentDisposition: { atLeast: 'REJECT', atMost: 'REJECT' }, findings: [{ code: 'CDX-E-PART-DUPLICATE-KEYS', atLeast: 'REJECT', atMost: 'REJECT' }] } } as unknown as SuiteVector, val({ documentDisposition: 'REJECT', findings: [] })],
+    ...([
+      ['another state', { signatures: [{ id: 'a', state: 'valid' }, { id: 'b', state: 'valid' }] }],
+      ['a state that no expectation has', { signatures: [{ id: 'a', state: 'valid' }, { id: 'b', state: 'bad' }] }],
+      ['a state outside the ones allowed', { signatures: [{ id: 'a', state: 'invalid' }, { id: 'b', state: 'untrusted' }] }],
+      ['no states, and the document is not refused', {}],
+      ['no list', { signatures: null }],
+      ['an empty list', { signatures: [] }],
+      ['one signature too few', { signatures: [{ id: 'a', state: 'valid' }] }],
+      ['one signature too many', { signatures: [{ id: 'a', state: 'valid' }, { id: 'b', state: 'untrusted' }, { id: 'c', state: 'valid' }] }],
+      ['one signature twice', { signatures: [{ id: 'a', state: 'valid' }, { id: 'a', state: 'valid' }] }],
+      ['another id', { signatures: [{ id: 'a', state: 'valid' }, { id: null, state: 'untrusted' }] }],
+      ['an entry that is null', { signatures: [{ id: 'a', state: 'valid' }, null] }],
+      ['no list, and the document is refused', { documentDisposition: 'REJECT', signatures: null }],
+      ['another state, and the document is refused', { documentDisposition: 'REJECT', signatures: [{ id: 'b', state: 'valid' }] }],
+      ['another id, and the document is refused', { documentDisposition: 'REJECT', signatures: [{ id: 'c', state: 'valid' }] }],
+      ['one signature twice, and the document is refused', { documentDisposition: 'REJECT', signatures: [{ id: 'a', state: 'valid' }, { id: 'a', state: 'valid' }] }],
+    ] as const).map(([label, reported]): (typeof NEG)[number] =>
+      [`document signatures: ${label}`, 'document', signedVector, val({ documentDisposition: 'INTEGRITY-ERROR', findings: [], ...reported })]),
     ['document finding-out-of-interval', 'document', { name: 'n', expect: { documentDisposition: { atLeast: 'REJECT', atMost: 'REJECT' }, findings: [{ code: 'CDX-E-CONTENT-PART-MISSING', atLeast: 'REJECT', atMost: 'REJECT' }] } } as unknown as SuiteVector, val({ documentDisposition: 'REJECT', findings: [{ code: 'CDX-E-CONTENT-PART-MISSING', disposition: 'WARNING' }] })],
   ];
   const report = (kind: string, result: Pick<AdapterResult, 'outcome' | 'values' | 'error'>): AdapterReport => ({
@@ -218,6 +243,17 @@ const err = (code: string): Pick<AdapterResult, 'outcome' | 'error'> => ({ outco
   const uncovered = comparableKinds().filter((k) => !kindsCovered.has(k));
   if (uncovered.length === 0) ok(`every comparable kind (${comparableKinds().length}) has a negative fixture`);
   else fail(`kinds with no negative fixture: ${uncovered.join(', ')}`);
+
+  for (const [label, reported] of [
+    ['in any order', { documentDisposition: 'INTEGRITY-ERROR', signatures: [{ id: 'b', state: 'untrusted' }, { id: 'a', state: 'unknown' }] }],
+    ['in the first state that `anyOf` allows', { documentDisposition: 'INTEGRITY-ERROR', signatures: [{ id: 'a', state: 'valid' }, { id: 'b', state: 'untrusted' }] }],
+    ['missing, where the document is refused', { documentDisposition: 'REJECT' }],
+    ['in part, where the document is refused', { documentDisposition: 'REJECT', signatures: [{ id: 'b', state: 'untrusted' }] }],
+  ] as const) {
+    const [verdict] = evaluate([{ kind: 'document', vectors: [signedVector] }], report('document', val({ findings: [], ...reported }))).cases;
+    if (verdict.status === 'pass') ok(`document signatures: accepted ${label}`);
+    else fail(`document signatures should be accepted ${label}: ${verdict.detail}`);
+  }
 
   // multibase JWK compare is by VALUE, not member order: a reordered-but-equal
   // JWK must PASS (the spec's canonical order is crv,kty,x,y, not the emit order).
@@ -378,6 +414,22 @@ if (verdict.extraResults.length > 0) fail(`reference adapter reported ${verdict.
 if (verdict.passed !== totalCases) fail(`reference adapter passed ${verdict.passed} of ${totalCases} cases`);
 if (verdict.ok && verdict.passed === totalCases && verdict.skipped === 0 && verdict.advisory === 0 && verdict.extraResults.length === 0) {
   ok(`reference implementation conforms to all ${totalVectors} vectors + ${totalFixtures} fixtures via the adapter protocol`);
+}
+
+// The same report, from readers that get the signatures wrong.
+{
+  const states = new Map(fixtureCases.flatMap((c) => (c.expect.signatures === undefined ? [] : [[c.name, c.expect.signatures] as const])));
+  const failing = (label: string, edit: (values: Record<string, unknown>) => Record<string, unknown>, expected: (name: string, values: Record<string, unknown>) => boolean): void => {
+    const results = report.results.map((r) => (r.kind === 'document' && r.values !== undefined ? { ...r, values: edit(r.values) } : r));
+    const failed = evaluate(groups, { ...report, results }).cases.filter((c) => c.status !== 'pass').map((c) => `${c.kind}/${c.name}`).sort();
+    const want = report.results.filter((r) => r.kind === 'document' && states.has(r.name) && expected(r.name, r.values ?? {})).map((r) => `${r.kind}/${r.name}`).sort();
+    if (want.length > 0 && failed.join() === want.join()) ok(`a reader that ${label} fails ${failed.length} fixture(s)`);
+    else fail(`a reader that ${label} fails [${failed.join(', ')}], expected [${want.join(', ')}]`);
+  };
+  failing('reports no states', ({ signatures: _, ...rest }) => rest, (_name, v) => v.documentDisposition !== 'REJECT');
+  failing('calls an untrusted signature valid', (v) => ({
+    ...v, signatures: (v.signatures as Array<{ id: string; state: string }> | undefined)?.map((s) => (s.state === 'untrusted' ? { ...s, state: 'valid' } : s)),
+  }), (name) => states.get(name)?.some((s) => 'state' in s && s.state === 'untrusted') === true);
 }
 
 if (failures > 0) {

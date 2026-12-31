@@ -10,7 +10,8 @@ import type { Disposition } from './disposition.js';
 import type { AuthoredCase, AuthoredVerdict } from './fixture-corpus.js';
 import { jwkThumbprint } from './keyid-resolution.js';
 import { projectManifest } from './manifest-projection.js';
-import { TEST_SIGNERS, derSignature, type TestSigner } from './test-keys.js';
+import type { SignatureState } from './signature-state.js';
+import { TEST_SIGNERS, derSignature, didJwk, type TestSigner } from './test-keys.js';
 import type { ZipEntryRecipe, ZipRecipe } from './zip-writer.js';
 
 type Json = Record<string, unknown>;
@@ -108,10 +109,14 @@ interface SignedArchive {
   fileVersion?: string;
   /** The top-level `documentId` of the signatures file, where it is not the signed one. */
   fileDocumentId?: string;
+  /** The state of each signature that a reader uses, or a list of the states that it may give. `expectedSignatures` has the default. */
+  states?: Array<SignatureState | SignatureState[]>;
 }
 
+const DEFAULT_SIGNATURES: Signature[] = [{ signer: alice }];
+
 function signedArchive(archive: SignedArchive): ZipRecipe {
-  const { signed = frozen(), signatures = [{ signer: alice }], content = CONTENT, dublinCore = DUBLIN_CORE, extraParts = [], fileVersion } = archive;
+  const { signed = frozen(), signatures = DEFAULT_SIGNATURES, content = CONTENT, dublinCore = DUBLIN_CORE, extraParts = [], fileVersion } = archive;
   const { stored = signed, fileDocumentId = signed.id } = archive;
   const file = archive.file !== undefined
     ? archive.file
@@ -154,10 +159,27 @@ const ANY_READER = ['container', 'document'];
 const READER = [...ANY_READER, 'ext:security'];
 /** What a case needs where a signature by a test signer has to be checked. */
 const VERIFIER = [...READER, 'did:key', 'trust:pins'];
+/** `VERIFIER`, for a key that is named by a `did:jwk` alone. */
+const JWK_VERIFIER = [...READER, 'did:jwk', 'trust:pins'];
+
+/** The states that a case expects, or undefined where it checks none. A case that a reader refuses checks only the states that it names. */
+function expectedSignatures(archive: SignedArchive, expect: AuthoredVerdict, requires: string[]): AuthoredVerdict['signatures'] {
+  const { signatures = DEFAULT_SIGNATURES } = archive;
+  if (!requires.includes('trust:pins') || (archive.states === undefined && expect.documentDisposition.atLeast === 'REJECT')) return undefined;
+  const usual = expect.findings.some((f) => f.code === 'CDX-E-SIGNATURE-NONE-VALID') ? 'invalid' : 'valid';
+  return (archive.states ?? signatures.map(() => usual)).map((state, i) =>
+    ({ id: `sig-${i + 1}`, ...(Array.isArray(state) ? { anyOf: state } : { state: state as SignatureState }) }));
+}
 
 const signedCase = (
   name: string, description: string, clause: string, archive: SignedArchive, expect: AuthoredVerdict, requires = VERIFIER,
-): AuthoredCase => ({ name, description, layer: 'document', requires, clause, recipe: signedArchive(archive), expect });
+): AuthoredCase => {
+  const signatures = expectedSignatures(archive, expect, requires);
+  return {
+    name, description, layer: 'document', requires, clause, recipe: signedArchive(archive),
+    expect: signatures === undefined ? expect : { ...expect, signatures },
+  };
+};
 
 // The parts of a document that exercises the manifest projection (Security Extension section 9.7).
 const presentation = (elements: Json[]): string =>
@@ -225,6 +247,14 @@ const RICH_EDITED: Json = {
   ],
 };
 const BOTH: Signature[] = [{ signer: alice }, { signer: bob }];
+
+const JWK_DID = didJwk(alice.jwk);
+/** The `did:jwk` of the same key as `JWK_DID`, with the members of the JWK in another order. */
+const OTHER_JWK_DID = didJwk(Object.fromEntries(Object.entries(alice.jwk).reverse()));
+const withKid = (kid: string) => withMember({ kid });
+const signerKid = (kid: string): Signature => ({ signer: alice, header: withKid(kid) });
+/** Alice's `did:key` with a character that base58btc does not have. */
+const UNDECODABLE_DID = `${alice.did.slice(0, -1)}0`;
 
 const REVIEW = frozen({ state: 'review' });
 const requiringBoth = requiring({ did: alice.did }, { did: bob.did });
@@ -543,7 +573,7 @@ export const SIGNED_FIXTURES: AuthoredCase[] = [
   signedCase('positive-frozen-document-id-blake3',
     'The document ID of a frozen document uses BLAKE3, which is optional. A reader without it cannot check the ID or a signature that covers it, and reports neither as a failure.',
     'Document Hashing section 3.2; Security Extension section 3.7; State Machine section 5.4.1',
-    { signed: frozen({ id: BLAKE3_DOCUMENT_ID, hashAlgorithm: 'blake3' }) }, CLEAN_OR_WARNING),
+    { signed: frozen({ id: BLAKE3_DOCUMENT_ID, hashAlgorithm: 'blake3' }), states: [['valid', 'unknown']] }, CLEAN_OR_WARNING),
   signedCase('positive-frozen-header-member-order',
     'The members of the protected header are stored in reverse order, with a space after each colon and comma. The signature covers the stored string, so a reader that writes the decoded header out again finds a signature that does not verify.',
     'Security Extension section 3.4',
@@ -569,18 +599,50 @@ export const SIGNED_FIXTURES: AuthoredCase[] = [
       extraParts: [{ name: LAYOUT_PATH, text: LAYOUT }],
     }, CLEAN),
 
+  signedCase('positive-frozen-signer-did-jwk',
+    'The signer policy and the signature name a trusted key by its `did:jwk` identifier.',
+    'Security Extension sections 3.11, 3.12', { signed: frozen(requiring({ did: JWK_DID })), signatures: [signerKid(JWK_DID)] }, CLEAN, JWK_VERIFIER),
+  signedCase('positive-frozen-signer-did-key-fragment',
+    'The `kid` of the signature is a `did:key` with a fragment that names its key. The list of trusted keys and the signer policy have it without one.',
+    'Security Extension sections 3.11, 3.12',
+    { signatures: [signerKid(`${alice.did}#${alice.did.slice('did:key:'.length)}`)] }, CLEAN),
+  signedCase('positive-frozen-signer-did-jwk-fragment',
+    'The `kid` of the signature is a `did:jwk` with the fragment `#0`, which names its key. The list of trusted keys and the signer policy have it without one.',
+    'Security Extension sections 3.11, 3.12',
+    { signed: frozen(requiring({ did: JWK_DID })), signatures: [signerKid(`${JWK_DID}#0`)] }, CLEAN, JWK_VERIFIER),
+
   // --- signatures that a reader reports and that are no failure -----------------
+  signedCase('positive-frozen-signature-states',
+    'A frozen document with a valid signature by its required signer and three others: one whose key is not trusted, one that was altered, and one whose `kid` cannot be decoded into a key.',
+    'Security Extension sections 3.7, 3.8, 3.11; State Machine section 5.4.2, note 2',
+    {
+      signatures: [{ signer: mallory }, { signer: alice }, { signer: bob, stored: altered }, signerKid(UNDECODABLE_DID)],
+      states: ['untrusted', 'valid', 'invalid', 'unknown'],
+    }, CLEAN_OR_WARNING),
+  signedCase('positive-frozen-signature-rule-order',
+    'A frozen document with a valid signature by its required signer and three that are invalid. One is by a key that is not trusted, and was altered. The `kid` of the other two cannot be decoded into a key: one covers the ID of another document, and the header of the other has `b64` as `true`. A signature that fails a check is invalid, whatever a reader knows about its key.',
+    'Security Extension sections 3.7, 3.8; State Machine section 5.4.2, note 2',
+    {
+      signatures: [
+        { signer: alice },
+        { signer: mallory, stored: altered },
+        { ...signerKid(UNDECODABLE_DID), scope: withMember({ documentId: OTHER_DOCUMENT_ID }) },
+        { signer: alice, header: withMember({ kid: UNDECODABLE_DID, b64: true }) },
+      ],
+      states: ['valid', 'invalid', 'invalid', 'invalid'],
+    }, CLEAN_OR_WARNING),
   signedCase('positive-frozen-timestamp-unverifiable',
     'The signature carries a timestamp whose token is not a timestamp token. The timestamp is unverified, and the signature is unaffected.',
     'Security Extension section 3.6; State Machine section 5.4.2',
     { signatures: [{ signer: alice, stored: withMember({ timestamp: { token: 'AAAA' } }) }] }, CLEAN_OR_WARNING),
   signedCase('positive-frozen-second-signature-not-valid',
     'A frozen document with a valid signature by its required signer, and a second signature that was altered.',
-    'State Machine section 5.4.2, note 2', { signatures: [{ signer: alice }, { signer: bob, stored: altered }] }, CLEAN_OR_WARNING),
+    'State Machine section 5.4.2, note 2',
+    { signatures: [{ signer: alice }, { signer: bob, stored: altered }], states: ['valid', 'invalid'] }, CLEAN_OR_WARNING),
   signedCase('positive-review-signature-not-valid',
     'A review document that requires no signer, with a signature that was altered.',
     'State Machine sections 5.4.2, 6.2',
-    { signed: frozen({ state: 'review', ...NO_POLICY }), signatures: [{ signer: alice, stored: altered }] }, CLEAN_OR_WARNING),
+    { signed: frozen({ state: 'review', ...NO_POLICY }), signatures: [{ signer: alice, stored: altered }], states: ['invalid'] }, CLEAN_OR_WARNING),
   signedCase('positive-review-signature-without-manifest',
     'A review document with a signature that covers the document ID alone. That is allowed below `frozen`, and a reader has to surface that the signature does not attest the manifest.',
     'Security Extension section 9.8; State Machine section 5.4.2',
@@ -604,7 +666,7 @@ export const SIGNED_FIXTURES: AuthoredCase[] = [
     'Security Extension sections 3.7, 9.4; State Machine section 5.4.2',
     {
       signed: frozen({ state: 'draft' }), stored: frozen({ state: 'draft', id: 'pending' }), fileDocumentId: 'pending',
-      signatures: [{ signer: alice, scope: () => ({ documentId: 'pending' }) }],
+      signatures: [{ signer: alice, scope: () => ({ documentId: 'pending' }) }], states: ['invalid'],
     }, SIGNER_PENDING),
   signedCase('warn-review-signatures-file-missing',
     'A review document whose manifest names a signatures file that is not in the archive.',
@@ -631,13 +693,14 @@ export const SIGNED_FIXTURES: AuthoredCase[] = [
   signedCase('integrity-error-frozen-signatures-file-unnamed',
     'The archive of a frozen document has a file at `security/signatures.json` with a signature that covers the manifest, and the manifest does not name it. A reader does not use that file, so the document has no signature.',
     'Security Extension section 3.3; State Machine section 5.4.2',
-    { signed: frozen({ security: undefined, ...NO_POLICY }) }, NONE_VALID),
+    { signed: frozen({ security: undefined, ...NO_POLICY }), states: [] }, NONE_VALID),
   signedCase('integrity-error-frozen-signatures-file-not-the-named-one',
     'The manifest of a frozen document names a file that lists no signature. The archive also has a file at `security/signatures.json` with a signature that covers the manifest. A reader uses only the file that the manifest names, so the document has no signature.',
     'Security Extension section 3.3; State Machine section 5.4.2',
     {
       signed: frozen({ security: { signatures: 'security/other.json' }, ...NO_POLICY }),
       extraParts: [{ name: 'security/other.json', text: signaturesFile([]) }],
+      states: [],
     }, NONE_VALID),
   signedCase('integrity-error-frozen-signatures-file-unparseable',
     'A frozen document whose signatures file is not JSON.',
@@ -645,7 +708,7 @@ export const SIGNED_FIXTURES: AuthoredCase[] = [
   signedCase('integrity-error-frozen-signatures-version-newer-major',
     'A frozen document whose signatures file is of a major version later than any that this suite describes. A reader does not use such a file, so the document has no signature.',
     'Extensions overview, "Reader behavior on version skew"; State Machine section 5.4.2',
-    { signed: frozen(NO_POLICY), fileVersion: '1.0' }, NONE_VALID),
+    { signed: frozen(NO_POLICY), fileVersion: '1.0', states: [] }, NONE_VALID),
 
   signedCase('integrity-error-frozen-security-version-newer-major-unsigned',
     'A frozen document names no signatures file, and declares the security extension as optional, at a later major version than any that this suite describes. A reader that does not support the extension at that version still reports that the document has no signature.',
@@ -686,12 +749,35 @@ export const SIGNED_FIXTURES: AuthoredCase[] = [
   signedCase('integrity-error-signer-not-trusted',
     'The signature verifies, and its key is not one that the suite trusts.',
     'Security Extension sections 3.8, 3.9, 3.11; State Machine section 5.4.2',
-    { signed: frozen(NO_POLICY), signatures: [{ signer: mallory }] }, NONE_VALID),
+    { signed: frozen(NO_POLICY), signatures: [{ signer: mallory }], states: ['untrusted'] }, NONE_VALID),
+  signedCase('integrity-error-signer-did-jwk-not-trusted',
+    'The signature verifies under the key that its `did:jwk` encodes, and that key is not one that the suite trusts.',
+    'Security Extension sections 3.8, 3.9, 3.11; State Machine section 5.4.2',
+    { signed: frozen(NO_POLICY), signatures: [{ signer: mallory, header: withKid(didJwk(mallory.jwk)) }], states: ['untrusted'] }, NONE_VALID, JWK_VERIFIER),
+  signedCase('integrity-error-signer-did-jwk-other-member-order',
+    'The `did:jwk` of the signature encodes a trusted key with the members of the JWK in another order. A reader trusts an identifier and not a key, and this identifier is not in the list.',
+    'Security Extension section 3.11; State Machine section 5.4.2',
+    { signed: frozen(NO_POLICY), signatures: [signerKid(OTHER_JWK_DID)], states: ['untrusted'] }, NONE_VALID, JWK_VERIFIER),
+  signedCase('integrity-error-signature-did-jwk-altered',
+    'The signature names a trusted key by its `did:jwk` identifier, and one bit of the signature was changed.',
+    NONE_VALID_CLAUSE, { signed: frozen(NO_POLICY), signatures: [{ ...signerKid(JWK_DID), stored: altered }] }, NONE_VALID, JWK_VERIFIER),
+  signedCase('integrity-error-signature-did-jwk-key-type',
+    'The protected header names the algorithm `ES256` and the `did:jwk` of a trusted Ed25519 key, and the signature is an Ed25519 signature that verifies under that key.',
+    'Security Extension sections 3.7, 3.11; State Machine section 5.4.2',
+    { signed: frozen(NO_POLICY), signatures: [{ signer: edith, header: withKid(didJwk(edith.jwk)) }], states: [['invalid', 'unknown']] }, NONE_VALID, JWK_VERIFIER),
+  signedCase('integrity-error-signer-did-key-undecodable',
+    'The `kid` of the signature is a `did:key` with a character that its encoding does not have, so no key can be decoded from it.',
+    'Security Extension sections 3.7, 3.11; State Machine section 5.4.2',
+    { signed: frozen(NO_POLICY), signatures: [signerKid(UNDECODABLE_DID)], states: ['unknown'] }, NONE_VALID),
+  signedCase('integrity-error-signer-did-jwk-undecodable',
+    'The `did:jwk` of the signature encodes a JWK without a `y` coordinate, so no key can be decoded from it.',
+    'Security Extension sections 3.7, 3.11; State Machine section 5.4.2',
+    { signed: frozen(NO_POLICY), signatures: [signerKid(didJwk(without('y')(alice.jwk) as Record<string, string>))], states: ['unknown'] }, NONE_VALID, JWK_VERIFIER),
   ...HEADER_CASES,
   signedCase('integrity-error-signature-key-type',
     'The protected header names the algorithm `ES256` and a trusted Ed25519 key, and the signature is an Ed25519 signature that verifies under that key.',
     'Security Extension sections 3.7, 3.11; State Machine section 5.4.2',
-    { signed: frozen(NO_POLICY), signatures: [{ signer: edith }] }, NONE_VALID),
+    { signed: frozen(NO_POLICY), signatures: [{ signer: edith }], states: [['invalid', 'unknown']] }, NONE_VALID),
   signedCase('integrity-error-signature-der-encoded',
     'The signature is the ASN.1 DER form of one that would verify.',
     'Security Extension sections 3.4, 3.7; State Machine section 5.4.2',
@@ -720,13 +806,21 @@ export const SIGNED_FIXTURES: AuthoredCase[] = [
   signedCase('integrity-error-signature-scope-unknown-member',
     'The scope of the signature has a member that the specification does not define. A reader has to reject the scope.',
     'Security Extension section 9.4',
-    { signed: frozen(NO_POLICY), signatures: [{ signer: alice, scope: withMember({ note: 'approved' }) }] }, integrityError()),
+    { signed: frozen(NO_POLICY), signatures: [{ signer: alice, scope: withMember({ note: 'approved' }) }], states: ['invalid'] }, integrityError()),
+  signedCase('integrity-error-signature-scope-unknown-member-version-newer',
+    'The manifest and the signatures file name a minor version of the security extension that is later than any that this suite describes, and the scope of the signature has a member that the specification does not define. A reader has to reject the scope all the same.',
+    'Security Extension section 9.4; Extensions overview, "Reader behavior on version skew"',
+    {
+      signed: frozen({ ...NO_POLICY, extensions: [{ id: 'cdx.security', version: '0.9', required: true }] }), fileVersion: '0.9',
+      signatures: [{ signer: alice, scope: withMember({ note: 'approved' }) }], states: ['invalid'],
+    }, integrityError()),
   signedCase('integrity-error-signer-policy-empty',
     'The signer policy requires no signer. Such a manifest has no projection, so no signature covers it.',
     'Security Extension section 9.7',
     {
       signed: frozen(NO_POLICY), stored: frozen(requiring()),
       signatures: [{ signer: alice, scope: (scope) => ({ ...scope, manifest: { ...(scope.manifest as Json), ...requiring() } }) }],
+      states: ['invalid'],
     }, integrityError()),
 
   // --- the document ID in a review document, and in the signatures file -----------------
@@ -797,24 +891,31 @@ export const SIGNED_FIXTURES: AuthoredCase[] = [
     { signatures: [{ signer: alice }, { signer: bob, scope: contentOnly }] }, PROJECTION_MISSING),
   signedCase('reject-frozen-required-signer-missing',
     'A frozen document requires two signers and has a signature by one of them, which covers the policy.',
-    SET_CLAUSE, { signed: frozen(requiringBoth) }, SIGNER_UNSATISFIED),
+    SET_CLAUSE, { signed: frozen(requiringBoth), states: ['valid'] }, SIGNER_UNSATISFIED),
   signedCase('reject-published-required-signer-missing',
     'A published document requires two signers and has a signature by one of them, which covers the policy.',
-    SET_CLAUSE, { signed: frozen({ state: 'published', ...requiringBoth }) }, SIGNER_UNSATISFIED),
+    SET_CLAUSE, { signed: frozen({ state: 'published', ...requiringBoth }), states: ['valid'] }, SIGNER_UNSATISFIED),
   signedCase('reject-frozen-required-signer-not-valid',
     'A frozen document requires two signers, and the signature by one of them was altered.',
-    SET_CLAUSE, { signed: frozen(requiringBoth), signatures: [{ signer: alice }, { signer: bob, stored: altered }] }, SIGNER_UNSATISFIED),
+    SET_CLAUSE,
+    { signed: frozen(requiringBoth), signatures: [{ signer: alice }, { signer: bob, stored: altered }], states: ['valid', 'invalid'] },
+    SIGNER_UNSATISFIED),
   signedCase('reject-frozen-required-signer-not-trusted',
     'A frozen document requires a signer whose key the suite does not trust, beside one whose key it does. Both signatures verify.',
     SET_CLAUSE,
-    { signed: frozen(requiring({ did: alice.did }, { did: mallory.did })), signatures: [{ signer: alice }, { signer: mallory }] },
-    SIGNER_UNSATISFIED),
+    {
+      signed: frozen(requiring({ did: alice.did }, { did: mallory.did })),
+      signatures: [{ signer: alice }, { signer: mallory }], states: ['valid', 'untrusted'],
+    }, SIGNER_UNSATISFIED),
   signedCase('reject-frozen-required-signer-certificate',
     'A frozen document requires a certificate, and has a valid signature by a key.',
-    SET_CLAUSE, { signed: frozen(requiring({ did: alice.did }, { x5tS256: jwkThumbprint(alice.jwk) })) }, SIGNER_UNSATISFIED),
+    SET_CLAUSE, { signed: frozen(requiring({ did: alice.did }, { x5tS256: jwkThumbprint(alice.jwk) })), states: ['valid'] }, SIGNER_UNSATISFIED),
   signedCase('reject-frozen-required-signer-webauthn',
     'A frozen document requires a WebAuthn credential whose thumbprint is that of the key which signed it. Only a WebAuthn signature can satisfy that entry.',
-    SET_CLAUSE, { signed: frozen(requiring({ did: alice.did }, { jkt: jwkThumbprint(alice.jwk) })) }, SIGNER_UNSATISFIED),
+    SET_CLAUSE, { signed: frozen(requiring({ did: alice.did }, { jkt: jwkThumbprint(alice.jwk) })), states: ['valid'] }, SIGNER_UNSATISFIED),
+  signedCase('reject-frozen-required-signer-other-identifier',
+    'A frozen document requires a signer by a `did:key`, and the signature names the same key by its `did:jwk`. The two identifiers are compared as text, so the signer is missing.',
+    'Security Extension section 3.12; State Machine section 5.4.2', { signatures: [signerKid(JWK_DID)], states: ['valid'] }, SIGNER_UNSATISFIED, JWK_VERIFIER),
   signedCase('reject-frozen-signatures-stripped',
     'A frozen document names a required signer, and its signatures file is gone.',
     'State Machine section 5.4.2, note 2; Security Extension section 3.12',

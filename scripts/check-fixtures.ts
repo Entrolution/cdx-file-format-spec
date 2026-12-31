@@ -26,7 +26,7 @@
  *   9. Trusted keys: trust/pins.json lists the test keys that the suite means to trust.
  *  10. Capability scoping: a fixture whose expectation the reader misses without an extension, or
  *      without the trusted keys, requires that capability, so an adapter that does not declare it
- *      skips the case.
+ *      skips the case. The same holds for the DID method of each signature with an expected state.
  *
  * Plus one unnumbered check between 3 and 4: every authored disposition interval is
  * well-formed (atLeast <= atMost), which the case schema does not constrain.
@@ -48,6 +48,7 @@ import { evaluate } from './lib/conformance-suite.js';
 import { isRegisteredCode } from './lib/error-codes.js';
 import { isWellFormedInterval } from './lib/disposition.js';
 import { loadTrustedDids } from './lib/fixtures.js';
+import { decodeProtectedHeader } from './lib/jws-envelope.js';
 import { SIGNATURE_CODE } from './lib/signature-verdict.js';
 import { TEST_SIGNERS, didJwk } from './lib/test-keys.js';
 
@@ -460,6 +461,36 @@ console.log('\nCapability scoping:');
     else if (unscoped.length > 0) fail(`must require ${capability}: ${unscoped.map((c) => c.name).join(', ')}`);
     else ok(`${missed.length} fixture(s) depend on ${capability}, each requiring it`);
   }
+
+  /** Cases that check no state: a reader refuses the document for a defect that it can find before it checks a signature. */
+  const refusedUnchecked = [
+    'reject-frozen-block-type-unknown-bare', 'reject-frozen-duplicate-key', 'reject-frozen-signature-without-manifest',
+    'reject-published-signature-without-manifest', 'reject-frozen-second-signature-without-manifest',
+  ];
+  for (const name of refusedUnchecked) if (!cases.some((c) => c.name === name)) fail(`no fixture is named ${name}`);
+  // What a signature needs from a reader is in its header, which the support above does not cover.
+  const signatureProblems = ({ name, recipe, requires = [], expect }: (typeof cases)[number]): string[] => {
+    const problems: string[] = [];
+    if ((requires.includes('trust:pins') && !refusedUnchecked.includes(name)) !== (expect.signatures !== undefined)) {
+      problems.push('must expect a state for each signature exactly where it requires trust:pins and is not refused before that');
+    }
+    if (expect.signatures === undefined || expect.signatures.length === 0) return problems;
+    const file = recipe.entries.find((e) => e.name === 'security/signatures.json')?.text ?? '{}';
+    for (const entry of (JSON.parse(file) as { signatures: Array<{ protected: string }> }).signatures) {
+      const method = String(decodeProtectedHeader(entry.protected).kid).split(':', 2).join(':');
+      if (!requires.includes(method)) problems.push(`has a signature under a ${method} and does not require it`);
+    }
+    return problems;
+  };
+  for (const c of cases) for (const problem of signatureProblems(c)) fail(`${c.name} ${problem}`);
+  const signed = cases.filter((c) => c.expect.signatures !== undefined && c.expect.signatures.length > 0);
+  const accepted = signed.flatMap((c) => [
+    { ...c, expect: { ...c.expect, signatures: undefined } },
+    { ...c, requires: (c.requires ?? []).filter((r) => r !== 'trust:pins') },
+    { ...c, requires: (c.requires ?? []).filter((r) => !r.startsWith('did:')) },
+  ]).filter((c) => signatureProblems(c).length === 0);
+  if (signed.length > 0 && accepted.length === 0) ok(`${signed.length} fixture(s) expect a state for each signature, and require the method of its key`);
+  else fail(`accepted without its states or its requirements: ${accepted.map((c) => c.name).join(', ') || 'no fixture was tested'}`);
 }
 
 if (failures > 0) {
