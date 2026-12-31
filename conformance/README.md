@@ -48,7 +48,9 @@ and Lineage section 3.3) — never error identifiers. An implementation is free 
 use whatever internal errors it likes and map them to these codes **in its
 conformance adapter**; it never has to adopt this vocabulary internally. The
 normative half of each entry is its `disposition`, which is taken from the
-specification and cites the row it was taken from.
+specification and cites the row it was taken from. An entry can also have a
+`frozenDisposition`, which is more severe and applies in a `frozen` or
+`published` document.
 
 ### A null disposition is not permission to ignore
 
@@ -95,8 +97,8 @@ original rules did not contemplate, so `errors.json` states it explicitly. A
 it quotes — a stale quotation is a false statement about the specification, and
 re-quoting reclassifies nothing. A null `disposition` may become **concrete**
 when an erratum closes the gap that made it null; the reverse is never permitted,
-and a concrete disposition is never changed to a different concrete one. A
-`summary` may be **narrowed** when an erratum moves one of its enumerated arms to
+and a concrete disposition is never changed to a different concrete one. The same
+holds for a `frozenDisposition`. A `summary` may be **narrowed** when an erratum moves one of its enumerated arms to
 a new code, provided both entries record the move. It is never re-pointed. A
 `note` may be rewritten at any time.
 
@@ -110,4 +112,6 @@ shifts whenever a row is inserted, so a numeric citation rots silently — one d
 `check:enumeration-coverage` enforces the registry against reality: every code
 emitted by the reference implementation must be registered, every registered
 code must still be emitted (or explicitly deprecated), and every entry must
-carry a summary, a clause, and a disposition.
+carry a summary, a clause, and a disposition. `check:dispositions` reads the
+table in section 5.4.2 and fails if a code has another severity than the row it
+quotes.

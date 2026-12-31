@@ -307,7 +307,7 @@ Renderers MAY ignore these hints in favor of user preferences.
 
 Simple Documents are typically in `draft` state:
 
-- Document ID computation is deferred — the manifest `id` is `"pending"` until the document is frozen or published
+- Document ID computation is deferred — the manifest `id` MAY be `"pending"` until the document leaves `draft` (Document Hashing section 7.2)
 - The content file `hash` is still required in every state; it is a file-integrity field (Manifest section 4.6), distinct from the document ID, and is not deferred for drafts
 - No precise layouts required
 - Document can be freely edited

@@ -42,7 +42,7 @@
         "code": {
           "type": "string",
           "pattern": "^CDX-E-[A-Z0-9]+(-[A-Z0-9]+)*$",
-          "description": "A conformance/errors.json defect code. Its disposition is authoritative in errors.json; the interval here is the per-finding expectation."
+          "description": "A conformance/errors.json defect code. Its disposition for the state of the document is authoritative in errors.json; the interval here is the per-finding expectation."
         },
         "atLeast": {
           "$ref": "#/$defs/disposition"

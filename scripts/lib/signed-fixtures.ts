@@ -5,7 +5,7 @@
  * reader.
  */
 
-import { hashBytes, jcsOf } from './canonicalize.js';
+import { computeDocumentId, hashBytes, jcsOf } from './canonicalize.js';
 import type { Disposition } from './disposition.js';
 import type { AuthoredCase, AuthoredVerdict } from './fixture-corpus.js';
 import { jwkThumbprint } from './keyid-resolution.js';
@@ -27,6 +27,9 @@ const DUBLIN_CORE = '{"version":"1.1","terms":{"title":"Signed Document","creato
 const DOCUMENT_ID = 'sha256:c4e1d4fa08b3157bfcb5732b50c5e216d60251ec944a539a59fb26e3551f0702';
 /** The document ID of the fixture `positive-review-minimal`. */
 const OTHER_DOCUMENT_ID = 'sha256:34d8f862fc561be2e9ca4fe379103ab525dd83e97191fed53ff05be3a3355793';
+
+/** The BLAKE3 digest of the canonical form of `CONTENT` with `DUBLIN_CORE`, computed by document_oracle.py. */
+const BLAKE3_DOCUMENT_ID = 'blake3:d9ddec027c4b3fe7a6a60aaa484198451065a7c86d029351215363c8edac025c';
 
 const SECURITY_EXTENSION = { id: 'cdx.security', version: '0.1', required: true };
 const NEWER_SECURITY_EXTENSION = { id: 'cdx.security', version: '1.0', required: false };
@@ -87,8 +90,8 @@ function signatureEntry(signature: Signature, id: string, signedManifest: Json):
   });
 }
 
-const signaturesFile = (entries: Json[], version = '0.1'): string =>
-  JSON.stringify({ version, documentId: DOCUMENT_ID, signatures: entries });
+const signaturesFile = (entries: Json[], version = '0.1', documentId: unknown = DOCUMENT_ID): string =>
+  JSON.stringify({ version, documentId, signatures: entries });
 
 interface SignedArchive {
   /** The manifest that the signatures cover. */
@@ -97,24 +100,27 @@ interface SignedArchive {
   stored?: Json;
   signatures?: Signature[];
   content?: string;
-  dublinCore?: string;
+  /** The text of the metadata file, or null for an archive without one. */
+  dublinCore?: string | null;
   extraParts?: ZipEntryRecipe[];
   /** The text of the signatures file, or null for an archive without one. */
   file?: string | null;
   fileVersion?: string;
+  /** The top-level `documentId` of the signatures file, where it is not the signed one. */
+  fileDocumentId?: string;
 }
 
 function signedArchive(archive: SignedArchive): ZipRecipe {
   const { signed = frozen(), signatures = [{ signer: alice }], content = CONTENT, dublinCore = DUBLIN_CORE, extraParts = [], fileVersion } = archive;
-  const { stored = signed } = archive;
+  const { stored = signed, fileDocumentId = signed.id } = archive;
   const file = archive.file !== undefined
     ? archive.file
-    : signaturesFile(signatures.map((signature, i) => signatureEntry(signature, `sig-${i + 1}`, signed)), fileVersion);
+    : signaturesFile(signatures.map((signature, i) => signatureEntry(signature, `sig-${i + 1}`, signed)), fileVersion, fileDocumentId);
   return {
     entries: [
       { name: 'manifest.json', text: JSON.stringify(stored) },
       { name: 'content/document.json', text: content },
-      { name: 'metadata/dublin-core.json', text: dublinCore },
+      ...(dublinCore === null ? [] : [{ name: 'metadata/dublin-core.json', text: dublinCore }]),
       ...extraParts,
       ...(file === null ? [] : [{ name: SIGNATURES_PATH, text: file }]),
     ],
@@ -132,9 +138,9 @@ const exactly = (disposition: Disposition, ...codes: string[]): AuthoredVerdict 
 const CLEAN = exactly('IGNORE');
 /** The specification names no failure, and a reader has something to report about a signature. */
 const CLEAN_OR_WARNING = between('IGNORE', 'WARNING');
-const NONE_VALID = exactly('INTEGRITY-ERROR', 'CDX-E-SIGNATURE-NONE-VALID');
-/** The specification requires a failure and does not choose between these two. */
-const INTEGRITY_ERROR_OR_REJECT = between('INTEGRITY-ERROR', 'REJECT');
+/** An integrity error, which a reader may escalate to a refusal (State Machine section 5.4.1). */
+const integrityError = (...codes: string[]): AuthoredVerdict => between('INTEGRITY-ERROR', 'REJECT', ...codes);
+const NONE_VALID = integrityError('CDX-E-SIGNATURE-NONE-VALID');
 const SIGNER_UNSATISFIED = exactly('REJECT', 'CDX-E-REQUIRED-SIGNER-UNSATISFIED');
 const SIGNER_PENDING = exactly('WARNING', 'CDX-E-REQUIRED-SIGNER-PENDING');
 const POLICY_ABSENT = exactly('WARNING', 'CDX-E-SIGNATURE-POLICY-ABSENT');
@@ -154,7 +160,9 @@ const signedCase = (
 ): AuthoredCase => ({ name, description, layer: 'document', requires, clause, recipe: signedArchive(archive), expect });
 
 // The parts of a document that exercises the manifest projection (Security Extension section 9.7).
-const PRESENTATION = '{"version":"0.1","type":"paginated","pages":[{"number":1,"elements":[]}]}';
+const presentation = (elements: Json[]): string =>
+  JSON.stringify({ version: '0.1', type: 'paginated', defaults: {}, styles: {}, pages: [{ number: 1, elements }] });
+const PRESENTATION = presentation([]);
 const LAYOUT_PATH = 'presentation/layouts/letter.json';
 const LAYOUT = JSON.stringify({
   version: '0.1', presentationType: 'precise', targetFormat: 'letter', pageSize: { width: '8.5in', height: '11in' },
@@ -244,6 +252,276 @@ const HEADER_CASES = ([
   HEADER_CLAUSE, { signed: frozen(NO_POLICY), signatures: [{ signer: alice, header }] }, NONE_VALID,
 ));
 
+// --- Defects outside the signatures ----------------------------------------------
+
+const documentIdOf = (content: string, dublinCore: string): string =>
+  computeDocumentId({ manifest: '{}', content, dublinCore }, 'sha256');
+/** A document whose content is `blocks`, and that is otherwise `frozen`. */
+function withBlocks(blocks: Json[], overrides: Json = {}): Pick<SignedArchive, 'signed' | 'content'> {
+  const content = JSON.stringify({ version: '0.1', blocks });
+  return { signed: frozen({ id: documentIdOf(content, DUBLIN_CORE), content: { path: 'content/document.json', hash: hashOf(content) }, ...overrides }), content };
+}
+/** `withBlocks`, for content that has no document ID. */
+function withoutId(blocks: Json[], overrides: Json = {}): Pick<SignedArchive, 'signed' | 'content'> {
+  const content = JSON.stringify({ version: '0.1', blocks });
+  return { signed: frozen({ ...NO_POLICY, content: { path: 'content/document.json', hash: hashOf(content) }, ...overrides }), content };
+}
+const paragraph = (value: string, ...marks: unknown[]): Json =>
+  ({ type: 'paragraph', children: [{ type: 'text', value, ...(marks.length === 0 ? {} : { marks }) }] });
+const P1: Json = { type: 'paragraph', id: 'p1', children: [{ type: 'text', value: 'Hello, world!' }] };
+const using = (...ids: string[]): Json =>
+  ({ extensions: [SECURITY_EXTENSION, ...ids.map((id) => ({ id, version: '0.1', required: false }))] });
+
+const withImages = (index: string): Json =>
+  ({ assets: { images: { count: 1, totalSize: FIGURE.length, index: 'assets/images/index.json', hash: hashOf(index) } } });
+const imageParts = (index: string): ZipEntryRecipe[] =>
+  [{ name: 'assets/images/index.json', text: index }, { name: 'assets/images/fig1.svg', text: FIGURE }];
+const listing = (fields: Json): string => {
+  const { version, assets } = JSON.parse(IMAGES) as { version: string; assets: Json[] };
+  return JSON.stringify({ version, assets: assets.map((asset) => ({ ...asset, ...fields })) });
+};
+const LONGER_FIGURE = listing({ size: FIGURE.length + 1 });
+const FIGURE_AS_PNG = listing({ type: 'image/png' });
+const FIGURE_WITH_VARIANT = listing({ variants: [{ path: 'fig1-4.svg', width: 4, size: FIGURE.length, hash: hashOf(FIGURE) }] });
+const CATEGORY_CLAUSE = 'Asset Embedding section 3.1; State Machine section 5.4.2';
+
+const PAGINATED = { type: 'paginated', path: 'presentation/paginated.json', hash: hashOf(PRESENTATION) };
+const PRESENTATION_DANGLING = presentation([{ blockId: 'gone', position: { x: '1in', y: '1in', width: '6in', height: 'auto' } }]);
+const semanticFiles: Json = {
+  semantic: {
+    glossary: { path: 'semantic/glossary.json', hash: hashOf(GLOSSARY) },
+    bibliography: { path: 'semantic/bibliography.json', hash: hashOf(BIBLIOGRAPHY) },
+  },
+};
+const annotationAt = (anchor: Json): ZipEntryRecipe => ({
+  name: 'security/annotations.json',
+  text: JSON.stringify({
+    version: '0.1',
+    annotations: [{ id: 'a1', type: 'comment', anchor, author: 'A', created: '2025-01-10T08:00:00Z', content: 'ok' }],
+  }),
+});
+const WITHOUT_CREATOR = '{"version":"1.1","terms":{"title":"Signed Document"}}';
+const PUBLISHED: Json = { state: 'published' };
+const OPTIONAL_SECURITY: Json = { extensions: [{ ...SECURITY_EXTENSION, required: false }] };
+/** `CONTENT`, for a parser that keeps the last of two members with the same name. */
+const DUPLICATE_BLOCKS = CONTENT.replace('"blocks"', '"blocks":[{"type":"paragraph","children":[]}],"blocks"');
+const DANGLING_LINK = [paragraph('see', { type: 'link', href: '#gone' })];
+const DANGLING_REFERENCE: Json[] = [{ type: 'semantic:ref', target: '#gone' }];
+const WRONG_CONTENT_HASH: Json = { content: { path: 'content/document.json', hash: hashOf(OTHER_CONTENT) } };
+
+/** [name, description, clause, archive, codes, extensions that the case needs] */
+type DefectCase = [string, string, string, SignedArchive, string[], string[]?];
+
+/** Each of these is an integrity error, and in a draft or review document a warning (State Machine section 5.4.2). */
+const ESCALATING: DefectCase[] = [
+  ['frozen-metadata-part-missing',
+    'The manifest of a frozen document names a Dublin Core file that is not in the archive. The document ID covers the metadata, so no signature is valid without it.',
+    'Metadata section 3.3; Security Extension section 3.7; State Machine section 5.4.2',
+    { signed: frozen(NO_POLICY), dublinCore: null }, ['CDX-E-METADATA-PART-MISSING', 'CDX-E-SIGNATURE-NONE-VALID']],
+  ['frozen-metadata-part-unparseable',
+    'The Dublin Core file of a frozen document is not JSON. The document ID covers the metadata, so no signature is valid without it.',
+    'Metadata section 3; Security Extension section 3.7; State Machine section 5.4.2',
+    { signed: frozen(NO_POLICY), dublinCore: DUBLIN_CORE.slice(0, -2) }, ['CDX-E-METADATA-PART-UNPARSEABLE', 'CDX-E-SIGNATURE-NONE-VALID']],
+  ['frozen-metadata-term-missing', 'The metadata of a frozen document has no `creator`.',
+    'Metadata section 3.3.2; State Machine section 5.4.2', { signed: frozen({ id: documentIdOf(CONTENT, WITHOUT_CREATOR) }), dublinCore: WITHOUT_CREATOR }, ['CDX-E-METADATA-TERM-MISSING']],
+  ['frozen-content-hash-mismatch', 'The manifest of a frozen document declares a hash that the content file does not have. The document ID is right.',
+    'Document Hashing sections 5.1, 6.3; State Machine section 5.4.2', { signed: frozen(WRONG_CONTENT_HASH) }, ['CDX-E-FILE-HASH-MISMATCH']],
+  ['published-content-hash-mismatch',
+    'The manifest of a published document declares a hash that the content file does not have. The document ID is right.',
+    'Document Hashing sections 5.1, 6.3; State Machine section 5.4.2',
+    { signed: frozen({ ...PUBLISHED, ...WRONG_CONTENT_HASH }) }, ['CDX-E-FILE-HASH-MISMATCH']],
+  ['frozen-document-id-mismatch',
+    'The document ID in the manifest of a frozen document is that of another document. The signature covers that ID, so it is not valid either.',
+    'Document Hashing sections 4.4, 6.3; Security Extension section 3.7; State Machine section 5.4.2',
+    { signed: frozen({ ...NO_POLICY, id: OTHER_DOCUMENT_ID }) }, ['CDX-E-DOCUMENT-ID-MISMATCH', 'CDX-E-SIGNATURE-NONE-VALID']],
+  ['frozen-id-pending', 'The document ID of a frozen document was set back to `pending` after signing.',
+    'Document Hashing section 7.2; State Machine section 5.4.2',
+    { signed: frozen(NO_POLICY), stored: frozen({ ...NO_POLICY, id: 'pending' }) }, ['CDX-E-DOCUMENT-ID-MISMATCH', 'CDX-E-SIGNATURE-NONE-VALID']],
+  ['published-id-pending', 'The document ID of a published document was set back to `pending` after signing.',
+    'Document Hashing section 7.2; State Machine section 5.4.2',
+    { signed: frozen({ ...PUBLISHED, ...NO_POLICY }), stored: frozen({ ...PUBLISHED, ...NO_POLICY, id: 'pending' }) },
+    ['CDX-E-DOCUMENT-ID-MISMATCH', 'CDX-E-SIGNATURE-NONE-VALID']],
+  ['frozen-document-id-uncomputable',
+    'A `semantic:term` block in a frozen document has the id `b0`, which is reserved for a canonical name. The content has no document ID, so no signature is valid.',
+    'Document Hashing section 4.3.1 item 5; Security Extension section 3.7; State Machine section 5.4.2',
+    withoutId([{ type: 'semantic:term', id: 'b0', term: 't', definition: 'd' }]),
+    ['CDX-E-DOCUMENT-ID-UNCOMPUTABLE', 'CDX-E-SIGNATURE-NONE-VALID']],
+
+  ['frozen-block-child-not-allowed', 'A paragraph in the content of a frozen document holds another paragraph.',
+    'Content Blocks section 7.2 item 1; State Machine section 5.4.2',
+    withBlocks([{ type: 'paragraph', children: [paragraph('Inner')] }]), ['CDX-E-BLOCK-MALFORMED']],
+  ['frozen-extension-block-field-missing', 'A theorem in a frozen document has no `variant`.',
+    'Content Blocks sections 5 and 7.1; Academic Extension section 4.1; State Machine section 5.4.2',
+    withBlocks([{ type: 'academic:theorem', children: [paragraph('Statement')] }], using('cdx.academic')),
+    ['CDX-E-EXTENSION-BLOCK-MALFORMED'], ['ext:academic']],
+  ['frozen-mark-anchor-no-id', 'An `anchor` mark in a frozen document has no `id`.',
+    'Content Blocks section 5.1; State Machine section 5.4.2',
+    withBlocks([paragraph('x', { type: 'anchor' })]), ['CDX-E-MARK-MALFORMED']],
+  ['frozen-extension-mark-field-missing', 'A `presentation:index` mark in a frozen document has no `term`.',
+    'Content Blocks sections 5 and 5.1; Presentation Extension section 9.1; State Machine section 5.4.2',
+    withBlocks([paragraph('sorting', { type: 'presentation:index', subterm: 'sorting' })], using('cdx.presentation')),
+    ['CDX-E-EXTENSION-MARK-MALFORMED'], ['ext:presentation']],
+  ['frozen-anchor-dangling', 'A link in a frozen document points to an id that nothing in the document has.',
+    'Anchors and References sections 2.1, 7.2; State Machine section 5.4.2',
+    withBlocks(DANGLING_LINK), ['CDX-E-ANCHOR-DANGLING']],
+  ['published-anchor-dangling', 'A link in a published document points to an id that nothing in the document has.',
+    'Anchors and References sections 2.1, 7.2; State Machine section 5.4.2',
+    withBlocks(DANGLING_LINK, PUBLISHED), ['CDX-E-ANCHOR-DANGLING']],
+  ['frozen-anchor-position-out-of-range', 'A link in a frozen document points to a position past the end of its target\'s text.',
+    'Anchors and References sections 3, 7.2, 7.3; State Machine section 5.4.2',
+    withBlocks([P1, paragraph('see', { type: 'link', href: '#p1/20-25' })]), ['CDX-E-ANCHOR-POSITION-OUT-OF-RANGE']],
+
+  ['frozen-asset-index-missing', 'The manifest of a frozen document declares images, and their index is not in the archive.',
+    CATEGORY_CLAUSE, { signed: frozen(withImages(IMAGES)), extraParts: imageParts(IMAGES).slice(1) }, ['CDX-E-PART-MISSING-BOUND']],
+  ['frozen-asset-index-unparseable', 'The index of the images of a frozen document is not JSON. The manifest declares the hash of that file.',
+    CATEGORY_CLAUSE, { signed: frozen(withImages(IMAGES.slice(0, -2))), extraParts: imageParts(IMAGES.slice(0, -2)) }, ['CDX-E-ASSET-INDEX-UNUSABLE']],
+  ['frozen-asset-index-hash-mismatch', 'The index of the images of a frozen document does not have the hash that the manifest declares.',
+    'Asset Embedding sections 3.1, 8.1; State Machine section 5.4.2',
+    { signed: frozen(withImages(IMAGES)), extraParts: imageParts(listing({ id: 'figure-1' })) }, ['CDX-E-ASSET-INDEX-HASH-MISMATCH']],
+  ['frozen-asset-missing', 'An image that the index of a frozen document lists is not in the archive.',
+    'Asset Embedding sections 3.2, 11.1; State Machine section 5.4.2',
+    { signed: frozen(withImages(IMAGES)), extraParts: imageParts(IMAGES).slice(0, 1) }, ['CDX-E-PART-MISSING-BOUND']],
+  ['frozen-asset-hash-mismatch', 'An image of a frozen document does not have the hash that the index declares. It has the declared size and type.',
+    'Asset Embedding section 8.1; State Machine section 5.4.2',
+    {
+      signed: frozen(withImages(IMAGES)),
+      extraParts: [...imageParts(IMAGES).slice(0, 1), { name: 'assets/images/fig1.svg', text: FIGURE.replace('width="8"', 'width="9"') }],
+    }, ['CDX-E-ASSET-HASH-MISMATCH']],
+  ['frozen-asset-reference-dangling',
+    'An image block in a frozen document names a file that the index does not list. The content has no document ID, so no signature is valid.',
+    'Document Hashing section 4.3.1 item 2; Asset Embedding section 3.2; Security Extension section 3.7; State Machine section 5.4.2',
+    { ...withoutId([{ type: 'image', src: 'assets/images/gone.svg', alt: 'Figure' }], withImages(IMAGES)), extraParts: imageParts(IMAGES) },
+    ['CDX-E-ASSET-REFERENCE-DANGLING', 'CDX-E-SIGNATURE-NONE-VALID']],
+
+  ['frozen-presentation-part-missing', 'The manifest of a frozen document declares a presentation file that is not in the archive.',
+    'Presentation Layers section 12; State Machine section 5.4.2',
+    { signed: frozen({ presentation: [PAGINATED] }) }, ['CDX-E-PART-MISSING-BOUND']],
+  ['frozen-presentation-hash-mismatch', 'A presentation file of a frozen document does not have the hash that the manifest declares.',
+    'Document Hashing section 6.3; Presentation Layers section 12; State Machine section 5.4.2',
+    {
+      signed: frozen({ presentation: [PAGINATED] }),
+      extraParts: [{ name: 'presentation/paginated.json', text: PRESENTATION.replace('"number":1', '"number":2') }],
+    }, ['CDX-E-PRESENTATION-HASH-MISMATCH']],
+  ['frozen-presentation-undeclared', 'The archive of a frozen document has a layout file that the manifest does not declare.',
+    'Presentation Layers sections 12, 12.1; State Machine section 5.4.2',
+    { extraParts: [{ name: LAYOUT_PATH, text: LAYOUT }] }, ['CDX-E-PRESENTATION-UNDECLARED']],
+  ['frozen-config-part-missing', 'The manifest of a frozen document declares a glossary file with a hash, and the file is not in the archive.',
+    'Security Extension section 9.7; State Machine section 5.4.2',
+    { signed: frozen(semanticFiles), extraParts: [{ name: 'semantic/bibliography.json', text: BIBLIOGRAPHY }] }, ['CDX-E-CONFIG-PART-MISSING']],
+  ['frozen-config-file-hash-mismatch', 'The bibliography file of a frozen document does not have the hash that the manifest declares.',
+    'Document Hashing section 6.3; Security Extension section 9.7; State Machine section 5.4.2',
+    {
+      signed: frozen(semanticFiles),
+      extraParts: [
+        { name: 'semantic/bibliography.json', text: BIBLIOGRAPHY.replace('A Book', 'Another Book') },
+        { name: 'semantic/glossary.json', text: GLOSSARY },
+      ],
+    }, ['CDX-E-CONFIG-FILE-HASH-MISMATCH']],
+];
+
+/** Each of these is a warning in every state (State Machine section 5.4.2). */
+const WARNING_IN_EVERY_STATE: DefectCase[] = [
+  ['frozen-annotation-anchor-dangling', 'An annotation on a frozen document points to a block that the document does not have.',
+    'Anchors and References section 7.2; State Machine section 5.4.2',
+    { extraParts: [annotationAt({ blockId: 'gone' })] }, ['CDX-E-ANNOTATION-ANCHOR-DANGLING']],
+  ['published-annotation-anchor-dangling', 'An annotation on a published document points to a block that the document does not have.',
+    'Anchors and References section 7.2; State Machine section 5.4.2',
+    { signed: frozen(PUBLISHED), extraParts: [annotationAt({ blockId: 'gone' })] }, ['CDX-E-ANNOTATION-ANCHOR-DANGLING']],
+  ['frozen-annotation-anchor-position-malformed', 'The anchor of an annotation on a frozen document has an `offset` beside a range.',
+    'Anchors and References section 2.2; State Machine section 5.4.2',
+    { ...withBlocks([P1]), extraParts: [annotationAt({ blockId: 'p1', offset: 0, start: 0, end: 1 })] },
+    ['CDX-E-ANNOTATION-ANCHOR-POSITION-INVALID']],
+  ['frozen-comments-unparseable', 'The comments file of a frozen document is not JSON.',
+    'Extensions overview (Integrity Status of Extension Data); State Machine section 5.4.2',
+    { extraParts: [{ name: 'collaboration/comments.json', text: '{"version":"0.1","comments":[{"id":"c1"' }] },
+    ['CDX-E-EXTENSION-DATA-PART-UNPARSEABLE']],
+  ['frozen-form-data-unparseable', 'The form data of a frozen document is not JSON.',
+    'Extensions overview (Integrity Status of Extension Data); State Machine section 5.4.2',
+    { extraParts: [{ name: 'forms/data.json', text: '{"version":"0.1","values":{' }] }, ['CDX-E-EXTENSION-DATA-PART-UNPARSEABLE']],
+  ['frozen-phantoms-part-missing', 'The manifest of a frozen document names a phantom clusters file that is not in the archive.',
+    'Security Extension section 9.8; State Machine section 5.4.2',
+    { signed: frozen({ phantoms: { clusters: 'phantoms/clusters.json' } }) }, ['CDX-E-PART-MISSING-UNBOUND']],
+  ['frozen-custom-metadata-part-missing', 'The manifest of a frozen document names a custom metadata file that is not in the archive.',
+    'Manifest section 4.11; Security Extension section 9.8; State Machine section 5.4.2',
+    { signed: frozen({ metadata: { dublinCore: 'metadata/dublin-core.json', custom: { notes: 'metadata/notes.json' } } }) },
+    ['CDX-E-PART-MISSING-UNBOUND']],
+  ['frozen-minor-version-newer', 'A frozen document is of a later minor version of the format than this suite describes.',
+    'Manifest section 4.1; State Machine section 5.4.2', { signed: frozen({ cdx: '0.2' }) }, ['CDX-E-VERSION-MINOR-UNSUPPORTED']],
+  ['frozen-extension-data-version-older', 'The manifest of a frozen document declares version 0.2 of the semantic extension, and the glossary is of version 0.1.',
+    'Extensions overview, "Reader behavior on version skew"; State Machine section 5.4.2',
+    {
+      signed: frozen({
+        extensions: [SECURITY_EXTENSION, { id: 'cdx.semantic', version: '0.2', required: false }],
+        semantic: { glossary: { path: 'semantic/glossary.json', hash: hashOf(GLOSSARY) } },
+      }),
+      extraParts: [{ name: 'semantic/glossary.json', text: GLOSSARY }],
+    }, ['CDX-E-EXTENSION-DATA-VERSION-MISMATCH'], ['ext:semantic']],
+
+  ['frozen-block-reference-dangling', 'A `semantic:ref` block in a frozen document points to an id that nothing in the document has.',
+    'Anchors and References sections 7.2, 11; State Machine section 5.4.2',
+    withBlocks(DANGLING_REFERENCE, using('cdx.semantic')), ['CDX-E-BLOCK-REFERENCE-DANGLING'], ['ext:semantic']],
+  ['published-block-reference-dangling', 'A `semantic:ref` block in a published document points to an id that nothing in the document has.',
+    'Anchors and References sections 7.2, 11; State Machine section 5.4.2',
+    withBlocks(DANGLING_REFERENCE, { ...PUBLISHED, ...using('cdx.semantic') }), ['CDX-E-BLOCK-REFERENCE-DANGLING'], ['ext:semantic']],
+  ['frozen-block-reference-position-out-of-range',
+    'A `semantic:ref` block in a frozen document points to a position past the end of its target\'s text.',
+    'Anchors and References sections 3, 7.2, 7.3, 11; State Machine section 5.4.2',
+    withBlocks([P1, { type: 'semantic:ref', target: '#p1/20-25' }], using('cdx.semantic')),
+    ['CDX-E-BLOCK-REFERENCE-POSITION-OUT-OF-RANGE'], ['ext:semantic']],
+  ['frozen-cross-reference-dangling', 'An equation reference in a frozen document points to an id that nothing in the document has.',
+    'Anchors and References section 11; State Machine section 5.4.2',
+    withBlocks([paragraph('see', { type: 'academic:equation-ref', target: '#gone' })], using('cdx.academic')),
+    ['CDX-E-CROSS-REFERENCE-DANGLING'], ['ext:academic']],
+  ['frozen-cross-reference-position-out-of-range',
+    'A theorem reference in a frozen document points to a position past the end of its target\'s text.',
+    'Anchors and References sections 3, 7.3, 11; State Machine section 5.4.2',
+    withBlocks([P1, paragraph('see', { type: 'academic:theorem-ref', target: '#p1/20-25' })], using('cdx.academic')),
+    ['CDX-E-CROSS-REFERENCE-POSITION-OUT-OF-RANGE'], ['ext:academic']],
+  ['frozen-citation-and-glossary-dangling',
+    'A citation in a frozen document names an entry that the bibliography does not have, and a glossary mark names a term that the glossary does not have.',
+    'Document Hashing section 4.3.1 item 5; State Machine section 5.4.2',
+    {
+      ...withBlocks([paragraph('a', { type: 'citation', refs: ['gone'] }), paragraph('b', { type: 'glossary', ref: 'gone' })],
+        { ...using('cdx.semantic'), ...semanticFiles }),
+      extraParts: [{ name: 'semantic/bibliography.json', text: BIBLIOGRAPHY }, { name: 'semantic/glossary.json', text: GLOSSARY }],
+    }, ['CDX-E-CITATION-REFERENCE-DANGLING', 'CDX-E-GLOSSARY-REFERENCE-DANGLING'], ['ext:semantic']],
+  ['frozen-footnote-reference-dangling', 'A footnote mark in a frozen document has the number of no footnote.',
+    'Semantic Extension section 4.5.2; State Machine section 5.4.2',
+    withBlocks([paragraph('a', { type: 'footnote', number: 9 }), { type: 'semantic:footnote', number: 1, content: 'note' }], using('cdx.semantic')),
+    ['CDX-E-FOOTNOTE-REFERENCE-DANGLING'], ['ext:semantic']],
+  ['frozen-legal-category-unlisted', 'A legal citation in a frozen document is in a category that its Table of Authorities does not list.',
+    'Legal Extension section 5; State Machine section 5.4.2',
+    withBlocks([
+      { type: 'legal:tableOfAuthorities', categories: [{ name: 'Cases', key: 'cases' }] },
+      paragraph('Section 1983', { type: 'legal:cite', category: 'statutes', form: 'code', title: '42', code: 'U.S.C.', section: '1983' }),
+    ], using('cdx.legal')), ['CDX-E-LEGAL-CATEGORY-UNLISTED'], ['ext:legal']],
+  ['frozen-presentation-reference-dangling', 'A presentation file of a frozen document places a block that the document does not have.',
+    'Presentation Layers section 13.4; State Machine section 5.4.2',
+    {
+      signed: frozen({ presentation: [{ ...PAGINATED, hash: hashOf(PRESENTATION_DANGLING) }] }),
+      extraParts: [{ name: 'presentation/paginated.json', text: PRESENTATION_DANGLING }],
+    }, ['CDX-E-PRESENTATION-REFERENCE-DANGLING']],
+
+  ['frozen-asset-size-mismatch', 'An image of a frozen document is one byte smaller than the index declares. It has the declared hash.',
+    'Asset Embedding section 11.1; State Machine section 5.4.2',
+    { signed: frozen(withImages(LONGER_FIGURE)), extraParts: imageParts(LONGER_FIGURE) }, ['CDX-E-ASSET-SIZE-MISMATCH']],
+  ['frozen-asset-type-mismatch', 'The index of a frozen document declares an SVG image as a PNG image.',
+    'Asset Embedding section 11.3; State Machine section 5.4.2',
+    { signed: frozen(withImages(FIGURE_AS_PNG)), extraParts: imageParts(FIGURE_AS_PNG) }, ['CDX-E-ASSET-TYPE-MISMATCH']],
+  ['frozen-asset-variant-missing', 'The index of a frozen document lists a smaller version of an image, and that file is not in the archive.',
+    'Asset Embedding section 4.3; State Machine section 5.4.2',
+    { signed: frozen(withImages(FIGURE_WITH_VARIANT)), extraParts: imageParts(FIGURE_WITH_VARIANT) }, ['CDX-E-ASSET-VARIANT-MISSING']],
+];
+
+const defectCases = (prefix: string, cases: DefectCase[], expect: (...codes: string[]) => AuthoredVerdict): AuthoredCase[] =>
+  cases.map(([name, description, clause, archive, codes, extensions = []]) =>
+    signedCase(`${prefix}-${name}`, description, clause, archive, expect(...codes), [...VERIFIER, ...extensions]));
+
+const DEFECT_CASES = [
+  ...defectCases('integrity-error', ESCALATING, integrityError),
+  ...defectCases('warn', WARNING_IN_EVERY_STATE, (...codes) => exactly('WARNING', ...codes)),
+];
+
 export const SIGNED_FIXTURES: AuthoredCase[] = [
   // --- signatures that hold ---------------------------------------------------
   signedCase('positive-frozen-signed',
@@ -262,6 +540,10 @@ export const SIGNED_FIXTURES: AuthoredCase[] = [
   signedCase('positive-frozen-unbound-fields-edited',
     'The document of `positive-frozen-manifest-projection` after changes to `modified`, `hashAlgorithm`, `content.compression` and the `config` of an optional extension. No projection carries these, so the signatures still hold.',
     'Security Extension sections 9.7, 9.8', { signed: RICH, stored: RICH_EDITED, signatures: BOTH, extraParts: RICH_PARTS }, CLEAN),
+  signedCase('positive-frozen-document-id-blake3',
+    'The document ID of a frozen document uses BLAKE3, which is optional. A reader without it cannot check the ID or a signature that covers it, and reports neither as a failure.',
+    'Document Hashing section 3.2; Security Extension section 3.7; State Machine section 5.4.1',
+    { signed: frozen({ id: BLAKE3_DOCUMENT_ID, hashAlgorithm: 'blake3' }) }, CLEAN_OR_WARNING),
   signedCase('positive-frozen-header-member-order',
     'The members of the protected header are stored in reverse order, with a space after each colon and comma. The signature covers the stored string, so a reader that writes the decoded header out again finds a signature that does not verify.',
     'Security Extension section 3.4',
@@ -317,6 +599,13 @@ export const SIGNED_FIXTURES: AuthoredCase[] = [
   signedCase('warn-draft-required-signer-unsigned',
     'A draft that names a required signer and has no signatures.',
     SET_CLAUSE, { signed: frozen({ state: 'draft', id: 'pending', security: undefined }), file: null }, SIGNER_PENDING, READER),
+  signedCase('warn-draft-required-signer-signed-pending-id',
+    'The document ID of a draft is `pending`, and the required signer signed the word `pending` as the document ID. That signature identifies no content, so it is not valid.',
+    'Security Extension sections 3.7, 9.4; State Machine section 5.4.2',
+    {
+      signed: frozen({ state: 'draft' }), stored: frozen({ state: 'draft', id: 'pending' }), fileDocumentId: 'pending',
+      signatures: [{ signer: alice, scope: () => ({ documentId: 'pending' }) }],
+    }, SIGNER_PENDING),
   signedCase('warn-review-signatures-file-missing',
     'A review document whose manifest names a signatures file that is not in the archive.',
     'State Machine section 5.4.2', { signed: frozen({ state: 'review', ...NO_POLICY }), file: null },
@@ -339,6 +628,17 @@ export const SIGNED_FIXTURES: AuthoredCase[] = [
   signedCase('integrity-error-frozen-signatures-file-missing',
     'A frozen document whose manifest names a signatures file that is not in the archive.',
     NONE_VALID_CLAUSE, { signed: frozen(NO_POLICY), file: null }, NONE_VALID, READER),
+  signedCase('integrity-error-frozen-signatures-file-unnamed',
+    'The archive of a frozen document has a file at `security/signatures.json` with a signature that covers the manifest, and the manifest does not name it. A reader does not use that file, so the document has no signature.',
+    'Security Extension section 3.3; State Machine section 5.4.2',
+    { signed: frozen({ security: undefined, ...NO_POLICY }) }, NONE_VALID),
+  signedCase('integrity-error-frozen-signatures-file-not-the-named-one',
+    'The manifest of a frozen document names a file that lists no signature. The archive also has a file at `security/signatures.json` with a signature that covers the manifest. A reader uses only the file that the manifest names, so the document has no signature.',
+    'Security Extension section 3.3; State Machine section 5.4.2',
+    {
+      signed: frozen({ security: { signatures: 'security/other.json' }, ...NO_POLICY }),
+      extraParts: [{ name: 'security/other.json', text: signaturesFile([]) }],
+    }, NONE_VALID),
   signedCase('integrity-error-frozen-signatures-file-unparseable',
     'A frozen document whose signatures file is not JSON.',
     NONE_VALID_CLAUSE, { signed: frozen(NO_POLICY), file: '{"version":"0.1","signatures":[' }, NONE_VALID, READER),
@@ -416,20 +716,73 @@ export const SIGNED_FIXTURES: AuthoredCase[] = [
       extraParts: [{ name: LAYOUT_PATH, text: LAYOUT }],
     }, NONE_VALID),
 
-  // --- failures whose severity the specification does not choose --------------------
+  // --- failures that have no defect code of their own --------------------------------
   signedCase('integrity-error-signature-scope-unknown-member',
     'The scope of the signature has a member that the specification does not define. A reader has to reject the scope.',
     'Security Extension section 9.4',
-    { signed: frozen(NO_POLICY), signatures: [{ signer: alice, scope: withMember({ note: 'approved' }) }] }, INTEGRITY_ERROR_OR_REJECT),
+    { signed: frozen(NO_POLICY), signatures: [{ signer: alice, scope: withMember({ note: 'approved' }) }] }, integrityError()),
   signedCase('integrity-error-signer-policy-empty',
     'The signer policy requires no signer. Such a manifest has no projection, so no signature covers it.',
     'Security Extension section 9.7',
     {
       signed: frozen(NO_POLICY), stored: frozen(requiring()),
       signatures: [{ signer: alice, scope: (scope) => ({ ...scope, manifest: { ...(scope.manifest as Json), ...requiring() } }) }],
-    }, INTEGRITY_ERROR_OR_REJECT),
+    }, integrityError()),
+
+  // --- the document ID in a review document, and in the signatures file -----------------
+  signedCase('warn-review-id-pending',
+    'The document ID of a review document is still `pending`.',
+    'Document Hashing section 7.2; State Machine section 5.4.2',
+    { signed: frozen({ state: 'review', id: 'pending', security: undefined, ...NO_POLICY }), file: null },
+    exactly('WARNING', 'CDX-E-DOCUMENT-ID-MISMATCH'), READER),
+  signedCase('warn-frozen-signatures-document-id-differs',
+    'The top-level `documentId` in the signatures file of a frozen document is not the document ID. The signature covers the right one.',
+    'Security Extension section 9.4; State Machine section 5.4.2',
+    { fileDocumentId: OTHER_DOCUMENT_ID }, exactly('WARNING', 'CDX-E-SIGNATURES-DOCUMENT-ID-MISMATCH')),
+  signedCase('warn-review-signatures-document-id-differs',
+    'The top-level `documentId` in the signatures file of a review document is not the document ID. The signature covers the right one, and it is by the required signer.',
+    'Security Extension section 9.4; State Machine section 5.4.2',
+    { signed: REVIEW, fileDocumentId: OTHER_DOCUMENT_ID }, exactly('WARNING', 'CDX-E-SIGNATURES-DOCUMENT-ID-MISMATCH')),
+
+  // --- defects outside the signatures -----------------------------------------------
+  ...DEFECT_CASES,
+  signedCase('integrity-error-frozen-security-optional-anchor-dangling',
+    'A link in a frozen document points to an id that nothing in the document has. The security extension is optional, so a reader without it loads the document too.',
+    'Anchors and References sections 2.1, 7.2; Manifest section 4.10; State Machine section 5.4.2',
+    withBlocks(DANGLING_LINK, OPTIONAL_SECURITY), integrityError('CDX-E-ANCHOR-DANGLING'), ANY_READER),
+  signedCase('integrity-error-published-security-optional-content-hash-mismatch',
+    'The manifest of a published document declares a hash that the content file does not have. The security extension is optional, so a reader without it loads the document too.',
+    'Document Hashing sections 5.1, 6.3; Manifest section 4.10; State Machine section 5.4.2',
+    { signed: frozen({ ...PUBLISHED, ...OPTIONAL_SECURITY, ...WRONG_CONTENT_HASH }) }, integrityError('CDX-E-FILE-HASH-MISMATCH'), ANY_READER),
+  signedCase('integrity-error-frozen-id-collision',
+    'Two paragraphs in a frozen document have the same id, which is an error in every state. The content has no document ID, so no signature is valid.',
+    'Anchors and References sections 4, 7.2; Document Hashing section 4.3.1 item 5; Security Extension section 3.7',
+    withoutId([P1, P1]), integrityError('CDX-E-ID-COLLISION', 'CDX-E-SIGNATURE-NONE-VALID')),
+  signedCase('warn-frozen-footnote-reference-ambiguous',
+    'A footnote mark in a frozen document has the number of two footnotes, which is a warning in every state.',
+    'Semantic Extension section 4.5.2',
+    withBlocks([paragraph('a', { type: 'footnote', number: 1 }), ...['one', 'two'].map((content) => ({ type: 'semantic:footnote', number: 1, content }))],
+      using('cdx.semantic')),
+    exactly('WARNING', 'CDX-E-FOOTNOTE-REFERENCE-AMBIGUOUS'), [...VERIFIER, 'ext:semantic']),
+  signedCase('ignore-frozen-file-unrecognized',
+    'The archive of a frozen document has a file that no part of the specification names.',
+    'State Machine section 5.4.2', { extraParts: [{ name: 'extras/notes.txt', text: 'Not part of the document.' }] }, CLEAN),
+  signedCase('ignore-frozen-extension-unknown',
+    'A frozen document declares an extension that no reader is expected to support, as optional. Its content has a block and a mark whose types are namespaced and unknown.',
+    'Manifest section 4.10; Content Blocks sections 5, 5.1; State Machine section 5.4.2',
+    withBlocks([{ type: 'myorg:widget', data: { size: 3 } }, paragraph('flag', { type: 'myorg:flag' })], using('org.example.widgets')),
+    exactly('IGNORE', 'CDX-E-EXTENSION-OPTIONAL-UNSUPPORTED', 'CDX-E-BLOCK-TYPE-UNKNOWN-NAMESPACED', 'CDX-E-MARK-TYPE-UNKNOWN-NAMESPACED')),
 
   // --- rejections ---------------------------------------------------------------
+  signedCase('reject-frozen-block-type-unknown-bare',
+    'The content of a frozen document has a block of an unknown type without a namespace, which is refused in every state.',
+    'Content Blocks section 5.1; State Machine section 5.4.2',
+    withBlocks([{ type: 'mystery' }]), exactly('REJECT', 'CDX-E-BLOCK-TYPE-UNKNOWN-BARE')),
+  signedCase('reject-frozen-duplicate-key',
+    'The root object of the content of a frozen document has two `blocks` members. The document ID and the signature are those of the content with the last one.',
+    'Document Hashing section 4.3.2; State Machine section 5.4.2',
+    { signed: frozen({ content: { path: 'content/document.json', hash: hashOf(DUPLICATE_BLOCKS) } }), content: DUPLICATE_BLOCKS },
+    exactly('REJECT', 'CDX-E-PART-DUPLICATE-KEYS')),
   signedCase('reject-frozen-signature-without-manifest',
     'The one signature of a frozen document covers the document ID alone.',
     'Security Extension section 9.8; State Machine section 5.4.2',

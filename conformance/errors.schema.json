@@ -83,7 +83,7 @@
           "description": "The specification clause defining the requirement."
         },
         "disposition": {
-          "description": "The load-time disposition the specification assigns (State Machine section 5.4). null means the specification assigns none \u2014 not that a consumer may ignore it.",
+          "description": "The load-time disposition the specification assigns (State Machine section 5.4), in a draft or review document where `frozenDisposition` is present too. null means the specification assigns none \u2014 not that a consumer may ignore it.",
           "oneOf": [
             {
               "type": "null"
@@ -98,9 +98,17 @@
             }
           ]
         },
+        "frozenDisposition": {
+          "enum": [
+            "WARNING",
+            "INTEGRITY-ERROR",
+            "REJECT"
+          ],
+          "description": "The disposition in a frozen or published document, where it is more severe than `disposition`. Absent means that `disposition` holds in every state in which the code is reported."
+        },
         "dispositionClause": {
           "type": "string",
-          "description": "The section 5.4 row relied on, so a reviewer can verify the disposition."
+          "description": "The section 5.4 row relied on, so a reviewer can verify the disposition. A row of the section 5.4.2 table is quoted from its first column, in parentheses after the section number."
         },
         "outcome": {
           "enum": [
@@ -142,6 +150,23 @@
               "dispositionClause"
             ],
             "description": "A non-null disposition MUST cite the section 5.4 row it was taken from, so a reviewer can verify it rather than trust it."
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "frozenDisposition"
+            ]
+          },
+          "then": {
+            "properties": {
+              "disposition": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            },
+            "description": "A defect to which the specification assigns no disposition has none in a frozen document either."
           }
         }
       ]

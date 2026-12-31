@@ -15,10 +15,8 @@
  *     identifier) — REJECT. §5.1 line 1017 frames the bare-vs-namespaced split
  *     explicitly; a misspelled core type must not be silently accepted as an
  *     unknown mark. State-invariant.
- *   - Structurally malformed block/mark of a KNOWN type — WARNING in draft/review
- *     (§5.4.2). The FROZEN/PUBLISHED escalation to INTEGRITY-ERROR is gated on a
- *     valid signature per §5.3 and lands in B3; this classifier delivers only the
- *     state-invariant unknown-type rows and the draft/review malformation column.
+ *   - Structurally malformed block/mark of a KNOWN type — WARNING in draft/review,
+ *     INTEGRITY-ERROR in frozen/published (§5.4.2).
  *
  * WHAT "KNOWN" MEANS. A type is known iff it is in the vocabulary passed in, which
  * `supportedVocabulary` narrows to the extensions the reader supports. The vocabulary is

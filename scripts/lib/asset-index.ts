@@ -390,7 +390,7 @@ function listFiles(
       // entry's bytes are identical to another entry's — a hint that storage tooling MAY keep
       // the bytes once". A document following that guidance stores one copy, so reporting the
       // alias's own path as missing would flag the specification's own worked example — and
-      // at a row that escalates to INTEGRITY-ERROR in B3. The entry still resolves: §10.2
+      // at a row that is an INTEGRITY-ERROR on a frozen document. The entry still resolves: §10.2
       // requires reference resolution to use "the entry's own `path` and `hash`" without
       // dereferencing `aliasOf`, which `buildAssetMap` does.
       if (asset.aliasOf === undefined) {

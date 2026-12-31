@@ -32,13 +32,13 @@
   "expect": {
     "documentDisposition": {
       "atLeast": "INTEGRITY-ERROR",
-      "atMost": "INTEGRITY-ERROR"
+      "atMost": "REJECT"
     },
     "findings": [
       {
         "code": "CDX-E-SIGNATURE-NONE-VALID",
         "atLeast": "INTEGRITY-ERROR",
-        "atMost": "INTEGRITY-ERROR"
+        "atMost": "REJECT"
       }
     ]
   }

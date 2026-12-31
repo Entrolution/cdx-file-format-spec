@@ -28,14 +28,12 @@
  * content value, every block type and text-node mark type is classified against the
  * reader's recognized vocabulary (content-classifier.ts): an unknown BARE type
  * REJECTs, an unknown NAMESPACED type is IGNOREd, and a structurally malformed
- * KNOWN block/mark WARNs (§5.4.2 rows for §5/§5.1, draft/review column).
+ * KNOWN block/mark WARNs (§5.4.2 rows for §5/§5.1).
  * SCOPE (B1b-3a, Tier 3 part 1): the "declared vs computed" half of the §5.4.2 "File
  * `hash` or document-ID mismatch" row — the file-level content.hash is verified
  * against the exact stored content bytes (§5.1), and, for a document carrying a real
  * (non-pending) id, the canonical document ID is recomputed (canonicalize.ts) and
- * compared to manifest.id (§4.4/§6.3). Both WARN (draft/review); the FROZEN/PUBLISHED
- * INTEGRITY-ERROR escalation is state-keyed (§6.3) and, because soundly trusting the
- * `state` needs a projection-covering signature (§5.4.2 note 3), arrives in B3.
+ * compared to manifest.id (§4.4/§6.3).
  * SCOPE (B1b-3b-1, Tier 3 part 2): presence of required and path-only-referenced parts,
  * and reference resolution —
  *   - the Dublin Core part: referenced but absent, unparseable, or missing a required
@@ -85,7 +83,7 @@
  *     §7.2's severity table does not tabulate it.
  * Still deferred: the manifest/file presentation `type` agreement (04 §13.3, no row), and 04
  * §13.5's precise-layout coverage gap.
- * Every FROZEN/PUBLISHED INTEGRITY-ERROR escalation is B3.
+ * WARN above is the draft and review disposition.
  * The disposition VALUES are authoritative in errors.json, never invented here.
  */
 
@@ -120,6 +118,7 @@ import {
 import { derivedIndexPath, hashOrNull, remember, verifyAssetIndexes } from './asset-index.js';
 import { resolveVerdict, type LayerVerdict, type VerdictFinding } from './verdict.js';
 import { classifyContent, supportedVocabulary, checkContentRoot, type ContentVocabulary } from './content-classifier.js';
+import { isLocked } from './disposition.js';
 import { SIGNATURE_CODE, signatureVerdict, type Check, type SignatureReport } from './signature-verdict.js';
 import type { ArchiveResult } from './zip-reader.js';
 
@@ -349,11 +348,14 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
   const [major, minor] = core.cdx.split('.').map((n) => parseInt(n, 10));
   if (major !== support.major) {
     add(CODE.VERSION_MAJOR_UNSUPPORTED);
-    return resolveVerdict(codes); // an unknown major version blocks further interpretation
+    return resolveVerdict(codes, core.state); // an unknown major version blocks further interpretation
   }
   if (minor > support.minor) {
     add(CODE.VERSION_MINOR_UNSUPPORTED);
   }
+
+  // --- An ID still pending after draft (§5.4.2; Document Hashing §7.2) -------
+  if (manifest.id === 'pending' && core.state !== 'draft') add(CODE.DOCUMENT_ID_MISMATCH);
 
   // --- Unsafe manifest paths (§5.4.2) ----------------------------------------
   // The arms below skip an unsafe path, so that its target is not also called missing.
@@ -413,8 +415,7 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
   // omits a required term. A manifest that names no Dublin Core at all is NOT this row —
   // see the absent-field arm below.
   // (§5.4.2 note 5: an ENCRYPTED part mapped to a stored `.enc` entry satisfies presence
-  // and MUST NOT fire a missing-part row. No encryption support exists before B2 and no
-  // fixture exercises it; the guard belongs with the security extension's part mapping.)
+  // and MUST NOT fire a missing-part row. This reader does not map encrypted parts.)
   let dublinCore = '{}';
   let dcResolvable = true;
   // MISTYPED is not the same as absent. `metadata` is a required manifest field and
@@ -570,7 +571,6 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
   // §5.4.2's row for a MISSING or unparseable one is settled by erratum: the out-of-hash
   // row's examples formerly named these files while its "path-only" qualifier excluded a
   // `{path, hash}` declaration, and the examples were removed — the hash-bound row governs.
-  // WARNING in draft/review, which is what is emitted; the frozen INTEGRITY-ERROR is B3.
   const configScan = scanConfigFileReferences(manifest);
   for (const defect of configScan.defects) {
     if (defect.kind === 'conflict') {
@@ -954,10 +954,9 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
   // --- Signatures (Security Extension §3.7, State Machine §5.4.2) -------------
   const signaturesPath = typeof security?.signatures === 'string' && !unsafePaths.has(security.signatures) ? security.signatures : undefined;
   if (!supported.has('cdx.security')) {
-    const locked = manifest.state === 'frozen' || manifest.state === 'published';
     const stored = typeof security?.signatures === 'string' && hasEntry(archive.entries, security.signatures);
-    if (locked && !stored) add(SIGNATURE_CODE.NONE_VALID); // §5.4.2 note 1
-    return resolveVerdict(codes);
+    if (isLocked(core.state) && !stored) add(SIGNATURE_CODE.NONE_VALID); // §5.4.2 note 1
+    return resolveVerdict(codes, core.state);
   }
   const signaturesPart = signaturesPath !== undefined && !setAside.has(signaturesPath) ? load(signaturesPath) : undefined;
   // Each file is hashed once per algorithm: any number of signatures can name it (Container Format §5.3).
@@ -982,5 +981,5 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
     trustedDids: support.trustedDids,
   });
   for (const code of signed.codes) add(code);
-  return { ...resolveVerdict(codes), signatures: signed.signatures };
+  return { ...resolveVerdict(codes, core.state), signatures: signed.signatures };
 }

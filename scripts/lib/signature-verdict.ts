@@ -7,6 +7,7 @@
 
 import * as crypto from 'crypto';
 import { CanonicalizationError, isPlainObject, isValidContentHash, jcsOf, nestingExceeded } from './canonicalize.js';
+import { isLocked } from './disposition.js';
 import { JwsEnvelopeError, base64urlDecode, decodeProtectedHeader, jwsSigningInput, validateProtectedHeader } from './jws-envelope.js';
 import { KeyResolutionError, jwkThumbprint, multibaseKeyToJwk } from './keyid-resolution.js';
 import { projectManifest, projectSignaturePolicy } from './manifest-projection.js';
@@ -19,6 +20,7 @@ export const SIGNATURE_CODE = {
   POLICY_ABSENT: 'CDX-E-SIGNATURE-POLICY-ABSENT',
   REQUIRED_SIGNER_UNSATISFIED: 'CDX-E-REQUIRED-SIGNER-UNSATISFIED',
   REQUIRED_SIGNER_PENDING: 'CDX-E-REQUIRED-SIGNER-PENDING',
+  DOCUMENT_ID_COPY: 'CDX-E-SIGNATURES-DOCUMENT-ID-MISMATCH',
 } as const;
 
 /** `indeterminate`: the reader could not obtain what the check needs, which is no fault of the document. */
@@ -156,7 +158,7 @@ function signerOf(entry: unknown, state: SignatureState): PresentSignerVerdict[]
 
 export function signatureVerdict(doc: SignedDocument): SignatureVerdict {
   const codes = new Set<string>();
-  const locked = doc.manifest.state === 'frozen' || doc.manifest.state === 'published';
+  const locked = isLocked(doc.manifest.state);
 
   const reported = <T>(compute: () => T): T | null => {
     try {
@@ -185,7 +187,11 @@ export function signatureVerdict(doc: SignedDocument): SignatureVerdict {
 
   if (locked && !doc.fileUnobtained && !assessments.some((a) => accepted(a) === 'valid')) codes.add(SIGNATURE_CODE.NONE_VALID);
 
-  const { signaturePolicy } = doc.manifest;
+  const { id, signaturePolicy } = doc.manifest;
+  if (isPlainObject(doc.file) && doc.file.documentId !== undefined && isValidContentHash(id) && doc.file.documentId !== id) {
+    codes.add(SIGNATURE_CODE.DOCUMENT_ID_COPY);
+  }
+
   if (signaturePolicy === undefined || signaturePolicy === null) {
     if (locked) codes.add(SIGNATURE_CODE.POLICY_ABSENT);
   } else {

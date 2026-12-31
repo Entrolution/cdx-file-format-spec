@@ -45,7 +45,8 @@ from unittest import mock
 
 import signature_oracle
 
-FIXTURES = os.path.join(os.path.dirname(__file__), "..", "fixtures", "document")
+CONFORMANCE = os.path.join(os.path.dirname(__file__), "..")
+FIXTURES = os.path.join(CONFORMANCE, "fixtures", "document")
 
 SIG_LFH = 0x04034B50
 SIG_CD = 0x02014B50
@@ -62,21 +63,50 @@ SUPPORTED_EXTENSIONS = {"cdx.security": 0, "cdx.semantic": 0, "cdx.academic": 0,
                         "cdx.legal": 0, "cdx.presentation": 0}
 # Digest lengths mirror canonicalize.ts KNOWN_ALGORITHMS, re-encoded here.
 HEX_LEN = {"sha256": 64, "sha384": 96, "sha512": 128, "sha3-256": 64, "sha3-512": 128, "blake3": 64}
-# The subset of the CDX algorithms the standard library can compute — the same set
-# canonicalize_oracle.py uses. `blake3` is deliberately absent (no stdlib impl), so a
-# blake3 file-hash / document-id is UN-CONFIRMABLE by this oracle, consistent with the
-# reference reader (canonicalize.ts) also refusing to compute it. No B1b-3a fixture
-# uses blake3, so this is never exercised there.
-HASHLIB = {"sha256": hashlib.sha256, "sha384": hashlib.sha384, "sha512": hashlib.sha512,
-           "sha3-256": hashlib.sha3_256, "sha3-512": hashlib.sha3_512}
 
 
 class OracleUnsupported(Exception):
-    """Raised when a fixture's content is richer than this oracle's INDEPENDENT
-    document-id recompute models (see _recompute_id's whitelist). It is a loud
-    signal to EXTEND the oracle, never a silent pass — a negative id-mismatch
-    fixture that trips it fails the check; a clean fixture that trips it has its
-    id cross-check skipped (the TS reader + Level-0 canonicalize vectors cover it)."""
+    """Raised when a fixture is richer than this oracle models. It is a loud signal to EXTEND
+    the oracle, never a silent pass."""
+
+
+def _blake3(raw):
+    """The hexadecimal BLAKE3 digest of an input of at most one chunk."""
+    if len(raw) > 1024:
+        raise OracleUnsupported("BLAKE3 of more than one chunk")
+    iv = (0x6A09E667, 0xBB67AE85, 0x3C6EF372, 0xA54FF53A, 0x510E527F, 0x9B05688C, 0x1F83D9AB, 0x5BE0CD19)
+    chunk_start, chunk_end, root = 1, 2, 8
+
+    def rotated(word, bits):
+        return (word >> bits | word << 32 - bits) % 2 ** 32
+
+    def compress(chain, m, length, flags):
+        v = [*chain, *iv[:4], 0, 0, length, flags]
+
+        def mix(a, b, c, d, x, y):
+            for word, first, second in ((x, 16, 12), (y, 8, 7)):
+                v[a] = (v[a] + v[b] + word) % 2 ** 32
+                v[d] = rotated(v[d] ^ v[a], first)
+                v[c] = (v[c] + v[d]) % 2 ** 32
+                v[b] = rotated(v[b] ^ v[c], second)
+        for _ in range(7):
+            for i in range(4):
+                mix(i, 4 + i, 8 + i, 12 + i, m[2 * i], m[2 * i + 1])
+            for i in range(4):
+                mix(i, 4 + (i + 1) % 4, 8 + (i + 2) % 4, 12 + (i + 3) % 4, m[8 + 2 * i], m[9 + 2 * i])
+            m = [m[i] for i in (2, 6, 3, 10, 7, 0, 4, 13, 1, 11, 12, 5, 9, 14, 15, 8)]
+        return [v[i] ^ v[i + 8] for i in range(8)]
+
+    blocks, chain = [raw[i:i + 64] for i in range(0, len(raw), 64)] or [b""], iv
+    for i, block in enumerate(blocks):
+        flags = chunk_start * (i == 0) | (chunk_end | root) * (i == len(blocks) - 1)
+        chain = compress(chain, struct.unpack("<16I", block.ljust(64, b"\0")), len(block), flags)
+    return struct.pack("<8I", *chain).hex()
+
+
+# The algorithms with which this oracle checks the hash of a file.
+HASHLIB = {"sha256": hashlib.sha256, "sha384": hashlib.sha384, "sha512": hashlib.sha512,
+           "sha3-256": hashlib.sha3_256, "sha3-512": hashlib.sha3_512}
 
 # --- B1b-2 content block/mark classifier: independently RE-ENCODED vocabulary ---
 # The recognized sets are transcribed from content.schema.json (the $defs/block open
@@ -1325,8 +1355,7 @@ def content_root_malformed(data, cd):
 # scratch, reusing canonicalize_oracle.py's JCS+digest approach — NOT importing the TS.
 
 def _hash_of(algorithm, raw):
-    """`algorithm:hexdigest` over raw bytes, or None if the algorithm is un-computable
-    here (blake3). Mirrors canonicalize_oracle.py's digest()."""
+    """`algorithm:hexdigest` over raw bytes, or None if the algorithm is un-computable here."""
     fn = HASHLIB.get(algorithm)
     return None if fn is None else f"{algorithm}:{fn(raw).hexdigest()}"
 
@@ -1444,68 +1473,98 @@ def _project_metadata(dc):
     return out
 
 
-def _is_plain_paragraph(block):
-    children = block.get("children") if isinstance(block, dict) else None
-    text = children[0] if isinstance(children, list) and len(children) == 1 else None
-    if (not isinstance(text, dict) or set(block) != {"type", "children"} or block["type"] != "paragraph"
-            or set(text) != {"type", "value"} or text["type"] != "text" or not isinstance(text["value"], str)):
-        return False
-    _require_inert_string(text["value"])
-    return text["value"] != ""
+def _canonical_content(content):
+    """The canonical content (Document Hashing section 4.3.1), of content on which items 1 to 4 have
+    no effect. Raises OracleUnsupported for any other content."""
+    names, renamed = {}, {}
 
+    def define(node, in_marks, in_array, parent_key, blocked):
+        i = _defined_id(node, in_marks, in_array, parent_key, blocked)
+        if i is None or (not in_marks and node.get("type") in ("semantic:term", "semantic:footnote")):
+            return
+        if i in names:
+            raise OracleUnsupported("content defines an id twice")
+        names[i] = renamed[id(node)] = f"b{len(names)}"
 
-def _assert_inert_content(content):
-    """WHITELIST guard: the id recompute below assumes the canonical content transform
-    (canonicalize.ts §4.3.1 — strip derived fields, resolve asset refs, normalize marks,
-    merge text, relabel ids) is the IDENTITY. That holds ONLY for transform-trivial content:
-    a root object with keys ⊆ {version, blocks}, a STRING version, and blocks that are
-    plain paragraphs of one text node. Anything else (marks, ids,
-    asset refs, crdt, numbers, …) is transformed and/or risks JCS number formatting, so
-    the identity assumption would compute a WRONG id — raise, forcing the oracle to be
-    extended, never silently mis-confirm. (canonicalize_oracle.py makes the analogous
-    faithfulness assumption for hand-authored canonical objects.)"""
-    if not isinstance(content, dict):
-        raise OracleUnsupported("content value is not an object")
-    for k, v in content.items():
-        if k == "version":
-            if not isinstance(v, str):
-                raise OracleUnsupported("content.version is not a string")
-            _require_inert_string(v)  # NFC + well-formed, mirroring validateStoredByteInvariants
-        elif k == "blocks":
-            if not isinstance(v, list) or not all(map(_is_plain_paragraph, v)):
-                raise OracleUnsupported("content.blocks has more than plain paragraphs (non-inert; extend the oracle)")
-        else:
-            raise OracleUnsupported(f"content carries an un-modelled key {k!r}")
+    _walk_content(content, define)
+
+    def reference(value):
+        target = _anchor_target(value)
+        return f"#{names[target]}{value[1 + len(target):]}" if target in names else value
+
+    def rewrite(value, key=None, in_marks=False):
+        if isinstance(value, str):
+            _require_inert_string(value)
+        elif isinstance(value, float) or (isinstance(value, int) and abs(value) > 2 ** 53 - 1):
+            raise OracleUnsupported("content carries a number that is not a safe integer")
+        elif isinstance(value, list):
+            texts = [isinstance(x, dict) and x.get("type") == "text" for x in value]
+            if any(a and b for a, b in zip(texts, texts[1:])):
+                raise OracleUnsupported("content has adjacent text nodes")
+            if key == "marks" and len(value) != 1:
+                raise OracleUnsupported("content has a `marks` array of other than one mark")
+            return [rewrite(x, None, in_marks or key == "marks") for x in value]
+        elif isinstance(value, dict):
+            return {k: member(value, k, v, in_marks) for k, v in value.items()}
+        return value
+
+    def member(node, key, value, in_marks):
+        _require_inert_string(key)
+        if key in ("attributes", "crdt", "display", "image", "src", "tokens"):
+            raise OracleUnsupported(f"content carries a `{key}`, which a transform can treat differently")
+        kind = node.get("type")
+        if key == "id" and id(node) in renamed:
+            return renamed[id(node)]
+        if key == "href" and _is_packaged_asset_ref(value):
+            raise OracleUnsupported("content links to an asset")
+        references = _MARK_REFS if in_marks else _BLOCK_REFS
+        field, detail = references.get(kind, (None, None)) if isinstance(kind, str) else (None, None)
+        if key == field and detail is not True:
+            value = reference(value)
+        elif key == field and isinstance(value, list):
+            value = [reference(x) for x in value]
+        return rewrite(value, key)
+
+    return rewrite(content)
 
 
 def _jcs(obj):
-    """RFC 8785 JCS for ASCII-key, number-free content — as canonicalize_oracle.py."""
+    """RFC 8785 JCS for content whose keys are ASCII and whose numbers are integers — as canonicalize_oracle.py."""
     return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
 def _recompute_id(content, dc, algorithm):
-    """The INDEPENDENT canonical document id for transform-inert content: build the
-    {content, metadata} envelope (§4.2), JCS it, and digest. Raises OracleUnsupported
-    if the content is not provably inert or the algorithm is un-computable here."""
-    _assert_inert_content(content)
-    if algorithm not in HASHLIB:
+    """The INDEPENDENT canonical document id: build the {content, metadata} envelope (§4.2),
+    JCS it, and digest. Raises OracleUnsupported if _canonical_content does not model the
+    content or the algorithm is un-computable here."""
+    content = _canonical_content(content)
+    if algorithm not in HEX_LEN:
         raise OracleUnsupported(f"un-computable id algorithm {algorithm!r}")
     envelope = {"content": content, "metadata": _project_metadata(dc)}
-    return _hash_of(algorithm, _jcs(envelope).encode("utf-8"))
+    canonical = signature_oracle.jcs(envelope).encode("utf-8")
+    return f"blake3:{_blake3(canonical)}" if algorithm == "blake3" else _hash_of(algorithm, canonical)
+
+
+def _has_no_document_id(data, cd):
+    """Whether Document Hashing section 4.3.1 gives the content no ID because of a defect in it."""
+    return bool(document_id_uncomputable(data, cd) or _asset_reference_findings(data, cd)
+                or "collision" in _content_reference_findings(data, cd))
 
 
 def document_id_mismatch(data, cd):
-    """The declared manifest.id differs from the recomputed canonical document id.
-    Only for a real (non-pending, well-formed) id; may raise OracleUnsupported for
+    """The declared manifest.id differs from the recomputed canonical document id, or is
+    still pending after draft. May raise OracleUnsupported for
     content the oracle does not model (a loud signal, surfaced by check())."""
     m = manifest_obj(data, cd)
     if m is None:
         return False
     declared = m.get("id")
+    if declared == "pending":
+        return m.get("state") in ("review", "frozen", "published")
     if not (isinstance(declared, str) and is_valid_content_hash(declared)):
-        return False  # pending / malformed id is not this row
+        return False  # a malformed id is not this row
     content = _content_value(data, cd)
-    if content is None:
+    if content is None or _has_no_document_id(data, cd):
         return False
     recomputed = _recompute_id(content, _dublin_core_value(data, cd), declared.split(":", 1)[0])
     return recomputed != declared
@@ -1910,7 +1969,7 @@ def _walk_content(value, visit, in_marks=False, in_array=False, parent_key=None,
     if not isinstance(value, dict):
         return
     visit(value, in_marks, in_array, parent_key, blocked)
-    for key in sorted(value.keys()):
+    for key in sorted(value, key=signature_oracle._utf16):
         if _is_deleted(value, key, at, blocked):
             continue
         child = value[key]
@@ -2240,6 +2299,8 @@ def _out_of_hash_paths(data, cd):
     paths.discard("manifest.json")
     if isinstance(content, dict) and isinstance(content.get("path"), str):
         paths.discard(content["path"])
+    if "cdx.security" not in _supported_extensions(m):
+        paths.discard(_signatures_path(m))  # State Machine section 5.4.2, note 1
     return paths
 
 
@@ -2351,14 +2412,8 @@ def annotation_anchor_dangling(data, cd):
 # crypto) and the presence sweeps.
 #
 # What this section does NOT confirm is the DOCUMENT ID of a fixture whose content refers to an
-# asset. `_assert_inert_content` accepts only plain paragraphs, so `confirm_clean` takes its
-# OracleUnsupported path and the id arm is silently off for those cases. Confirming it would mean porting the
-# whole of Document Hashing section 4.3.1 into Python — strip derived fields, resolve asset
-# refs, normalize and dedupe marks, merge adjacent text, alpha-rename, JCS. That is out of
-# proportion to this slice, so the coverage is placed elsewhere instead: the Level-0
-# `document-id` vectors carry two hand-authored asset cases (expected canonical bytes
-# transcribed by hand, digests taken with shasum), which pin exactly the resolution and
-# transform ORDERING the Level-1 fixtures exercise.
+# asset (ID_NOT_RECOMPUTED). The Level-0 `document-id` vectors cover it: their asset cases have
+# canonical bytes that were transcribed by hand and digested with shasum.
 
 _ASSET_DIR = "assets/"
 
@@ -3107,7 +3162,7 @@ def _document_id_holds(data, cd):
     dc_state, dc = _dc_state(data, cd)
     if (not is_valid_content_hash(manifest_obj(data, cd).get("id")) or _content_value(data, cd) is None
             or content_root_malformed(data, cd) or dc_state != "ok" or _dublin_core_defect(dc) == "malformed"
-            or document_id_uncomputable(data, cd)):
+            or _has_no_document_id(data, cd)):
         return False
     return not document_id_mismatch(data, cd)
 
@@ -3131,7 +3186,11 @@ def _signatures(data, cd):
         if algorithm not in HASHLIB:
             raise OracleUnsupported(f"un-computable hash algorithm {algorithm!r}")
         return _hash_of(algorithm, store_bytes(data, cdm[layout])) if layout in cdm else None
-    return signature_oracle.findings(m, file, lambda: _document_id_holds(data, cd), file_hash, signature_oracle.trusted_dids())
+    found, states = signature_oracle.findings(
+        m, file, lambda: _document_id_holds(data, cd), file_hash, signature_oracle.trusted_dids())
+    if isinstance(file, dict) and "documentId" in file and is_valid_content_hash(m.get("id")) and file["documentId"] != m["id"]:
+        found = found | {"id-copy"}
+    return found, states
 
 
 SIGNATURE_CODES = {
@@ -3140,6 +3199,7 @@ SIGNATURE_CODES = {
     "policy-absent": "CDX-E-SIGNATURE-POLICY-ABSENT",
     "signer-unsatisfied": "CDX-E-REQUIRED-SIGNER-UNSATISFIED",
     "signer-pending": "CDX-E-REQUIRED-SIGNER-PENDING",
+    "id-copy": "CDX-E-SIGNATURES-DOCUMENT-ID-MISMATCH",
 }
 
 
@@ -3365,25 +3425,22 @@ def confirm_clean(name, data, tolerated=frozenset()):
     if file_hash_mismatch(data, cd):
         return "clean case content.hash does not match the stored content bytes"
     declared_id = manifest.get("id")
+    if declared_id == "pending" and manifest.get("state") != "draft":
+        return "clean case id is still pending after draft"
     if isinstance(declared_id, str) and is_valid_content_hash(declared_id):
         try:
             recomputed = _recompute_id(_loads(ctext), _dublin_core_value(data, cd), declared_id.split(":", 1)[0])
             if recomputed != declared_id:
                 return "clean case recomputed document id does not match manifest.id"
-        except OracleUnsupported:
-            pass  # content richer than the oracle models — the TS reader + Level-0
-            # canonicalize vectors cover its id; a wrong id would still make the reader
-            # emit CDX-E-DOCUMENT-ID-MISMATCH and fail check:conformance.
-            #
-            # SAY IT PLAINLY: the ids of positive-asset-resolved,
-            # positive-asset-variant-resolved and positive-aliased-assets-merge, whose content
-            # refers to assets, are NOT confirmed by this oracle. Their
-            # coverage is the two hand-authored asset vectors in
-            # conformance/vectors/document-id.json, whose expected canonical bytes were
-            # transcribed by hand and digested with shasum — that is where the asset
-            # resolution and transform ordering are independently pinned.
+        except OracleUnsupported as exc:
+            if name not in ID_NOT_RECOMPUTED:
+                return f"clean case document id cannot be recomputed ({exc}); extend the oracle"
     return None
 
+
+# Clean fixtures whose content _canonical_content does not model.
+ID_NOT_RECOMPUTED = {"positive-aliased-assets-merge", "positive-asset-resolved", "positive-asset-variant-resolved",
+                     "positive-semantic-references-resolved"}
 
 # Finding code -> the classifier class it reports, for the types a reader ignores.
 IGNORED_TYPE_CLASSES = {
@@ -3394,7 +3451,10 @@ IGNORED_TYPE_CLASSES = {
 
 def check_case(name, codes, disposition, data):
     """(number of expected defects confirmed, failure messages) for one fixture."""
-    problem = signature_problem(codes, disposition, data)
+    try:
+        problem = signature_problem(codes, disposition, data)
+    except OracleUnsupported as exc:
+        problem = f"the signature check cannot model this fixture ({exc}); extend the oracle"
     failures = [] if problem is None else [problem]
     if not codes:
         err = confirm_clean(name, data)
@@ -3410,7 +3470,7 @@ def check_case(name, codes, disposition, data):
             present = confirm(data, cd)
         except OracleUnsupported as exc:
             # A negative fixture whose content the id recompute does not model —
-            # a loud signal to extend the oracle's whitelist, never a silent pass.
+            # a loud signal to extend the oracle, never a silent pass.
             failures.append(f"confirmer for {code} cannot model this fixture ({exc}); extend the oracle")
             continue
         if present:
@@ -3435,21 +3495,87 @@ def check_case(name, codes, disposition, data):
 def signature_problem(codes, disposition, data):
     """What is wrong with the signatures of a fixture that expects `codes` and `disposition`, or None."""
     found = signature_codes(data, parse_cd(data))
-    if disposition["atMost"] in ("IGNORE", "WARNING"):
-        extra = sorted(found - set(codes))
-        return f"has a signature defect that the case does not expect: {extra}" if extra else None
-    if not codes and found <= {SIGNATURE_CODES["policy-absent"]}:
-        return "expects a failure and names no finding, and no signature defect is present"
-    return None
+    passes = disposition["atMost"] in ("IGNORE", "WARNING")
+    if not passes and not codes:
+        only = found <= {SIGNATURE_CODES["policy-absent"]}
+        return "expects a failure and names no finding, and no signature defect is present" if only else None
+    tolerated = set() if passes else {SIGNATURE_CODES["policy-absent"]}
+    if SIGNATURE_CODES["signer-unsatisfied"] in codes:
+        tolerated.add(SIGNATURE_CODES["none-valid"])
+    extra = sorted(found - set(codes) - tolerated)
+    return f"has a signature defect that the case does not expect: {extra}" if extra else None
+
+
+SEVERITY = ("IGNORE", "WARNING", "INTEGRITY-ERROR", "REJECT")
+
+
+def _dispositions():
+    """{code: (disposition below frozen, disposition in a frozen or published document)}."""
+    with open(os.path.join(CONFORMANCE, "errors.json"), encoding="utf-8") as f:
+        codes = json.load(f)["codes"]
+    return {code: (c.get("disposition"), c.get("frozenDisposition", c.get("disposition"))) for code, c in codes.items()}
+
+
+# Fixtures that allow a more severe result than the assigned disposition: section 5.4.2 names
+# no disposition for an asset index that parses and lists nothing.
+OPEN_ABOVE = {"warn-asset-index-unusable"}
+
+# Fixtures without a failure in which a reader has something to report, for which section 5.4.2
+# names no disposition.
+REPORTED = {"positive-frozen-document-id-blake3", "positive-frozen-second-signature-not-valid",
+            "positive-frozen-timestamp-unverifiable", "positive-review-signature-not-valid",
+            "positive-review-signature-without-manifest"}
+
+
+def _holds(interval, assigned, open_above):
+    """Whether an authored interval is the assigned disposition, with the escalation of an
+    integrity error that State Machine section 5.4.1 allows."""
+    most = "REJECT" if assigned == "INTEGRITY-ERROR" or open_above else assigned
+    return (interval["atLeast"], interval["atMost"]) == (assigned, most)
+
+
+def interval_problems(name, expect, state, dispositions, unlisted=()):
+    """What is wrong with the severities of a fixture that expects `expect`, for a document in `state`.
+    `unlisted` has the codes of the signature defects found, for a fixture that lists no finding."""
+    column = state in ("frozen", "published")
+    problems, assigned, open_above = [], [], name in OPEN_ABOVE
+    for finding in expect["findings"]:
+        value = dispositions.get(finding["code"], (None, None))[column]
+        if value not in SEVERITY:
+            problems.append(f"expects {finding['code']}, which has no disposition")
+            continue
+        assigned.append(value)
+        if not _holds(finding, value, open_above):
+            problems.append(f"{finding['code']} is {value} in a {state} document, not {finding['atLeast']}..{finding['atMost']}")
+    document = expect["documentDisposition"]
+    if name in REPORTED:
+        right, value = document == {"atLeast": "IGNORE", "atMost": "WARNING"}, "IGNORE..WARNING"
+    else:
+        value = max(assigned or [dispositions[code][column] for code in unlisted] or ["IGNORE"], key=SEVERITY.index)
+        right = _holds(document, value, open_above)
+    if not right:
+        problems.append(f"its findings make the document {value}, not {document['atLeast']}..{document['atMost']}")
+    return problems
+
+
+def check_fixture(name, expect, data, dispositions):
+    """(number of expected defects confirmed, failure messages) for one fixture and its expected verdict."""
+    confirmed, problems = check_case(name, [f["code"] for f in expect["findings"]], expect["documentDisposition"], data)
+    cd = parse_cd(data)
+    state = (manifest_obj(data, cd) or {}).get("state")
+    try:
+        unlisted = () if expect["findings"] else signature_codes(data, cd)
+    except OracleUnsupported:
+        return confirmed, problems  # check_case has reported it
+    return confirmed, problems + interval_problems(name, expect, state, dispositions, unlisted)
 
 
 def _load_case(name):
-    """(expected codes, expected disposition, archive bytes) of one committed fixture."""
+    """(expected verdict, archive bytes) of one committed fixture."""
     with open(os.path.join(FIXTURES, name, "case.json"), encoding="utf-8") as f:
         case = json.load(f)
     with open(os.path.join(FIXTURES, name, "case.cdx"), "rb") as f:
-        expect = case.get("expect", {})
-        return [x["code"] for x in expect.get("findings", [])], expect.get("documentDisposition"), f.read()
+        return case["expect"], f.read()
 
 
 def check():
@@ -3459,13 +3585,14 @@ def check():
     failures = 0
     n_malformed = 0
     n_clean = 0
+    dispositions = _dispositions()
     for name in sorted(os.listdir(FIXTURES)):
         if not os.path.isdir(os.path.join(FIXTURES, name)):
             continue
-        codes, disposition, data = _load_case(name)
-        confirmed, problems = check_case(name, codes, disposition, data)
+        expect, data = _load_case(name)
+        confirmed, problems = check_fixture(name, expect, data, dispositions)
         n_malformed += confirmed
-        n_clean += disposition["atMost"] == "IGNORE" and not codes and not problems
+        n_clean += expect["documentDisposition"]["atMost"] == "IGNORE" and not expect["findings"] and not problems
         for problem in problems:
             print(f"FAIL {name}: {problem}")
         failures += len(problems)
@@ -3629,6 +3756,8 @@ CLEAN_GUARD_CASES = (
      "a footnote marker resolving to more than one block"),
     ("warn-file-and-id-mismatch", "content.hash does not match the stored content bytes",
      "a content.hash that does not match the stored bytes"),
+    ("warn-review-id-pending", "id is still pending after draft",
+     "a review document whose id is still pending"),
     ("warn-asset-document-id-mismatch", "recomputed document id does not match manifest.id",
      "a manifest.id that is not the recomputed canonical id"),
 )
@@ -3938,13 +4067,15 @@ _PINNED = {"atLeast": "IGNORE", "atMost": "WARNING"}
 _FAILING = {"atLeast": "INTEGRITY-ERROR", "atMost": "REJECT"}
 
 
-def _signature_entries(edit):
-    """An edit of the signatures file that applies `edit` to its list of signatures."""
+def _signature_entries(edit, **members):
+    """An edit of the signatures file that applies `edit` to its list of signatures and sets `members`."""
     def apply(raw):
         file = json.loads(raw)
-        return json.dumps({**file, "signatures": edit(file["signatures"])}).encode("utf-8")
+        return json.dumps({**file, "signatures": edit(file["signatures"]), **members}).encode("utf-8")
     return apply
 
+
+_ADJACENT_TEXT = b'{"version":"0.1","blocks":[{"type":"paragraph","children":[{"type":"text","value":"a"},{"type":"text","value":"b"}]}]}'
 
 # (part of CONFIG_PROBE_FIXTURE, code for that part when it is not JSON)
 NOT_JSON_PROBES = (
@@ -3974,6 +4105,10 @@ CASE_PROBES = (
      ["CDX-E-MARK-TYPE-UNKNOWN-NAMESPACED"], 1, "classifier finding(s): ['block_ns']"),
     ("positive-asset-resolved", {}, ["CDX-E-ASSET-HASH-MISMATCH"], 0, "could not independently confirm"),
     ("positive-asset-resolved", {}, ["CDX-E-DOCUMENT-ID-MISMATCH"], 0, "cannot model this fixture"),
+    ("positive-draft-minimal", {}, ["CDX-E-DOCUMENT-ID-MISMATCH"], 0, "could not independently confirm"),
+    *((fixture, {}, ["CDX-E-DOCUMENT-ID-MISMATCH", "CDX-E-SIGNATURE-NONE-VALID", "CDX-E-SIGNATURE-POLICY-ABSENT"], 2,
+       "could not independently confirm")
+      for fixture in ("integrity-error-frozen-document-id-uncomputable", "integrity-error-frozen-id-collision")),
     ("positive-asset-resolved", {}, ["CDX-E-NO-SUCH-CODE"], 0, "no independent confirmer"),
     ("positive-asset-resolved", {"assets/images/index.json": _relisted},
      ["CDX-E-ASSET-INDEX-UNUSABLE"], 1, None),
@@ -4000,6 +4135,8 @@ CASE_PROBES = (
      ["CDX-E-ASSET-INDEX-HASH-MISMATCH"], 1, None),
     ("positive-frozen-signed", {"security/signatures.json": _signature_entries(lambda s: [])},
      ["CDX-E-SIGNATURE-NONE-VALID"], 1, "REQUIRED-SIGNER-UNSATISFIED"),
+    ("positive-frozen-signed", {"content/document.json": lambda _: _ADJACENT_TEXT},
+     ["CDX-E-FILE-HASH-MISMATCH"], 1, "the signature check cannot model this fixture"),
 )
 
 
@@ -4027,6 +4164,71 @@ SIGNATURE_PROBES = (
     ("warn-frozen-signer-policy-absent", {}, [], _FAILING, "no signature defect is present"),
     ("positive-frozen-signed", {"security/signatures.json": _signature_entries(lambda s: [])}, [], _FAILING, None),
     ("positive-frozen-signed", {}, [], _PINNED, None),
+    ("warn-frozen-signer-policy-absent", {}, [], _PINNED, "SIGNATURE-POLICY-ABSENT"),
+    ("positive-frozen-signed", {"security/signatures.json": _signature_entries(lambda s: s, documentId=_PROBE_HASH)},
+     [], _PINNED, "SIGNATURES-DOCUMENT-ID-MISMATCH"),
+    ("positive-frozen-signed", {"security/signatures.json": _signature_entries(lambda s: s, documentId=None)},
+     [], _PINNED, "SIGNATURES-DOCUMENT-ID-MISMATCH"),
+    ("integrity-error-frozen-anchor-dangling", {}, ["CDX-E-ANCHOR-DANGLING"], _FAILING, None),
+    ("integrity-error-frozen-anchor-dangling", {"security/signatures.json": _signature_entries(lambda s: [])},
+     ["CDX-E-ANCHOR-DANGLING"], _FAILING, "SIGNATURE-NONE-VALID"),
+)
+
+_IGNORED = {"atLeast": "IGNORE", "atMost": "IGNORE"}
+# (fixture that lists no finding, disposition of the document, whether the fixture may expect it)
+UNLISTED_PROBES = (
+    ("positive-frozen-signed", _IGNORED, True),
+    ("positive-frozen-signed", _PINNED, False),
+    ("positive-frozen-signed", {"atLeast": "WARNING", "atMost": "WARNING"}, False),
+    ("positive-frozen-timestamp-unverifiable", _PINNED, True),
+    ("positive-frozen-timestamp-unverifiable", _IGNORED, False),
+    ("integrity-error-signature-scope-unknown-member", _FAILING, True),
+    ("integrity-error-signature-scope-unknown-member", {"atLeast": "INTEGRITY-ERROR", "atMost": "INTEGRITY-ERROR"}, False),
+    ("integrity-error-signature-scope-unknown-member", {"atLeast": "WARNING", "atMost": "REJECT"}, False),
+)
+
+# (blocks of which _canonical_content does not know the canonical form, why)
+UNMODELLED_PROBES = (
+    ([{"type": "paragraph", "id": "p"}, {"type": "paragraph", "id": "p"}], "defines an id twice"),
+    ([{"type": "vendor:x", "n": 0.5}], "not a safe integer"),
+    ([{"type": "vendor:x", "n": 2 ** 53}], "not a safe integer"),
+    ([{"type": "vendor:x", "s": "e\u0301"}], "not in NFC"),
+    ([{"type": "vendor:x", "e\u0301": 1}], "not in NFC"),
+    ([{"type": "codeBlock", "tokens": []}], "`tokens`"),
+    ([{"type": "text", "value": "a"}, {"type": "text", "value": "b"}], "adjacent text"),
+    *(([{"type": "text", "value": "a", "marks": [{"type": "link", "href": href}]}], "links to an asset")
+      for href in ("assets/images/a.svg", "./assets/images/a.svg", "x/../assets/images/a.svg")),
+)
+
+# A member that has the name or the shape of a reference is one only where section 4.3.1 item 5 says so.
+_P = {"type": "paragraph", "id": "p"}
+_NOT_REFERENCES = [
+    {"type": "academic:theorem", "uses": "#p"}, {"type": "academic:proof", "of": ["#p"]},
+    {"type": "vendor:x", "data": {"type": "link", "href": "#p"}},
+    {"type": "text", "value": "a", "marks": [{"type": "semantic:ref", "target": "#p"}]}]
+_REFERENCES = [
+    {"type": "academic:theorem", "uses": ["#p", 7]}, {"type": "academic:proof", "of": "#p/2"},
+    {"type": "text", "value": "a", "marks": [{"type": "link", "href": "#p"}]}]
+
+# (version of cdx.security that the manifest declares, whether an unreadable signatures file is reported)
+SIGNATURES_FILE_PROBES = ((b"0.1", True), (b"1.0", False))
+
+_WARNING = {"atLeast": "WARNING", "atMost": "WARNING"}
+_INTEGRITY_ERROR = {"atLeast": "INTEGRITY-ERROR", "atMost": "INTEGRITY-ERROR"}
+
+# (state, code, interval of the finding and of the document, whether that is right)
+INTERVAL_PROBES = (
+    ("draft", "CDX-E-ANCHOR-DANGLING", _WARNING, True),
+    ("review", "CDX-E-ANCHOR-DANGLING", _WARNING, True),
+    ("frozen", "CDX-E-ANCHOR-DANGLING", _WARNING, False),
+    ("published", "CDX-E-ANCHOR-DANGLING", _WARNING, False),
+    ("draft", "CDX-E-ANCHOR-DANGLING", _FAILING, False),
+    ("frozen", "CDX-E-ANCHOR-DANGLING", _FAILING, True),
+    ("published", "CDX-E-ANCHOR-DANGLING", _FAILING, True),
+    ("frozen", "CDX-E-ANCHOR-DANGLING", _INTEGRITY_ERROR, False),
+    ("frozen", "CDX-E-ANCHOR-DANGLING", {"atLeast": "WARNING", "atMost": "REJECT"}, False),
+    ("frozen", "CDX-E-ANNOTATION-ANCHOR-DANGLING", _WARNING, True),
+    ("frozen", "CDX-E-ANNOTATION-ANCHOR-DANGLING", _FAILING, False),
 )
 
 
@@ -4113,7 +4315,7 @@ def selftest():
             if expected:
                 drive(label, data, f"config slot has binding defect(s): {expected}", f"config-slot defect(s) {expected}")
                 continue
-            verdict = confirm_clean(label, data)
+            verdict = confirm_clean(CONFIG_PROBE_FIXTURE, data)
             if verdict is not None:
                 failures.append(f"{label} is conformant, but the clean-case guards refused it: {verdict!r}")
         for blocks, fragment, why in CONTENT_PROBES:
@@ -4122,6 +4324,7 @@ def selftest():
             data = _with_blocks(_term_seeing(see), edits)
             if _semantic_reference_findings(data, parse_cd(data)):
                 failures.append(f"`see` naming {see!r} was reported dangling with {list(edits)} edited")
+        drive("<unmodelled content>", _edited(CONFIG_PROBE_FIXTURE, {}), "document id cannot be recomputed", "content that is not modelled")
         for version, used in DATA_FILE_VERSION_PROBES:
             shared = "semantic/glossary.json"
             part = {"version": version, "terms": [], "comments": [{"anchor": {"blockId": "gone"}}]}
@@ -4216,6 +4419,81 @@ def selftest():
             problem = signature_problem(codes, disposition, data)
             if (problem is None) != (fragment is None) or fragment is not None and fragment not in problem:
                 failures.append(f"{fixture} with {list(edits)} edited, expecting {codes}: {problem!r} should be {fragment!r}")
+        for version, is_reported in SIGNATURES_FILE_PROBES:
+            data = edited("positive-review-signed", {
+                "manifest.json": lambda raw, v=version: raw.replace(b'"version":"0.1","required"', b'"version":"' + v + b'","required"'),
+                "security/signatures.json": lambda _: b"{"})
+            if data is not None and extension_data_part_unparseable(data, parse_cd(data)) != is_reported:
+                failures.append(f"an unreadable signatures file beside cdx.security {version}: reported should be {is_reported}")
+        dispositions = _dispositions()
+        for state, code, interval, right in INTERVAL_PROBES:
+            for finding, document in ((interval, interval), (interval, None), (None, interval)):
+                fits = _FAILING if state in ("frozen", "published") and code == "CDX-E-ANCHOR-DANGLING" else _WARNING
+                expect = {"documentDisposition": document or fits, "findings": [{"code": code, **(finding or fits)}]}
+                if (not interval_problems("", expect, state, dispositions)) != right:
+                    failures.append(f"{code} in a {state} document as {expect}: should be {'accepted' if right else 'refused'}")
+        for name, document, right in UNLISTED_PROBES:
+            expect, data = _load_case(name)
+            if (not check_fixture(name, {**expect, "documentDisposition": document}, data, dispositions)[1]) != right:
+                failures.append(f"{name} as {document}: should be {'accepted' if right else 'refused'}")
+        without = {"documentDisposition": _IGNORED, "findings": [{"code": "CDX-E-ANCHOR-POSITION-INVALID", **_WARNING}]}
+        if not interval_problems("", without, "draft", dispositions):
+            failures.append("a finding whose code has no disposition was accepted")
+        for blocks, reason in UNMODELLED_PROBES:
+            try:
+                _canonical_content({"version": "0.1", "blocks": blocks})
+                failures.append(f"{json.dumps(blocks)} was given a canonical form")
+            except OracleUnsupported as exc:
+                if reason not in str(exc):
+                    failures.append(f"{json.dumps(blocks)} was refused because {exc}, not because of {reason!r}")
+        got = json.dumps(_canonical_content([_P, *_NOT_REFERENCES, *_REFERENCES]))
+        if got != json.dumps([{**_P, "id": "b0"}, *_NOT_REFERENCES]).removesuffix("]") + ", " + json.dumps(_REFERENCES)[1:].replace("#p", "#b0"):
+            failures.append(f"references were rewritten to {got}")
+        # Keys sort by UTF-16 code unit (RFC 8785), which puts U+1F600 before U+FB01.
+        terms = {"terms": {"title": "T"}}
+        by_hand = ('{"content":{"\U0001F600":{"id":"b0","type":"vendor:x"},"\uFB01":{"id":"b1","type":"vendor:x"}},"metadata":%s}'
+                   % json.dumps(_project_metadata(terms), separators=(",", ":")))
+        content = {"\uFB01": {"type": "vendor:x", "id": "p"}, "\U0001F600": {"type": "vendor:x", "id": "q"}}
+        if _recompute_id(content, terms, "sha256") != _hash_of("sha256", by_hand.encode("utf-8")):
+            failures.append("the keys of the content were not taken in the order of their UTF-16 code units")
+        expect, data = _load_case("positive-frozen-signed")
+        data = _edited("positive-frozen-signed", {"content/document.json": lambda _: _ADJACENT_TEXT})
+        if not any("cannot model this fixture" in p for p in check_fixture("positive-frozen-signed", expect, data, dispositions)[1]):
+            failures.append("a signed fixture whose content is not modelled was not reported")
+        # From the test vectors that the BLAKE3 authors publish: byte i of the input is i mod 251.
+        for length, digest in ((0, "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"),
+                               (1024, "42214739f095a406f3fc83deb889744ac00df831c10daa55189b5d121c855af7")):
+            if _blake3(bytes(i % 251 for i in range(length))) != digest:
+                failures.append(f"wrong BLAKE3 digest of {length} bytes")
+        name = "integrity-error-frozen-anchor-dangling"
+        expect, data = _load_case(name)
+        lenient = {"documentDisposition": _WARNING, "findings": [{**f, **_WARNING} for f in expect["findings"]]}
+        if check_fixture(name, expect, data, dispositions)[1] or not check_fixture(name, lenient, data, dispositions)[1]:
+            failures.append(f"{name}: wrong result for an expectation of INTEGRITY-ERROR or of WARNING")
+        reserved = _load_case("integrity-error-frozen-document-id-uncomputable")[1]
+        cd = parse_cd(reserved)
+        naive = _recompute_id(_content_value(reserved, cd), _dublin_core_value(reserved, cd), "sha256")
+        data = edited("integrity-error-frozen-document-id-uncomputable", {
+            "manifest.json": lambda raw: json.dumps({**json.loads(raw), "id": naive}).encode("utf-8")})
+        if data is not None and _document_id_holds(data, parse_cd(data)):
+            failures.append("content with a reserved id was given a document id")
+        modelled = 0
+        for kind in ("document-id", "canonicalize"):
+            with open(os.path.join(CONFORMANCE, "vectors", f"{kind}.json"), encoding="utf-8") as f:
+                vectors = json.load(f)["vectors"]
+            for v in vectors:
+                if "expectedId" not in v:
+                    continue
+                parts = v["parts"]
+                try:
+                    got = _recompute_id(json.loads(parts["content"]), json.loads(parts["dublinCore"]), v.get("algorithm", "sha256"))
+                except OracleUnsupported:
+                    continue
+                modelled += 1
+                if got != v["expectedId"]:
+                    failures.append(f"vector {v['name']}: the recomputed document id is {got}")
+        if modelled < 46:
+            failures.append(f"only {modelled} published document ids were recomputed")
         for key in ("", ".", "..", "a/b"):
             data = _edited("positive-asset-resolved",
                            {"manifest.json": lambda raw, k=key: raw.replace(b'"images":', f'"{k}":'.encode("utf-8"))},

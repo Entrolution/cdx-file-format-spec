@@ -20,6 +20,8 @@ export interface ErrorCodeEntry {
   /** Load-time disposition the SPECIFICATION assigns (State Machine §5.4).
    * null means the spec assigns none — not that a consumer may ignore it. */
   disposition?: string | null;
+  /** The disposition in a frozen or published document, where it differs. */
+  frozenDisposition?: string;
   /** The §5.4 row relied on for `disposition`, so a reviewer can check it. */
   dispositionClause?: string;
   /** Lineage only: the 09 §3.3 outcome. A REJECTED outcome is NOT the REJECT

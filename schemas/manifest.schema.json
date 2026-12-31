@@ -205,7 +205,7 @@
   "additionalProperties": false,
   "allOf": [
     {
-      "description": "A `pending` id (deferred document-id computation) is valid only in the `draft` state; once the document is frozen or published its id is the computed content hash (State Machine §5.3).",
+      "description": "A `pending` id (deferred document-id computation) is valid only in the `draft` state. In every other state the id is the computed content hash (Document Hashing §7.2).",
       "if": {
         "required": ["id"],
         "properties": { "id": { "const": "pending" } }

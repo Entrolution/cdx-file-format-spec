@@ -1,7 +1,7 @@
 {
   "normative": false,
   "$comment": "NON-NORMATIVE. This vocabulary is a conformance-suite diagnostic aid, not part of the CDX specification. The specification mandates DISPOSITIONS (State Machine section 5.4) and lineage OUTCOMES (Provenance and Lineage section 3.3) \u2014 never error identifiers. A conforming implementation is free to use its own internal errors and map them to these codes in its conformance adapter; it is never required to adopt this vocabulary. A code sharpens a failure report and is never by itself the pass criterion for a MUST \u2014 the normative assertion is the `disposition` each entry records.",
-  "version": "0.24",
+  "version": "0.25",
   "specVersion": "0.1",
   "compatibilityPolicy": {
     "summary": "Codes are append-only and permanently stable once published.",
@@ -13,18 +13,19 @@
       "ERRATA. When a specification erratum amends a clause an entry cites, `clause` and `dispositionClause` are RE-SYNCED to the amended text and the change is recorded in CHANGELOG.md. A stale quotation is a false statement about the specification, and re-quoting changes no classification, so this is not a re-pointing. A `note` may likewise be rewritten at any time.",
       "ERRATA. A `disposition` of null may become concrete when an erratum closes the gap that made it null — the specification now assigns a row where it previously assigned none. This is the gap closing, not a reclassification. The reverse is NOT permitted, and a concrete disposition is NEVER changed to a different concrete disposition; that is a re-pointing and requires a new code.",
       "ERRATA. A `summary` may be NARROWED when an erratum moves one of its enumerated arms to a new code, provided BOTH entries record the move. A summary is never re-pointed. The alternative — freezing a summary that now describes coverage the code no longer has — protects no consumer, because such a consumer would map the moved arm to this code and under-report its disposition.",
+      "`frozenDisposition` is never changed to a different disposition once published. It is added to an entry only where the specification gives a frozen or published document a different disposition from a draft or review one. Adding it bumps `version` and is recorded in CHANGELOG.md.",
       "While `version` is below 1.0, a `summary` may be WIDENED to cover a further defect of the same section 5.4.2 row, so that every disposition is unchanged, and the change is recorded in CHANGELOG.md. From 1.0 a summary is never widened: a further defect class takes a new code.",
       "A section 5.4.2 row is cited by QUOTING its text, never by row or line number. The table's numbering shifts whenever a row is inserted, so a numeric citation silently rots — as `CDX-E-ASSET-INDEX-UNUSABLE`'s did."
     ]
   },
-  "dispositionNote": "`disposition` records the load-time disposition the SPECIFICATION assigns to this defect class (State Machine section 5.4), with `dispositionClause` naming the row relied on. It is the normative half of an entry. A null disposition means the specification assigns no document-level disposition to this defect \u2014 not that a consumer may ignore it. NOTE for STATE-VARYING rows: a few section 5.4.2 rows assign different dispositions by document state (e.g. a structurally malformed block/mark of a known type is WARNING in draft/review but INTEGRITY-ERROR in frozen/published). The scalar `disposition` records the state-invariant or draft/review disposition; any frozen/published escalation is described in `note` pending a state-aware model. This is a widening of an entry's stated disposition for higher-integrity states, not a re-pointing of the code to a different defect, so it is compatible with the append-only policy. NOTE for lineage entries: the lineage OUTCOME vocabulary (VERIFIED/INCOMPLETE/REJECTED, Provenance and Lineage section 3.3) is a different axis from the DISPOSITION vocabulary (IGNORE/WARNING/INTEGRITY-ERROR/REJECT). A lineage outcome of REJECTED does NOT mean the disposition REJECT: a proven-forged lineage is a WARNING, because the document's content identity is unaffected and it is not blocked on lineage grounds.",
+  "dispositionNote": "`disposition` records the load-time disposition the SPECIFICATION assigns to this defect class (State Machine section 5.4), with `dispositionClause` naming the row relied on. It is the normative half of an entry. A null disposition means the specification assigns no document-level disposition to this defect \u2014 not that a consumer may ignore it. The disposition of some defects depends on the document state: `disposition` is then the one for a `draft` or `review` document, and `frozenDisposition` the one for a `frozen` or `published` document. An entry without `frozenDisposition` has the same disposition in every state in which the code is reported. NOTE for lineage entries: the lineage OUTCOME vocabulary (VERIFIED/INCOMPLETE/REJECTED, Provenance and Lineage section 3.3) is a different axis from the DISPOSITION vocabulary (IGNORE/WARNING/INTEGRITY-ERROR/REJECT). A lineage outcome of REJECTED does NOT mean the disposition REJECT: a proven-forged lineage is a WARNING, because the document's content identity is unaffected and it is not blocked on lineage grounds.",
   "codes": {
     "CDX-E-MANIFEST-ID-PENDING": {
       "summary": "A manifest projection was requested for a document whose id is still `pending`.",
       "clause": "Security Extension section 9.7",
       "disposition": null,
       "dispositionClause": "Not a document defect: the manifest is well-formed and the projection is simply undefined until the document id is assigned. No load-time disposition applies.",
-      "note": "The projection is defined only once the document id is fixed."
+      "note": "The projection is defined only once the document id is fixed. A `review`, `frozen` or `published` document whose id is still `pending` is CDX-E-DOCUMENT-ID-MISMATCH."
     },
     "CDX-E-MANIFEST-HASH-MALFORMED": {
       "summary": "A declared content hash is absent, or is not a well-formed `algorithm:hexdigest`.",
@@ -56,7 +57,7 @@
       "summary": "`manifest.state` is outside the lifecycle enum.",
       "clause": "State Machine section 3.1; Security Extension section 9.7",
       "disposition": "REJECT",
-      "dispositionClause": "State Machine section 5.4.2 (a `state` value outside the defined lifecycle enum, so the mutability-and-signature contract cannot be established)"
+      "dispositionClause": "State Machine section 5.4.2 (A `state` value outside the defined lifecycle enum)."
     },
     "CDX-E-MANIFEST-EXTENSION-DUPLICATE": {
       "summary": "Two `manifest.extensions[]` entries share an id, making the projection ambiguous.",
@@ -127,27 +128,27 @@
       "summary": "A JSON part contains an object with duplicate keys, which the canonical-JSON rules forbid before any hashing or verification.",
       "clause": "Document Hashing section 4.3.2",
       "disposition": "REJECT",
-      "dispositionClause": "State Machine section 5.4.3 (duplicate JSON keys in any part always REJECT, in every state)",
+      "dispositionClause": "State Machine section 5.4.2 (Duplicate JSON keys in any part); section 5.4.3 makes it a REJECT in every state.",
       "note": "An unrejected duplicate key permits a split-view substitution — one key-value pair is hashed while a colliding one is materialized — so the rejection is state-invariant, exactly like a duplicate archive entry."
     },
     "CDX-E-PART-NUMBER-NON-REPRESENTABLE": {
       "summary": "A hashed JSON number is non-finite, or an integer whose magnitude exceeds 2^53 - 1, so the IEEE-754 double the canonicalizer hashes would differ from the value the author wrote.",
       "clause": "Document Hashing section 4.3.2",
       "disposition": "REJECT",
-      "dispositionClause": "State Machine section 5.4.3 (a non-representable hashed number always REJECTs, in every state)"
+      "dispositionClause": "State Machine section 5.4.2 (A hashed number that is non-finite, or an integer of magnitude > 2^53 - 1); section 5.4.3 makes it a REJECT in every state."
     },
     "CDX-E-PART-STRING-ILL-FORMED": {
       "summary": "A hashed object key or string value is not well-formed Unicode — it carries an unpaired surrogate code point, so it has no UTF-8 encoding at all.",
       "clause": "Document Hashing section 4.3.2",
       "disposition": "REJECT",
-      "dispositionClause": "State Machine section 5.4.3 (a stored-byte Unicode violation always REJECTs, in every state)",
+      "dispositionClause": "State Machine section 5.4.2 (A hashed object key or string value that is not well-formed Unicode); section 5.4.3 makes it a REJECT in every state.",
       "note": "STATE-INVARIANT, and a split-view substitution rather than a producer slip: RFC 8259 parsers disagree on such an escape exactly as they disagree on a duplicate key — one preserves the lone surrogate, another substitutes U+FFFD, a third refuses the input — so two conformant readers derive different canonical bytes, and therefore different document IDs, from one archive. SCOPE IS THE HASHED MATERIAL of a part, which is the stored bytes MINUS the fields canonicalization deletes. Section 4.3.2 states NFC and well-formedness as properties of the stored bytes, and both summaries above bind a HASHED key or value: a field the canonical transform DELETES — a `crdt` value, a `measurement` `display`, a `codeBlock` `tokens` — is not hashed, and no violation in one is reported. The split-view harm cannot reach such a field either, since two readers cannot derive different canonical bytes from a field both delete; the conformance fixture `positive-content-derived-field-non-nfc` is the published control for exactly this boundary, and a reader scanning the whole stored part rejects that conformant document in every state. A field the transform REWRITES rather than deletes is different and IS reported: an asset path resolved to a content hash (section 4.3.1 item 2) is replaced before validation runs, so the canonicalizer never sees the stored path while section 4.3.2 still binds it. CDX-E-PART-NUMBER-NON-REPRESENTABLE has the same scope: a number in a field canonicalization deletes is not hashed and is not reported."
     },
     "CDX-E-PART-STRING-NOT-NFC": {
       "summary": "A hashed object key or string value is not in Normalization Form C — either individually, or in the concatenated text content of a run of adjacent text nodes within a block-content array, where a combining sequence split across a text-node boundary leaves each node's own value NFC while their concatenation is not.",
       "clause": "Document Hashing section 4.3.2",
       "disposition": "REJECT",
-      "dispositionClause": "State Machine section 5.4.3 (a stored-byte Unicode violation always REJECTs, in every state)",
+      "dispositionClause": "State Machine section 5.4.2 (A hashed object key or string value that is not in Normalization Form C); section 5.4.3 makes it a REJECT in every state.",
       "note": "STATE-INVARIANT. Section 4.3.2 makes NFC a property of the stored bytes and forbids normalizing at hash time, so a reader has no repair available — normalizing would change the very bytes the document is identified by, which is why this is not a warning. Character offsets are defined over NFC text (Anchors and References section 3), so non-NFC text also leaves every anchor, range, and annotation addressing it pointing into text the document does not contain. Scope is the HASHED material, exactly as for CDX-E-PART-STRING-ILL-FORMED: a violation in a field the canonical transform DELETES is not reported, one in a field it REWRITES is. See that entry for the boundary and for why the number arm of the same clause does not match it. This arm additionally checks the CONCATENATED text of a run of adjacent text nodes, since section 4.3.2 applies NFC to the whole of each run of adjacent text nodes in a block-content array — a combining sequence split across a text-node boundary leaves every individual string in NFC while their concatenation is not. The run arm carries a THIRD condition the per-string arm does not: POSITION. It applies only where the schemas declare block content (a block's `children`, the root `blocks`, a figure's rich `caption`, an exercise's `hints`, an exercise set's `preamble`, a footnote mark's `content`), because a run of text nodes only means a block's text content there. Objects that merely RESEMBLE text nodes elsewhere — most reachably inside `attributes.semantic`, a JSON-LD annotation open to any member name — are data, and a reader that concatenates them rejects conformant documents. The per-string checks still apply to every hashed string at any position, including those; only the run is withheld."
     },
     "CDX-E-CONTENT-PART-MISSING": {
@@ -162,7 +163,7 @@
       "clause": "Document Hashing section 4.3.2; State Machine section 5.4.1",
       "disposition": "REJECT",
       "dispositionClause": "State Machine section 5.4.1 (a document that cannot be parsed, or whose identity cannot be established, is a REJECT): the content part is required canonical JSON (Document Hashing section 4.3.2), so a content part that cannot be parsed yields no canonical content in any state — and, once an id is assigned, makes its recomputation impossible.",
-      "note": "Distinct from CDX-E-CONTENT-PART-MISSING (no entry backs the path), CDX-E-PART-DUPLICATE-KEYS (a canonical-JSON structural violation with its own code), and CDX-E-CONTENT-ROOT-MALFORMED (the part PARSES but violates its root envelope). That last boundary is the one an adapter is most likely to get wrong: this code is for bytes that do not yield a JSON value at all, never for a JSON value of the wrong shape. Scoped to the required content part; a missing or unparseable NON-content part (Dublin Core, presentation) is a separate later-phase disposition."
+      "note": "Distinct from CDX-E-CONTENT-PART-MISSING (no entry backs the path), CDX-E-PART-DUPLICATE-KEYS (a canonical-JSON structural violation with its own code), and CDX-E-CONTENT-ROOT-MALFORMED (the part PARSES but violates its root envelope). That last boundary is the one an adapter is most likely to get wrong: this code is for bytes that do not yield a JSON value at all, never for a JSON value of the wrong shape. Scoped to the required content part; a missing or unparseable NON-content part (Dublin Core, presentation) is not this code."
     },
     "CDX-E-CONTENT-ROOT-MALFORMED": {
       "summary": "The content part parses as JSON but violates the content root envelope: the parsed value is not an object, or `version` or `blocks` is absent or of the wrong JSON type.",
@@ -181,7 +182,7 @@
       "summary": "The manifest `cdx` field declares a minor format version newer than this reader implements; known fields are processed and unknown additions ignored.",
       "clause": "Manifest section 4.1; State Machine section 5.4.2",
       "disposition": "WARNING",
-      "dispositionClause": "State Machine section 5.4.2 (unsupported minor version — process known fields, IGNORE unknown additions)"
+      "dispositionClause": "State Machine section 5.4.2 (Unsupported **minor** version)."
     },
     "CDX-E-EXTENSION-REQUIRED-UNSUPPORTED": {
       "summary": "A manifest extension marked `required: true` names a namespace this reader does not support, or a later major version of one it does, so the document cannot be fully interpreted.",
@@ -194,13 +195,13 @@
       "summary": "A manifest extension marked `required: false` names a namespace this reader does not support, or a later major version of one it does; its data is skipped and the document degrades gracefully.",
       "clause": "Manifest section 4.10; State Machine section 5.4.2",
       "disposition": "IGNORE",
-      "dispositionClause": "State Machine section 5.4.2 (unsupported optional extension — degrade; SHOULD surface)"
+      "dispositionClause": "State Machine section 5.4.2 (Unsupported **optional** extension)."
     },
     "CDX-E-EXTENSION-DATA-VERSION-MISMATCH": {
       "summary": "The `version` of a supported extension's data file differs from the version the manifest declares for the extension, or its major version is later than the reader supports. The reader does not use a file of a later major version.",
       "clause": "Extensions overview, \"Reader behavior on version skew\"; State Machine section 5.4.2",
       "disposition": "WARNING",
-      "dispositionClause": "State Machine section 5.4.2 (data file of a supported extension, whose version differs from the manifest's or is not supported — WARNING in every state)",
+      "dispositionClause": "State Machine section 5.4.2 (A data file of an extension the reader supports, whose `version` differs from the version the manifest declares for the extension or has a major version later than the reader supports).",
       "note": "STATE-INVARIANT. Whether the extension itself is supported follows from the manifest alone (CDX-E-EXTENSION-REQUIRED-UNSUPPORTED, CDX-E-EXTENSION-OPTIONAL-UNSUPPORTED). For an unsupported extension this code is not reported."
     },
     "CDX-E-LINEAGE-CYCLE": {
@@ -247,45 +248,45 @@
       "summary": "The archive cannot be parsed as a ZIP: no End Of Central Directory record, or a truncated or malformed central directory.",
       "clause": "Container Format section 3.1",
       "disposition": "REJECT",
-      "dispositionClause": "State Machine section 5.4.2 (Archive unreadable ... REJECT in every state)"
+      "dispositionClause": "State Machine section 5.4.2 (Archive unreadable, or an unsafe entry name or symlink)."
     },
     "CDX-E-ARCHIVE-DUPLICATE-ENTRY": {
       "summary": "Two central-directory entries resolve to the same path after the section 3.4 normalization.",
       "clause": "Container Format section 3.5",
       "disposition": "REJECT",
-      "dispositionClause": "State Machine section 5.4.3 (Duplicate archive entries always REJECT, in every state)",
+      "dispositionClause": "State Machine section 5.4.2 (Duplicate archive entry path); section 5.4.3 makes it a REJECT in every state.",
       "note": "Closes a split-view substitution: a signer's tooling hashes one entry into the document id while a victim's reader materializes a different entry of the same name under one still-valid signature."
     },
     "CDX-E-ARCHIVE-CASE-COLLISION": {
       "summary": "Two central-directory entries differ only in case, colliding when extracted onto a case-insensitive filesystem.",
       "clause": "Container Format section 3.5",
       "disposition": "REJECT",
-      "dispositionClause": "State Machine section 5.4.3 (Duplicate archive entries, including a case-only collision, always REJECT, in every state)"
+      "dispositionClause": "State Machine section 5.4.2 (Duplicate archive entry path (including a case-only collision)); section 5.4.3 makes it a REJECT in every state."
     },
     "CDX-E-ARCHIVE-LFH-CD-DISAGREEMENT": {
       "summary": "The local-file-header view and the central-directory view disagree on the entry set: a central entry with no matching local header, or a local name that differs from its central name.",
       "clause": "Container Format section 3.5",
       "disposition": "REJECT",
-      "dispositionClause": "State Machine section 5.4.3 (local-file-header/central-directory entry-set disagreement always REJECTs, in every state)"
+      "dispositionClause": "State Machine section 5.4.2 (local-header/central-directory entry-set disagreement); section 5.4.3 makes it a REJECT in every state."
     },
     "CDX-E-ARCHIVE-DATA-OUTSIDE-CD": {
       "summary": "A local file header exists that the central directory does not enumerate (file data outside the authoritative index).",
       "clause": "Container Format section 3.5",
       "disposition": "REJECT",
-      "dispositionClause": "State Machine section 5.4.3 (local-file-header/central-directory entry-set disagreement always REJECTs, in every state)",
+      "dispositionClause": "State Machine section 5.4.2 (local-header/central-directory entry-set disagreement); section 5.4.3 makes it a REJECT in every state.",
       "note": "The central directory is the authoritative index; a stray local entry is a split-view substitution vector."
     },
     "CDX-E-ARCHIVE-UNSAFE-NAME": {
       "summary": "An archive entry name fails the section 9.1 safety checks: a `..` segment, an absolute or drive/UNC/colon-bearing name, a backslash, a reserved Windows device name, a trailing dot/space segment, or an overlong or ill-formed UTF-8 encoding.",
       "clause": "Container Format section 9.1",
       "disposition": "REJECT",
-      "dispositionClause": "State Machine section 5.4.3 (an unsafe archive path or symlink always REJECTs, in every state)"
+      "dispositionClause": "State Machine section 5.4.2 (Archive unreadable, or an unsafe entry name or symlink); section 5.4.3 makes it a REJECT in every state."
     },
     "CDX-E-ARCHIVE-SYMLINK-ENTRY": {
       "summary": "An archive entry encodes a symbolic link (a Unix mode with the symlink bit set).",
       "clause": "Container Format section 9.3",
       "disposition": "REJECT",
-      "dispositionClause": "State Machine section 5.4.3 (an unsafe archive path or symlink always REJECTs, in every state)",
+      "dispositionClause": "State Machine section 5.4.2 (Archive unreadable, or an unsafe entry name or symlink); section 5.4.3 makes it a REJECT in every state.",
       "note": "CDX defines no legitimate use for a symlink entry; it is a second path-traversal vector."
     },
     "CDX-E-ARCHIVE-DECOMPRESSION-BOMB": {
@@ -311,13 +312,13 @@
       "summary": "An entry uses ZIP-level encryption (general-purpose bit 0 set); CDX uses the security extension for encryption, never the container.",
       "clause": "Container Format section 3.1",
       "disposition": "REJECT",
-      "dispositionClause": "State Machine section 5.4.2 (ZIP-level encryption present, or a multi-volume archive, both forbidden by Container Format section 3.1 and neither coherently loadable)"
+      "dispositionClause": "State Machine section 5.4.2 (ZIP-level encryption present, or a multi-volume archive)."
     },
     "CDX-E-ARCHIVE-MULTI-VOLUME": {
       "summary": "The archive is a multi-volume (split) ZIP: an End Of Central Directory disk field is non-zero.",
       "clause": "Container Format section 3.1",
       "disposition": "REJECT",
-      "dispositionClause": "State Machine section 5.4.2 (ZIP-level encryption present, or a multi-volume archive, both forbidden by Container Format section 3.1 and neither coherently loadable)"
+      "dispositionClause": "State Machine section 5.4.2 (ZIP-level encryption present, or a multi-volume archive)."
     },
     "CDX-E-BLOCK-TYPE-UNKNOWN-NAMESPACED": {
       "summary": "A content block has an unrecognized but well-formed namespaced type (`ns:name`, e.g. `myorg:widget`) — an extension block type this reader does not implement.",
@@ -337,15 +338,17 @@
       "summary": "A block of a KNOWN CORE type breaks a rule of its definition: a required field is missing, a value is of the wrong type or outside the allowed set, a child is of a type the block does not take (for example a `tableCell`, `tableRow`, or `figcaption` outside its required parent), a figure or definitionItem holds the wrong number of children, two fields that exclude each other are both present, a field is present that another field's value rules out, or `children`, `subfigures`, `marks` or `caption` has the wrong shape, on a block whose type does not define the field too.",
       "clause": "Content Blocks sections 4, 7.1 and 7.2; State Machine section 5.4.2",
       "disposition": "WARNING",
-      "dispositionClause": "State Machine section 5.4.2 (structurally malformed block or mark of a known type — WARNING in draft/review).",
-      "note": "This code carries the DRAFT/REVIEW disposition only; State Machine section 5.3 governs a frozen or published document. A field that is stripped before hashing is not judged (Content Blocks section 7.1), nor are the characters of a block's `id`, which section 3.2 only recommends. A field that an extension adds to a block it does not define, such as `float`, is reported only by a reader that supports the extension. What else is not judged is as for CDX-E-EXTENSION-BLOCK-MALFORMED, and the safety of an image's `fallback` path."
+      "frozenDisposition": "INTEGRITY-ERROR",
+      "dispositionClause": "State Machine section 5.4.2 (structurally malformed block or mark of a known type).",
+      "note": "A field that is stripped before hashing is not judged (Content Blocks section 7.1), nor are the characters of a block's `id`, which section 3.2 only recommends. A field that an extension adds to a block it does not define, such as `float`, is reported only by a reader that supports the extension. What else is not judged is as for CDX-E-EXTENSION-BLOCK-MALFORMED, and the safety of an image's `fallback` path."
     },
     "CDX-E-EXTENSION-BLOCK-MALFORMED": {
       "summary": "A registered extension block lacks a field its extension requires, or carries a value of the wrong type or outside the allowed set. The fields every block shares are included.",
       "clause": "Content Blocks sections 3.1, 5 and 7.1; the extension's own field tables; State Machine section 5.4.2",
       "disposition": "WARNING",
-      "dispositionClause": "State Machine section 5.4.2 (structurally malformed block or mark of a known type — WARNING in draft/review).",
-      "note": "This code carries the DRAFT/REVIEW disposition only; State Machine section 5.3 governs a frozen or published document. Reported only by a reader that supports the extension. An unrecognized field, a link's scheme and a string's date or email form are not judged. A defect in a block nested inside is reported for that block."
+      "frozenDisposition": "INTEGRITY-ERROR",
+      "dispositionClause": "State Machine section 5.4.2 (structurally malformed block or mark of a known type).",
+      "note": "Reported only by a reader that supports the extension. An unrecognized field, a link's scheme and a string's date or email form are not judged. A defect in a block nested inside is reported for that block."
     },
     "CDX-E-MARK-TYPE-UNKNOWN-NAMESPACED": {
       "summary": "A text-node mark has an unrecognized but well-formed namespaced type (`ns:name`, e.g. `myorg:flag`), in either bare-string or typed-object form — an extension mark this reader does not implement.",
@@ -365,36 +368,41 @@
       "summary": "A mark of a KNOWN type is structurally malformed for that type: a core structured mark (`link`, `anchor` or `math`) that lacks a required field or carries a value of the wrong type or outside the allowed set, a core string mark (bold, italic, …) carried as an object, or a structured mark used as a bare string.",
       "clause": "Content Blocks section 5.1; State Machine section 5.4.2",
       "disposition": "WARNING",
-      "dispositionClause": "State Machine section 5.4.2 (structurally malformed block or mark of a known type — WARNING in draft/review).",
-      "note": "This code carries the DRAFT/REVIEW disposition only; State Machine section 5.3 governs a frozen or published document. The fields of a registered extension mark are CDX-E-EXTENSION-MARK-MALFORMED's."
+      "frozenDisposition": "INTEGRITY-ERROR",
+      "dispositionClause": "State Machine section 5.4.2 (structurally malformed block or mark of a known type).",
+      "note": "The fields of a registered extension mark are CDX-E-EXTENSION-MARK-MALFORMED's."
     },
     "CDX-E-EXTENSION-MARK-MALFORMED": {
       "summary": "A registered extension mark lacks a field its extension requires, or carries a value of the wrong type or outside the allowed set.",
       "clause": "Content Blocks sections 5 and 5.1; the extension's own field tables; State Machine section 5.4.2",
       "disposition": "WARNING",
-      "dispositionClause": "State Machine section 5.4.2 (structurally malformed block or mark of a known type — WARNING in draft/review).",
-      "note": "This code carries the DRAFT/REVIEW disposition only; State Machine section 5.3 governs a frozen or published document. Reported only by a reader that supports the extension, for a prefixed mark and for the semantic extension's `citation`, `footnote`, `entity` and `glossary` alike. What is not judged is as for CDX-E-EXTENSION-BLOCK-MALFORMED."
+      "frozenDisposition": "INTEGRITY-ERROR",
+      "dispositionClause": "State Machine section 5.4.2 (structurally malformed block or mark of a known type).",
+      "note": "Reported only by a reader that supports the extension, for a prefixed mark and for the semantic extension's `citation`, `footnote`, `entity` and `glossary` alike. What is not judged is as for CDX-E-EXTENSION-BLOCK-MALFORMED."
     },
     "CDX-E-FILE-HASH-MISMATCH": {
       "summary": "A declared file-level hash does not match the exact stored bytes it pins: the digest of the content part's raw decompressed bytes, under the algorithm named by the hash's own prefix (Document Hashing section 3.3), differs from `manifest.content.hash`.",
       "clause": "Document Hashing sections 5.1, 6.3; State Machine section 5.4.2",
       "disposition": "WARNING",
-      "dispositionClause": "State Machine section 5.4.2 (File `hash` or document-ID mismatch — WARNING in draft/review).",
-      "note": "STATE-VARYING: the DRAFT/REVIEW disposition is WARNING; on a FROZEN/PUBLISHED document it escalates to INTEGRITY-ERROR (state-keyed per Document Hashing section 6.3 — the document asserts fixed, integrity-checked bytes). The escalation is deferred to B3: soundly trusting `state = frozen`/`published` requires a projection-covering signature (State Machine section 5.4.2 note 3, lifecycle-downgrade), which needs B2 trust material. B1b-3a verifies the file-level `content.hash`, which is what this code's summary is scoped to; the asset-index, asset, presentation-file and config-side-file hashes are verified under their own codes (CDX-E-ASSET-INDEX-HASH-MISMATCH, CDX-E-ASSET-HASH-MISMATCH, CDX-E-PRESENTATION-HASH-MISMATCH, CDX-E-CONFIG-FILE-HASH-MISMATCH), added in B1b-3b-2 rather than folded in here — widening a published summary is the kind of re-pointing the append-only policy forbids."
+      "frozenDisposition": "INTEGRITY-ERROR",
+      "dispositionClause": "State Machine section 5.4.2 (File `hash` or document-ID mismatch).",
+      "note": "This code covers `content.hash` alone. The asset-index, asset, presentation-file and config-side-file hashes have codes of their own (CDX-E-ASSET-INDEX-HASH-MISMATCH, CDX-E-ASSET-HASH-MISMATCH, CDX-E-PRESENTATION-HASH-MISMATCH, CDX-E-CONFIG-FILE-HASH-MISMATCH)."
     },
     "CDX-E-DOCUMENT-ID-MISMATCH": {
-      "summary": "The document ID recomputed from the canonical content (Document Hashing section 4) does not equal the declared `manifest.id`.",
+      "summary": "The declared `manifest.id` is not the ID of the document: it differs from the ID recomputed from the canonical content (Document Hashing section 4), or it is still `pending` in a `review`, `frozen` or `published` document (section 7.2).",
       "clause": "Document Hashing sections 4.4, 6.3, 7.2; State Machine section 5.4.2",
       "disposition": "WARNING",
-      "dispositionClause": "State Machine section 5.4.2 (File `hash` or document-ID mismatch — WARNING in draft/review).",
-      "note": "STATE-VARYING: WARNING in DRAFT/REVIEW, escalating to INTEGRITY-ERROR on FROZEN/PUBLISHED (state-keyed per Document Hashing section 6.3; deferred to B3 via State Machine section 5.4.2 note 3, as for CDX-E-FILE-HASH-MISMATCH). Recomputed only for a document carrying a real id — a draft's id is `pending` (Document Hashing section 7.1) and has nothing to recompute. A *stale* id (one computed over earlier content or metadata) is exactly what this row detects; a review/frozen/published document carrying a `pending` id is instead a section 7.2 violation this row does not catch, since a pending id is skipped rather than recomputed."
+      "frozenDisposition": "INTEGRITY-ERROR",
+      "dispositionClause": "State Machine section 5.4.2 (File `hash` or document-ID mismatch).",
+      "note": "A `pending` id in a draft is not this defect: a draft may not have an ID yet (Document Hashing section 7.1)."
     },
     "CDX-E-DOCUMENT-ID-UNCOMPUTABLE": {
       "summary": "The content has no document ID, because it cannot be canonicalized: a text node's `id`, or the `id` of a `semantic:term` or `semantic:footnote` block, spells a canonical name (`b` followed by digits), or a Content Anchor URI that names no relabeled id does.",
       "clause": "Document Hashing section 4.3.1 item 5; State Machine section 5.4.2",
       "disposition": "WARNING",
-      "dispositionClause": "State Machine section 5.4.2 (Content that has no document ID, because an identifier or a reference in it spells a canonical name where Document Hashing section 4.3.1 item 5 forbids it — WARNING in draft/review).",
-      "note": "STATE-VARYING: WARNING in DRAFT/REVIEW, INTEGRITY-ERROR on FROZEN/PUBLISHED (State Machine section 5.4.2 note 3, as for CDX-E-DOCUMENT-ID-MISMATCH). Reported whether or not the document declares an id. A reference that resolves to nothing also draws its own dangling code, except where State Machine section 5.4.3 says that it is not resolved. An id under `attributes` may spell a canonical name; only a reference to it is this defect. A canonicalization failure that has its own row is reported under that row's code instead, and may be the only one reported: canonicalization stops at the first defect it meets."
+      "frozenDisposition": "INTEGRITY-ERROR",
+      "dispositionClause": "State Machine section 5.4.2 (Content that has no document ID, because an identifier or a reference in it spells a canonical name where Document Hashing section 4.3.1 item 5 forbids it).",
+      "note": "Reported whether or not the document declares an id. A reference that resolves to nothing also draws its own dangling code, except where State Machine section 5.4.3 says that it is not resolved. An id under `attributes` may spell a canonical name; only a reference to it is this defect. A canonicalization failure that has its own row is reported under that row's code instead, and may be the only one reported: canonicalization stops at the first defect it meets."
     },
     "CDX-E-PART-NESTING-EXCEEDED": {
       "summary": "The `content` part or the Dublin Core part is nested more deeply than the reader's bound.",
@@ -407,22 +415,25 @@
       "summary": "The Dublin Core metadata part is referenced by `metadata.dublinCore` but the path it declares names no archive entry.",
       "clause": "Metadata sections 3.3.1, 3.3.2; Container Format section 3.3.1; State Machine section 5.4.2",
       "disposition": "WARNING",
-      "dispositionClause": "State Machine section 5.4.2 (Missing required metadata at the PART level — the Dublin Core part is referenced but absent or unparseable, or a required term is missing — WARNING in draft/review).",
-      "note": "STATE-VARYING: WARNING in DRAFT/REVIEW, escalating to INTEGRITY-ERROR on FROZEN/PUBLISHED, where the projected Dublin Core terms enter the document ID and the document asserts them fixed. The escalation is deferred to B3 via State Machine section 5.4.2 note 3, which requires a projection-covering signature before `state` can be trusted. AMBIGUITY SETTLED: this code previously also covered the no-reference-at-all case, recording that `metadata.dublinCore` is a REQUIRED manifest field and so also read as the section 5.4.2 'Manifest ... missing ... a required field' REJECT. The erratum took that reading: an absent `metadata` or `metadata.dublinCore` field is now CDX-E-MANIFEST-FIELD-MISSING at REJECT, and the metadata row is explicitly PART-level. This code keeps its own defect and its WARNING — a Dublin Core part that is REFERENCED but names no archive entry. Per State Machine section 5.4.2 note 5, an encrypted part mapped to a stored `.enc` entry satisfies presence and MUST NOT fire this code; that mapping arrives with the security extension's part handling."
+      "frozenDisposition": "INTEGRITY-ERROR",
+      "dispositionClause": "State Machine section 5.4.2 (Missing required metadata at the PART level — the Dublin Core part is referenced but absent or unparseable, or a required term is missing).",
+      "note": "On a frozen or published document the reader also cannot confirm the document ID, which projects the Dublin Core terms. AMBIGUITY SETTLED: this code previously also covered the no-reference-at-all case, recording that `metadata.dublinCore` is a REQUIRED manifest field and so also read as the section 5.4.2 'Manifest ... missing ... a required field' REJECT. The erratum took that reading: an absent `metadata` or `metadata.dublinCore` field is now CDX-E-MANIFEST-FIELD-MISSING at REJECT, and the metadata row is explicitly PART-level. This code keeps its own defect and its WARNING — a Dublin Core part that is REFERENCED but names no archive entry. Per State Machine section 5.4.2 note 5, an encrypted part mapped to a stored `.enc` entry satisfies presence and MUST NOT fire this code."
     },
     "CDX-E-METADATA-PART-UNPARSEABLE": {
       "summary": "The Dublin Core metadata part cannot be used as Dublin Core: a syntax error, a resource-limit failure, a valid JSON value that is not an object, or an object the metadata projection REJECTS — a non-object `terms`, a wrong-typed `title`/`description`, or a `creator`/`subject`/`language` that is neither a string nor an array of strings.",
       "clause": "Metadata section 3; Document Hashing section 4.3.2; State Machine section 5.4.2",
       "disposition": "WARNING",
-      "dispositionClause": "State Machine section 5.4.2 (Missing required metadata at the PART level — the Dublin Core part is referenced but absent or unparseable, or a required term is missing — WARNING in draft/review).",
-      "note": "STATE-VARYING exactly as CDX-E-METADATA-PART-MISSING: WARNING in DRAFT/REVIEW, INTEGRITY-ERROR on FROZEN/PUBLISHED, deferred to B3. An unreadable part is treated as unavailable rather than as empty metadata: the document ID projects the real terms, so recomputing over an empty projection would compare a different document's basis and manufacture a spurious CDX-E-DOCUMENT-ID-MISMATCH. The id is therefore reported as indeterminate, not mismatched. A DUPLICATE KEY in the part is not this code — it is the state-invariant REJECT CDX-E-PART-DUPLICATE-KEYS (State Machine section 5.4.3). The unprojectable-term arm is reported here rather than as a missing term because the projection THROWS on it: the metadata cannot enter the document ID at all, so the id is indeterminate. Left unreported it would silently disable the document-ID check from inside the recompute's error handling, which one malformed ADVISORY term would then be enough to switch off."
+      "frozenDisposition": "INTEGRITY-ERROR",
+      "dispositionClause": "State Machine section 5.4.2 (Missing required metadata at the PART level — the Dublin Core part is referenced but absent or unparseable, or a required term is missing).",
+      "note": "An unreadable part is treated as unavailable rather than as empty metadata: the document ID projects the real terms, so recomputing over an empty projection would compare a different document's basis and manufacture a spurious CDX-E-DOCUMENT-ID-MISMATCH. The id is therefore reported as indeterminate, not mismatched. A DUPLICATE KEY in the part is not this code — it is the state-invariant REJECT CDX-E-PART-DUPLICATE-KEYS (State Machine section 5.4.3). The unprojectable-term arm is reported here rather than as a missing term because the projection THROWS on it: the metadata cannot enter the document ID at all, so the id is indeterminate. Left unreported it would silently disable the document-ID check from inside the recompute's error handling, which one malformed ADVISORY term would then be enough to switch off."
     },
     "CDX-E-METADATA-TERM-MISSING": {
       "summary": "The Dublin Core part loads but omits a term the specification requires: `title` (a non-empty string) or `creator` (at least one value, in either the scalar or the array form).",
       "clause": "Metadata sections 3.3.1, 3.3.2; State Machine section 5.4.2",
       "disposition": "WARNING",
-      "dispositionClause": "State Machine section 5.4.2 (Missing required metadata at the PART level — the Dublin Core part is referenced but absent or unparseable, or a required term is missing — WARNING in draft/review).",
-      "note": "STATE-VARYING as for the other two metadata codes: WARNING in DRAFT/REVIEW, INTEGRITY-ERROR on FROZEN/PUBLISHED, deferred to B3. The part still parses, so the document ID remains computable and is verified normally — a missing term lowers metadata quality without making the identity indeterminate. Only `title` and `creator` are required; every other Dublin Core term is optional (Metadata section 3.3)."
+      "frozenDisposition": "INTEGRITY-ERROR",
+      "dispositionClause": "State Machine section 5.4.2 (Missing required metadata at the PART level — the Dublin Core part is referenced but absent or unparseable, or a required term is missing).",
+      "note": "The part still parses, so the document ID remains computable and is verified normally — a missing term lowers metadata quality without making the identity indeterminate. Only `title` and `creator` are required; every other Dublin Core term is optional (Metadata section 3.3)."
     },
     "CDX-E-PART-MISSING-UNBOUND": {
       "summary": "A manifest reference that carries a path but NO hash names an archive entry that does not exist — the provenance record, a `metadata.jsonld` side file, a collaboration comments or changes file, the phantom clusters file, or the signatures file.",
@@ -442,8 +453,9 @@
       "summary": "A core anchor reference in hashed content resolves to no block or anchor id in the document: a `link` mark whose `href` begins `#` and names an identifier the content does not define.",
       "clause": "Anchors and References sections 7.2, 2.1; State Machine section 5.4.2",
       "disposition": "WARNING",
-      "dispositionClause": "State Machine section 5.4.2 (Dangling core anchor reference in hashed content — WARNING in draft/review).",
-      "note": "STATE-VARYING: WARNING in DRAFT/REVIEW, escalating to INTEGRITY-ERROR on FROZEN/PUBLISHED (Anchors and References section 7.2 states this directly — content is fluid below frozen, so a target may not exist yet; above it, a broken anchor indicates corruption). The escalation is deferred to B3 via State Machine section 5.4.2 note 3. A core anchor is part of the document's addressing layer, so a dangling one is an internal-consistency failure of signed content — unlike an extension cross-reference (CDX-E-CROSS-REFERENCE-DANGLING), which only degrades rendering. A reference that does not begin `#` addresses nothing in this document and is not a defect. Offset and range validity within a resolved target (Anchors and References section 7.3) is a SEPARATE check with its own codes: CDX-E-ANCHOR-POSITION-OUT-OF-RANGE for a position past the target's text, CDX-E-ANCHOR-POSITION-INVALID for a structurally invalid one. Those fire independently of this code — a reference can be both dangling and malformed, and reporting only the dangle would conceal the second defect. The out-of-range code is scoped to core anchors exactly as this one is. Extension cross-references have codes of their own (CDX-E-BLOCK-REFERENCE-POSITION-OUT-OF-RANGE, CDX-E-CROSS-REFERENCE-POSITION-OUT-OF-RANGE): a position past the end of the text is disposed of by the kind of reference that carries it."
+      "frozenDisposition": "INTEGRITY-ERROR",
+      "dispositionClause": "State Machine section 5.4.2 (Dangling core anchor reference in hashed content).",
+      "note": "Anchors and References section 7.2 states both dispositions directly. A core anchor is part of the document's addressing layer, so a dangling one is an internal-consistency failure of signed content — unlike an extension cross-reference (CDX-E-CROSS-REFERENCE-DANGLING), which only degrades rendering. A reference that does not begin `#` addresses nothing in this document and is not a defect. Offset and range validity within a resolved target (Anchors and References section 7.3) is a SEPARATE check with its own codes: CDX-E-ANCHOR-POSITION-OUT-OF-RANGE for a position past the target's text, CDX-E-ANCHOR-POSITION-INVALID for a structurally invalid one. Those fire independently of this code — a reference can be both dangling and malformed, and reporting only the dangle would conceal the second defect. The out-of-range code is scoped to core anchors exactly as this one is. Extension cross-references have codes of their own (CDX-E-BLOCK-REFERENCE-POSITION-OUT-OF-RANGE, CDX-E-CROSS-REFERENCE-POSITION-OUT-OF-RANGE): a position past the end of the text is disposed of by the kind of reference that carries it."
     },
     "CDX-E-BLOCK-REFERENCE-DANGLING": {
       "summary": "A Content Anchor URI carried in an extension BLOCK field resolves to no block or anchor id: `academic:proof` `of`, an `academic:theorem` `uses[]` element, or a `semantic:ref` or `presentation:reference` `target`.",
@@ -470,8 +482,9 @@
       "summary": "A CORE ANCHOR in hashed content addresses a position past the end of its target block's text content \u2014 a `link` mark `href` whose `offset`, or range `end`, is greater than the number of code points in the concatenated text of the text-bearing block it targets.",
       "clause": "Anchors and References sections 3, 7.2, 7.3",
       "disposition": "WARNING",
-      "dispositionClause": "State Machine section 5.4.2 (Dangling core anchor reference in hashed content \u2014 a `link`/`anchor` Content Anchor (Anchors and References section 7.2), or one whose position is past the end of its target's text (Anchors and References section 7.3) \u2014 WARNING in draft/review).",
-      "note": "STATE-VARYING: WARNING in DRAFT/REVIEW, escalating to INTEGRITY-ERROR on FROZEN/PUBLISHED (Anchors and References section 7.2). The escalation is deferred to B3 via State Machine section 5.4.2 note 3; every B1b fixture is a draft. A position EQUAL to the text length is valid, not out of range: section 7.3 says a position MUST NOT EXCEED the length, and a half-open interval ending at the length selects through the final character. Length is counted in Unicode code points (section 3: \"A character is one Unicode scalar value\"), so a reader measuring UTF-16 code units mis-reports every block containing an astral character. SCOPED TO CORE ANCHORS, rather than one code across every reference field. The extension-block fields take CDX-E-BLOCK-REFERENCE-POSITION-OUT-OF-RANGE and the `academic:*-ref` marks take CDX-E-CROSS-REFERENCE-POSITION-OUT-OF-RANGE. Both are extension cross-references, which are WARNING in every state (State Machine section 5.4.2)."
+      "frozenDisposition": "INTEGRITY-ERROR",
+      "dispositionClause": "State Machine section 5.4.2 (Dangling core anchor reference in hashed content — a `link`/`anchor` Content Anchor (Anchors and References section 7.2), or one whose position is past the end of its target's text (Anchors and References section 7.3)).",
+      "note": "A position EQUAL to the text length is valid, not out of range: section 7.3 says a position MUST NOT EXCEED the length, and a half-open interval ending at the length selects through the final character. Length is counted in Unicode code points (section 3: \"A character is one Unicode scalar value\"), so a reader measuring UTF-16 code units mis-reports every block containing an astral character. SCOPED TO CORE ANCHORS, rather than one code across every reference field. The extension-block fields take CDX-E-BLOCK-REFERENCE-POSITION-OUT-OF-RANGE and the `academic:*-ref` marks take CDX-E-CROSS-REFERENCE-POSITION-OUT-OF-RANGE. Both are extension cross-references, which are WARNING in every state (State Machine section 5.4.2)."
     },
     "CDX-E-BLOCK-REFERENCE-POSITION-OUT-OF-RANGE": {
       "summary": "A Content Anchor URI carried in an extension BLOCK field \u2014 `academic:proof` `of`, an `academic:theorem` `uses[]` element, or a `semantic:ref` or `presentation:reference` `target` \u2014 addresses a position past the end of its target block's text content.",
@@ -492,7 +505,7 @@
       "clause": "Anchors and References sections 2.2, 3, 7.3; State Machine section 5.4.2",
       "disposition": "WARNING",
       "dispositionClause": "State Machine section 5.4.2 (Dangling anchor originating in an out-of-hash annotation layer \u2014 a collaboration comment/change anchor or a phantom cluster anchor pointing into content, or one whose position is past the end of its target's text (Anchors and References section 7.3) \u2014 WARNING in both columns).",
-      "note": "STATE-INVARIANT, for the same reason as CDX-E-ANNOTATION-ANCHOR-DANGLING: the layer's bytes are bound by neither the document hash nor the manifest projection, so its failure cannot signal tampering. ONE code covers both the structural and the out-of-bounds arms here, and every anchor-bearing field of every out-of-hash layer, where hashed content splits the same defects four ways (CDX-E-ANCHOR-POSITION-INVALID, and one out-of-range code per kind of reference: CDX-E-ANCHOR-POSITION-OUT-OF-RANGE, CDX-E-BLOCK-REFERENCE-POSITION-OUT-OF-RANGE, CDX-E-CROSS-REFERENCE-POSITION-OUT-OF-RANGE). Every one of those splits exists to keep two dispositions that MAY DIVERGE once the frozen/published column is lit in B3 separable under an append-only vocabulary \u2014 the structural arm is not tabulated by Anchors and References section 7.2 while the out-of-bounds one is, and a core anchor escalates on a frozen document where an extension cross-reference does not. Out of hash there is nothing to keep separable: every arm and every field takes this single row, WARNING in every state, so splitting would record distinctions the specification does not make."
+      "note": "STATE-INVARIANT, for the same reason as CDX-E-ANNOTATION-ANCHOR-DANGLING: the layer's bytes are bound by neither the document hash nor the manifest projection, so its failure cannot signal tampering. ONE code covers both the structural and the out-of-bounds arms here, and every anchor-bearing field of every out-of-hash layer, where hashed content splits the same defects four ways (CDX-E-ANCHOR-POSITION-INVALID, and one out-of-range code per kind of reference: CDX-E-ANCHOR-POSITION-OUT-OF-RANGE, CDX-E-BLOCK-REFERENCE-POSITION-OUT-OF-RANGE, CDX-E-CROSS-REFERENCE-POSITION-OUT-OF-RANGE). Out of hash, every arm and every field takes this single row, WARNING in every state, so splitting would record distinctions the specification does not make."
     },
     "CDX-E-ANNOTATION-ANCHOR-DANGLING": {
       "summary": "An anchor originating in an out-of-hash annotation layer points at content that does not exist: a collaboration comment or change anchor, a change `position` block id, a phantom cluster anchor, or a core annotation anchor naming no defined identifier.",
@@ -503,7 +516,7 @@
     },
     "CDX-E-ID-COLLISION": {
       "summary": "An identifier is defined more than once in the document's shared identifier namespace — block ids, `anchor` mark ids, equation-line ids and subfigure ids, which together form one namespace requiring uniqueness.",
-      "clause": "Anchors and References sections 4, 7.2; Document Hashing section 4.3.1; State Machine section 5.4.2",
+      "clause": "Anchors and References sections 4, 7.2; Document Hashing section 4.3.1; State Machine section 5.4",
       "disposition": "INTEGRITY-ERROR",
       "dispositionClause": "Anchors and References section 7.2 (ID collides with another ID in the shared namespace — Error in ALL states), whose severities section 7.2 maps onto the WARNING and INTEGRITY-ERROR dispositions of State Machine section 5.4.",
       "note": "STATE-INVARIANT. Anchors and References section 7.2 makes a collision an Error in all states — a duplicate makes a reference ambiguous, so which content an anchor addresses is undecidable. The canonicalizer already refuses such a document (Document Hashing section 4.3.1 item 5 rejects a duplicate id while relabelling), which is why this is reported before the document-ID recompute rather than left to surface as an unexplained inability to compute the id. The namespace is the one Document Hashing section 4.3.1 item 5 DEFINES, which is a SUPERSET of what that item relabels: a `semantic:term` or `semantic:footnote` block's id is left as authored and is nonetheless a member, so a duplicate of one is still a collision and a Content Anchor URI still resolves against it. Identifiers addressing SEPARATE namespaces are not members and do not collide — a bibliography entry's citation key, and a `footnote` MARK's `id`, and a `glossary` mark's `ref`. Each is a separate identifier from the block id it resolves to — separate in NAMESPACE, and the two arms differ: Semantic Extension section 4.5.2 requires a `footnote` mark's `id` to be equal in VALUE to its `semantic:footnote` block's `id` when both are present, whereas a `glossary` mark carries no `id` at all and its `ref` resolves against a `semantic:term` block's `id` (or an external glossary file's, section 8.3)."
@@ -526,42 +539,46 @@
       "summary": "An archive entry's data could not be decoded under its declared compression method, which the reader does implement \u2014 the bytes are corrupt or truncated.",
       "clause": "Container Format sections 3.2, 6.1; State Machine section 5.4.2",
       "disposition": "REJECT",
-      "dispositionClause": "State Machine section 5.4.2 (Archive unreadable \u2014 REJECT in every state), read for an entry whose contents cannot be obtained, and consistent with the CRC-32 row: section 6.1 requires verifying each entry's CRC-32 and rejecting on mismatch, and an entry whose bytes will not decode can never satisfy that check.",
+      "dispositionClause": "State Machine section 5.4.2 (An archive entry whose data cannot be decoded under its declared, *permitted* compression method).",
       "note": "STATE-INVARIANT, and a container-layer physical-corruption check that applies regardless of the entry's logical layer \u2014 the same framing section 5.4.2 gives the CRC-32 row. Distinct from CDX-E-ARCHIVE-CRC-MISMATCH, which requires bytes that DID decode and whose checksum then differed; here no checksum could be computed at all, so reporting a mismatch would misdescribe what happened. Distinct from CDX-E-ARCHIVE-UNREADABLE, whose published summary is scoped to the ARCHIVE structure (a missing End Of Central Directory record, a malformed central directory) and cannot be widened under the append-only policy. Nothing else in the reader owns this case: the local-header/central-directory cross-check compares names and existence only, and the decompression bound reads DECLARED sizes, so before this code such an entry reported clean."
     },
     "CDX-E-PART-MISSING-BOUND": {
       "summary": "A part the manifest references AND binds by hash cannot be obtained — absent from the archive, or present but unloadable: a declared `presentation[]` layer, an asset category's index file, or an asset the index lists.",
       "clause": "State Machine section 5.4.2; Asset Embedding sections 3.1, 11.1; Presentation Layers section 12",
       "disposition": "WARNING",
-      "dispositionClause": "State Machine section 5.4.2 (Missing or unparseable referenced part bound by the document hash or manifest projection — WARNING in draft/review).",
-      "note": "STATE-VARYING: WARNING in draft/review, INTEGRITY-ERROR on a frozen or published document, where the manifest projection a signature covers binds the missing part's hash — the escalation is deferred to B3 with every other state-keyed ceiling (State Machine section 5.4.2 note 3). Distinguished from CDX-E-PART-MISSING-UNBOUND by whether a hash binds the reference at all: a path-only reference binds nothing, so its target's absence cannot signal tampering. An asset LISTED in the index but absent from the archive belongs here rather than under CDX-E-ASSET-REFERENCE-DANGLING, because the reference still RESOLVES — Document Hashing section 4.3.1 item 2 binds the index's declared hash into the document ID, not the asset's bytes — so the document ID is unaffected and only the bytes are missing (Asset Embedding section 11.1 item 1)."
+      "frozenDisposition": "INTEGRITY-ERROR",
+      "dispositionClause": "State Machine section 5.4.2 (Missing or unparseable referenced part bound by the document hash or manifest projection).",
+      "note": "An asset index that is present and does not parse is CDX-E-ASSET-INDEX-UNUSABLE. Distinguished from CDX-E-PART-MISSING-UNBOUND by whether a hash binds the reference at all: a path-only reference binds nothing, so its target's absence cannot signal tampering. An asset LISTED in the index but absent from the archive belongs here rather than under CDX-E-ASSET-REFERENCE-DANGLING, because the reference still RESOLVES — Document Hashing section 4.3.1 item 2 binds the index's declared hash into the document ID, not the asset's bytes — so the document ID is unaffected and only the bytes are missing (Asset Embedding section 11.1 item 1)."
     },
     "CDX-E-ASSET-INDEX-UNUSABLE": {
       "summary": "A declared asset category's index file is present but cannot be used to resolve the category's assets: it does not parse, it is not an object, it carries no `assets` array, an entry declares a malformed hash, two entries resolve to one archive path under conflicting hashes, or the category key is not a valid path segment.",
       "clause": "Asset Embedding section 3.1; Document Hashing section 4.3.1 item 2; State Machine section 5.4.2",
       "disposition": "WARNING",
-      "dispositionClause": "State Machine section 5.4.2 (Missing or unparseable referenced part bound by the document hash or manifest projection — WARNING in draft/review), read as covering a hash-bound part that is present but unusable. Asset Embedding section 3.1 requires each declared category to HAVE an index file; a file that cannot yield the category's assets does not provide one, so the same row governs and the same disposition follows.",
-      "note": "STATE-VARYING as CDX-E-PART-MISSING-BOUND; the frozen/published escalation is B3. THE CLASSIFICATION IS A READING, recorded here rather than assumed silently: the erratum widened that row to \"missing or unparseable\", which transcribes this code's does-not-parse arm, but section 5.4.2 still has no row for an index that PARSES and yields no usable assets. The alternative — `disposition: null`, this vocabulary's convention for a defect the specification assigns no row (see CDX-E-MANIFEST-REFERENCE-HASH-CONFLICT) — is not the conservative choice here but the wrong one: a null disposition does not raise the document verdict, so a document whose asset category cannot be resolved at all would load indistinguishably from a clean one, which section 5.4.2's integrity-binding axis contradicts for material the manifest projection binds. The row \"Missing or unparseable referenced part bound by the document hash or manifest projection\" is the closest analogue and Asset Embedding section 3.1 makes having a usable index a MUST, so that row is taken and a dedicated one is raised as a specification question. (That citation formerly named the row by number, which rotted as soon as a row was inserted above it; the append-only policy now requires quoting a row's text instead.) Every cause listed makes the category INDETERMINATE: the document-ID recompute is skipped for it and its asset references are neither confirmed nor reported dangling, exactly as an unloadable Dublin Core part suspends the id check rather than recomputing over an empty basis."
+      "frozenDisposition": "INTEGRITY-ERROR",
+      "dispositionClause": "State Machine section 5.4.2 (Missing or unparseable referenced part bound by the document hash or manifest projection), read as covering a hash-bound part that is present but unusable. Asset Embedding section 3.1 requires each declared category to HAVE an index file; a file that cannot yield the category's assets does not provide one, so the same row governs and the same disposition follows.",
+      "note": "THE CLASSIFICATION IS A READING, recorded here rather than assumed silently: the erratum widened that row to \"missing or unparseable\", which transcribes this code's does-not-parse arm, but section 5.4.2 still has no row for an index that PARSES and yields no usable assets. The alternative — `disposition: null`, this vocabulary's convention for a defect the specification assigns no row (see CDX-E-MANIFEST-REFERENCE-HASH-CONFLICT) — is not the conservative choice here but the wrong one: a null disposition does not raise the document verdict, so a document whose asset category cannot be resolved at all would load indistinguishably from a clean one, which section 5.4.2's integrity-binding axis contradicts for material the manifest projection binds. The row \"Missing or unparseable referenced part bound by the document hash or manifest projection\" is the closest analogue and Asset Embedding section 3.1 makes having a usable index a MUST, so that row is taken and a dedicated one is raised as a specification question. (That citation formerly named the row by number, which rotted as soon as a row was inserted above it; the append-only policy now requires quoting a row's text instead.) Every cause listed makes the category INDETERMINATE: the document-ID recompute is skipped for it and its asset references are neither confirmed nor reported dangling, exactly as an unloadable Dublin Core part suspends the id check rather than recomputing over an empty basis."
     },
     "CDX-E-ASSET-INDEX-HASH-MISMATCH": {
       "summary": "An asset category's index file does not match the hash the manifest declares for it in `manifest.assets.<category>.hash`.",
       "clause": "Asset Embedding sections 3.1, 8.1; State Machine section 5.4.2",
       "disposition": "WARNING",
-      "dispositionClause": "State Machine section 5.4.2 assigns the same pair of dispositions to both rows this defect can be read under — \"File `hash` or document-ID mismatch\" and \"Asset hash mismatch (Asset Embedding section 8)\" are each WARNING in draft/review and INTEGRITY-ERROR in frozen/published — so the classification does not affect the disposition. Asset Embedding section 8.1 step 3 names `manifest.assets.<category>.hash` as the index file's declared hash.",
-      "note": "STATE-VARYING; the frozen/published escalation is B3. This is the anchor of the whole category: because the index enumerates every asset's and every variant's own hash, hash-pinning the one index file transitively attests the category (Asset Embedding section 3.1), and a manifest-covering signature binds that index hash (Security Extension section 9.7). A mismatch here does NOT suspend the per-asset checks — the index's bytes exist and parse, so the hashes it carries are still verifiable, and reporting both is more informative than reporting the outer failure alone."
+      "frozenDisposition": "INTEGRITY-ERROR",
+      "dispositionClause": "State Machine section 5.4.2 (File `hash` or document-ID mismatch). `manifest.assets.<category>.hash` is the index file's declared hash (Asset Embedding section 8.1 step 3). The row \"Asset hash mismatch\" assigns the same dispositions.",
+      "note": "This is the anchor of the whole category: because the index enumerates every asset's and every variant's own hash, hash-pinning the one index file transitively attests the category (Asset Embedding section 3.1), and a manifest-covering signature binds that index hash (Security Extension section 9.7). A mismatch here does NOT suspend the per-asset checks — the index's bytes exist and parse, so the hashes it carries are still verifiable, and reporting both is more informative than reporting the outer failure alone."
     },
     "CDX-E-ASSET-HASH-MISMATCH": {
       "summary": "An asset's stored bytes, or an image variant's, do not match the `hash` the category index declares for them.",
       "clause": "Asset Embedding sections 4.3, 8.1; State Machine section 5.4.2",
       "disposition": "WARNING",
-      "dispositionClause": "State Machine section 5.4.2 (Asset hash mismatch, Asset Embedding section 8 — WARNING in draft/review).",
-      "note": "STATE-VARYING: INTEGRITY-ERROR on a frozen or published document (Asset Embedding section 8.1 step 4), deferred to B3. Covers a top-level asset and an image VARIANT alike, because Asset Embedding section 4.3 makes the variant — not the parent — what a viewer actually sees: without its own binding a swapped variant would substitute displayed content while the parent hash, the document ID and every signature still verify."
+      "frozenDisposition": "INTEGRITY-ERROR",
+      "dispositionClause": "State Machine section 5.4.2 (Asset hash mismatch).",
+      "note": "Covers a top-level asset and an image VARIANT alike, because Asset Embedding section 4.3 makes the variant — not the parent — what a viewer actually sees: without its own binding a swapped variant would substitute displayed content while the parent hash, the document ID and every signature still verify."
     },
     "CDX-E-ASSET-VARIANT-MISSING": {
       "summary": "An image variant the category index lists is absent from the archive.",
       "clause": "Asset Embedding section 4.3; State Machine section 5.4.2",
       "disposition": "WARNING",
-      "dispositionClause": "Asset Embedding section 4.3 (\"Missing variants SHOULD produce a warning but MUST NOT prevent the image from being displayed\"), whose severity maps onto the WARNING disposition of State Machine section 5.4.",
+      "dispositionClause": "State Machine section 5.4.2 (An image variant that an asset category's index lists and that is not in the archive).",
       "note": "STATE-INVARIANT, and deliberately NOT the escalating CDX-E-PART-MISSING-BOUND row that a missing top-level asset earns. Asset Embedding section 4.3 requires the reader to fall back to the full-resolution image, so the document still renders exactly the content it asserts: the absence degrades resolution selection, it does not withhold bound material. A variant that IS present but mismatched is a different matter and is CDX-E-ASSET-HASH-MISMATCH."
     },
     "CDX-E-ASSET-SIZE-MISMATCH": {
@@ -589,15 +606,17 @@
       "summary": "A content asset reference — an `image`/`svg` `src`, a `signature` `image`, or a `link` mark `href` naming an `assets/`-rooted path — resolves to no registered asset.",
       "clause": "Document Hashing section 4.3.1 item 2; Asset Embedding section 3.2; State Machine section 5.4.2",
       "disposition": "WARNING",
-      "dispositionClause": "State Machine section 5.4.2 (Dangling asset reference — a canonicalization error once the ID is computed — WARNING in draft/review).",
-      "note": "STATE-VARYING: INTEGRITY-ERROR on a frozen or published document, deferred to B3. Unlike the render-time cross-reference marks, this one is an integrity failure of hashed content: Document Hashing section 4.3.1 item 2 REPLACES the reference with the asset's hash, so an unresolvable one makes the document's identity uncomputable, which is why section 5.4.2 defines the row as a canonicalization error. A reference marked `external`, carrying a URL scheme, or beginning with `#` is not an asset path and never fires this (Asset Embedding sections 3.2, 9.2), and neither does a path beneath `attributes` (Document Hashing section 4.3.1 item 2). A reference into a category whose index could not be loaded is INDETERMINATE, not dangling, and is not reported."
+      "frozenDisposition": "INTEGRITY-ERROR",
+      "dispositionClause": "State Machine section 5.4.2 (Dangling asset reference — a canonicalization error once the ID is computed).",
+      "note": "Unlike the render-time cross-reference marks, this one is an integrity failure of hashed content: Document Hashing section 4.3.1 item 2 REPLACES the reference with the asset's hash, so an unresolvable one makes the document's identity uncomputable, which is why section 5.4.2 defines the row as a canonicalization error. A reference marked `external`, carrying a URL scheme, or beginning with `#` is not an asset path and never fires this (Asset Embedding sections 3.2, 9.2), and neither does a path beneath `attributes` (Document Hashing section 4.3.1 item 2). A reference into a category whose index could not be loaded is INDETERMINATE, not dangling, and is not reported."
     },
     "CDX-E-PRESENTATION-HASH-MISMATCH": {
       "summary": "A declared `manifest.presentation[]` layer's stored bytes do not match the `hash` the manifest declares for it.",
       "clause": "Document Hashing section 6.3; Presentation Layers section 12; State Machine section 5.4.2",
       "disposition": "WARNING",
-      "dispositionClause": "State Machine section 5.4.2 (File `hash` or document-ID mismatch — WARNING in draft/review).",
-      "note": "STATE-VARYING; the frozen/published INTEGRITY-ERROR is B3. Separate from CDX-E-FILE-HASH-MISMATCH, whose published summary is specifically `manifest.content.hash` over the content part's bytes — conformance/errors.json is append-only, so that entry's meaning cannot be widened after publication. A presentation layer's hash IS bound into the manifest projection (Security Extension section 9.7), so on a frozen or published document a mismatch is caught by the signature as well; the dangling-reference row for the same file is NOT integrity-binding (see CDX-E-PRESENTATION-REFERENCE-DANGLING), and the two must not be conflated."
+      "frozenDisposition": "INTEGRITY-ERROR",
+      "dispositionClause": "State Machine section 5.4.2 (File `hash` or document-ID mismatch).",
+      "note": "Separate from CDX-E-FILE-HASH-MISMATCH, whose published summary is specifically `manifest.content.hash` over the content part's bytes. A presentation layer's hash IS bound into the manifest projection (Security Extension section 9.7), so a signature that covers the projection fixes the declared hash but does not show that the file matches it. A dangling reference in the same file is CDX-E-PRESENTATION-REFERENCE-DANGLING, a WARNING in every state."
     },
     "CDX-E-PRESENTATION-REFERENCE-DANGLING": {
       "summary": "A presentation rule targets a content block that does not exist — a `pageElement` `blockId`, a `section` `blockRefs` entry, or a `flow` element's `blockIds` entry.",
@@ -610,22 +629,25 @@
       "summary": "A presentation or precise-layout file is present in the archive but is not declared in `manifest.presentation[]`, so no hash binds it.",
       "clause": "Presentation Layers sections 12, 12.1; State Machine section 5.4.2",
       "disposition": "WARNING",
-      "dispositionClause": "State Machine section 5.4.2 (A presentation or precise-layout file present in the archive but not declared in `manifest.presentation[]`, so no hash binds it and no manifest-covering signature attests it — WARNING in draft/review, INTEGRITY-ERROR on frozen/published).",
-      "note": "ROW ADDED BY ERRATUM; STATE-VARYING. This entry previously reasoned its WARNING from section 5.4.2's preamble and Presentation Layers section 12 because the table carried no dedicated row, and recorded the reading rather than assuming it. The erratum added the row, at exactly the disposition that was inferred, so the draft/review WARNING is now transcribed rather than derived and the frozen/published INTEGRITY-ERROR is stated in the table — deferred to B3 with every other state-keyed ceiling. The frozen column matches what the rest of the specification already required: Presentation Layers sections 3.4 and 12 both scope the MUST-NOT-RENDER obligation to a frozen or published document, where a manifest-covering signature is mandatory and an undeclared layout is precisely what such a signature cannot attest. The finding reports the file's presence, never a judgement about rendering: the normative requirement is that a renderer MUST NOT treat it as authoritative appearance."
+      "frozenDisposition": "INTEGRITY-ERROR",
+      "dispositionClause": "State Machine section 5.4.2 (A presentation or precise-layout file present in the archive but not declared in `manifest.presentation[]`, so no hash binds it and no manifest-covering signature attests it).",
+      "note": "ROW ADDED BY ERRATUM. This entry previously reasoned its WARNING from section 5.4.2's preamble and Presentation Layers section 12 because the table carried no dedicated row, and recorded the reading rather than assuming it. The erratum added the row, at exactly the disposition that was inferred. The frozen column matches what the rest of the specification already required: Presentation Layers sections 3.4 and 12 both scope the MUST-NOT-RENDER obligation to a frozen or published document, where a manifest-covering signature is mandatory and an undeclared layout is precisely what such a signature cannot attest. The finding reports the file's presence, never a judgement about rendering: the normative requirement is that a renderer MUST NOT treat it as authoritative appearance."
     },
     "CDX-E-CONFIG-PART-MISSING": {
       "summary": "A `{path, hash}` side file declared in an extension config slot — a semantic bibliography or glossary, an academic numbering configuration — cannot be obtained: absent from the archive, or present but unloadable.",
       "clause": "State Machine section 5.4.2; Security Extension section 9.7",
       "disposition": "WARNING",
-      "dispositionClause": "State Machine section 5.4.2 (Missing or unparseable referenced part bound by the document hash or manifest projection — WARNING in draft/review), which the erratum below settled as the governing row.",
-      "note": "CLASSIFICATION SETTLED BY ERRATUM; STILL STATE-VARYING. The out-of-hash row formerly gave \"a PATH-ONLY semantic/academic side file (bibliography, glossary, numbering)\" as an example, contradicting its own qualifier: semantic.schema.json and academic.schema.json declare these references as a `fileReference` with `required: [path, hash]` and `additionalProperties: false`, and collectConfigFileReferences binds every such `{path, hash}` into the manifest projection (Security Extension section 9.7 — whose own schema says the binding exists to attest \"academic numbering, semantic bibliography/glossary\"), so a conformant declaration is never path-only. The erratum removed those examples from the out-of-hash row and stated that the hash-bound row governs. The draft/review disposition is unchanged at WARNING — both readings always agreed there — and the frozen/published column is therefore INTEGRITY-ERROR, deferred to B3 with every other state-keyed ceiling. This remains a separate code from CDX-E-PART-MISSING-BOUND, whose published summary enumerates a `presentation[]` layer, an asset index and an indexed asset rather than a config-slot side file."
+      "frozenDisposition": "INTEGRITY-ERROR",
+      "dispositionClause": "State Machine section 5.4.2 (Missing or unparseable referenced part bound by the document hash or manifest projection), which the erratum below settled as the governing row.",
+      "note": "CLASSIFICATION SETTLED BY ERRATUM. The out-of-hash row formerly gave \"a PATH-ONLY semantic/academic side file (bibliography, glossary, numbering)\" as an example, contradicting its own qualifier: semantic.schema.json and academic.schema.json declare these references as a `fileReference` with `required: [path, hash]` and `additionalProperties: false`, and collectConfigFileReferences binds every such `{path, hash}` into the manifest projection (Security Extension section 9.7 — whose own schema says the binding exists to attest \"academic numbering, semantic bibliography/glossary\"), so a conformant declaration is never path-only. The erratum removed those examples from the out-of-hash row and stated that the hash-bound row governs. The two rows agree in draft and review, and differ on a frozen or published document. This remains a separate code from CDX-E-PART-MISSING-BOUND, whose published summary enumerates a `presentation[]` layer, an asset index and an indexed asset rather than a config-slot side file."
     },
     "CDX-E-CONFIG-FILE-HASH-MISMATCH": {
       "summary": "A `{path, hash}` side file declared in an extension config slot does not match the hash declared for it.",
       "clause": "Document Hashing section 6.3; Security Extension section 9.7; State Machine section 5.4.2",
       "disposition": "WARNING",
-      "dispositionClause": "State Machine section 5.4.2 (File `hash` or document-ID mismatch — WARNING in draft/review).",
-      "note": "STATE-VARYING; the frozen/published escalation is B3. Separate from CDX-E-FILE-HASH-MISMATCH for the same append-only reason as CDX-E-PRESENTATION-HASH-MISMATCH: that code's published summary names `manifest.content.hash` specifically. Unlike CDX-E-CONFIG-PART-MISSING, this code's ROW is not contested — the file declares a hash, so comparing it against the stored bytes is the file-hash row on either reading of where the missing-file case belongs."
+      "frozenDisposition": "INTEGRITY-ERROR",
+      "dispositionClause": "State Machine section 5.4.2 (File `hash` or document-ID mismatch).",
+      "note": "Separate from CDX-E-FILE-HASH-MISMATCH for the same append-only reason as CDX-E-PRESENTATION-HASH-MISMATCH: that code's published summary names `manifest.content.hash` specifically. Unlike CDX-E-CONFIG-PART-MISSING, this code's ROW is not contested — the file declares a hash, so comparing it against the stored bytes is the file-hash row on either reading of where the missing-file case belongs."
     },
     "CDX-E-CONFIG-REFERENCE-UNBOUND": {
       "summary": "A member of an extension config slot declares a `hash` but forms no `{path, hash}` reference, so the hash binds nothing: a missing or non-string path, a hash that is not a well-formed `algorithm:hexdigest`, or a member beyond `path` and `hash`.",
@@ -703,6 +725,13 @@
       "disposition": "WARNING",
       "dispositionClause": "State Machine section 5.4.2 (Stripped or downgraded signature set — a required signer that no signature in the state `valid` satisfies — WARNING).",
       "note": "In a frozen or published document the same defect is CDX-E-REQUIRED-SIGNER-UNSATISFIED."
+    },
+    "CDX-E-SIGNATURES-DOCUMENT-ID-MISMATCH": {
+      "summary": "The top-level `documentId` of the signatures file is present and differs from the document ID in the manifest.",
+      "clause": "Security Extension sections 3.7, 9.4, 9.5; State Machine section 5.4.2",
+      "disposition": "WARNING",
+      "dispositionClause": "State Machine section 5.4.2 (A signatures file whose top-level `documentId` differs from the document ID in the manifest).",
+      "note": "No signature covers this field, so the state of each signature is unchanged. The ID that a signature does cover is its own `scope.documentId`. Not reported while the manifest `id` is `pending`, which is not an ID."
     }
   }
 }
