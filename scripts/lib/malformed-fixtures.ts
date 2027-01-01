@@ -1,5 +1,5 @@
 /**
- * Conformance fixtures for malformed members of the manifest, the access-control and encryption
+ * Conformance fixtures for malformed and contradictory members of the manifest, the access-control and encryption
  * files, an entry of an asset index that a reader refuses, and a file that is not UTF-8.
  *
  * An expected verdict is transcribed from the section that its case cites, not read back from the
@@ -85,6 +85,7 @@ const unusable = (name: string, description: string, entry: Json): AuthoredCase 
   malformed('WARNING', 'CDX-E-ASSET-INDEX-UNUSABLE')(
     `warn-asset-${name}`, description, 'Asset Embedding section 3.2; State Machine section 5.4.2', image(entry, { 'assets/images/logo.svg': LOGO }));
 
+const BROCHURE = '{"version":"0.1","type":"brochure","defaults":{},"styles":{}}';
 const PRESENTATION = '{"version":"0.1","type":"paginated","defaults":{},"styles":{},"pages":[{"number":1,"elements":[]}]}';
 /** A draft with one presentation file, whose entry in the manifest is the usual one with `entry` applied. */
 const layout = (entry: Json): Archive => ({
@@ -100,6 +101,52 @@ const secondLayout = (hash: string): Archive => {
     files: { ...first.files, 'presentation/continuous.json': CONTINUOUS },
   };
 };
+const twoDefaults = (): Archive => {
+  const both = secondLayout(hashOf(CONTINUOUS));
+  return { ...both, manifest: { presentation: (both.manifest?.presentation as Json[]).map((entry) => ({ ...entry, default: true })) } };
+};
+/** A draft that declares one presentation file twice, where each entry is the usual one with its own change applied. */
+const layoutTwice = (first: Json, second: Json): Archive => {
+  const once = layout({});
+  const [declared] = once.manifest?.presentation as Json[];
+  return { ...once, manifest: { presentation: [{ ...declared, ...first }, { ...declared, ...second }] } };
+};
+/** A draft that declares one layout twice, with another layout between the two entries. */
+const layoutTwiceApart = (): Archive => {
+  const both = secondLayout(hashOf(CONTINUOUS));
+  const [paginated, continuous] = both.manifest?.presentation as Json[];
+  return { ...both, manifest: { presentation: [paginated, continuous, paginated] } };
+};
+const declaring = (...extensions: unknown[]): Archive => ({ manifest: { extensions } });
+const SEMANTIC_EXTENSION = { id: 'cdx.semantic', version: '0.1', required: false };
+const EXTENSION_CLAUSE = 'Manifest section 4.10; State Machine section 5.4.2';
+const SKEW_CLAUSE = 'Extensions overview, "Reader behavior on version skew"; State Machine section 5.4.2';
+const badExtension = malformed('REJECT', 'CDX-E-MANIFEST-EXTENSION-MALFORMED');
+const extensionTwice = malformed('REJECT', 'CDX-E-MANIFEST-EXTENSION-DUPLICATE');
+
+/** `authored`, with one more finding. */
+const alsoFinding = (code: string, disposition: Disposition, authored: AuthoredCase): AuthoredCase =>
+  ({ ...authored, expect: { ...authored.expect, findings: [...authored.expect.findings, { code, atLeast: disposition, atMost: disposition }] } });
+const hashConflict = malformed('REJECT', 'CDX-E-MANIFEST-REFERENCE-HASH-CONFLICT');
+/** A draft that gives one file two hashes, and the file does not have the one that `mismatch` is about. */
+const twoHashes = (mismatch: string) => (...args: Parameters<typeof hashConflict>): AuthoredCase => alsoFinding(mismatch, 'WARNING', hashConflict(...args));
+
+const SIGNER = { did: 'did:web:example.com' };
+const signerPolicy = (signaturePolicy: unknown): Archive =>
+  ({ manifest: { signaturePolicy, extensions: [{ id: 'cdx.security', version: '0.1', required: true }] } });
+const badSigners = (defect: string, name: string, description: string, signaturePolicy: unknown): AuthoredCase =>
+  malformed('REJECT', `CDX-E-MANIFEST-REQUIRED-SIGNER-${defect}`, 'ext:security')(
+    `reject-signer-policy-${name}`, description, 'Security Extension section 3.12; State Machine section 5.4.2', signerPolicy(signaturePolicy));
+
+const NOTES_PATH = 'semantic/notes.json';
+const NOTES = '{"notes":[]}';
+/** A draft with a file that the semantic extension's configuration names in `references`. */
+const configured = (references: Json): Archive => ({ manifest: { semantic: references }, files: { [NOTES_PATH]: NOTES } });
+const notes = (hash: string): Json => ({ path: NOTES_PATH, hash });
+const unboundHash = (name: string, description: string, reference: Json): AuthoredCase =>
+  malformed('WARNING', 'CDX-E-CONFIG-REFERENCE-UNBOUND')(
+    `warn-config-reference-${name}`, description, 'Security Extension section 9.7; State Machine section 5.4.2', configured({ notes: reference }));
+
 const EMPTY_INDEX = '{"version":"0.1","assets":[]}';
 /** A draft that declares the asset categories in `categories`, each with an index that lists nothing. */
 const emptyIndexes = (categories: Record<string, Json>): Archive => ({
@@ -180,6 +227,81 @@ export const MALFORMED_FIXTURES: AuthoredCase[] = [
   badReference('reject-presentation-path-missing', 'A layout in the manifest of a draft has no `path`.', LAYOUT_CLAUSE,
     { ...layout({ path: undefined }), files: {} }),
   badReference('reject-presentation-type-missing', 'A layout in the manifest of a draft has no `type`.', LAYOUT_CLAUSE, layout({ type: undefined })),
+  badReference('reject-presentation-not-an-array', 'The `presentation` in the manifest of a draft is one layout, not an array.', LAYOUT_CLAUSE,
+    { ...layout({}), manifest: { presentation: (layout({}).manifest?.presentation as Json[])[0] } }),
+  badReference('reject-presentation-null', 'The `presentation` in the manifest of a draft is `null`.', LAYOUT_CLAUSE, { manifest: { presentation: null } }),
+  malformed('REJECT', 'CDX-E-MANIFEST-PRESENTATION-DUPLICATE')('reject-presentation-duplicate', 'The manifest of a draft declares one layout twice.', LAYOUT_CLAUSE, layoutTwice({}, {})),
+  malformed('REJECT', 'CDX-E-MANIFEST-PRESENTATION-DUPLICATE')('reject-presentation-duplicate-default',
+    'The manifest of a draft declares one layout twice. Only the second entry is the default.', LAYOUT_CLAUSE, layoutTwice({}, { default: true })),
+  malformed('REJECT', 'CDX-E-MANIFEST-PRESENTATION-DUPLICATE')('reject-presentation-duplicate-apart',
+    'The manifest of a draft declares three layouts, and the third one is the first one again.', LAYOUT_CLAUSE, layoutTwiceApart()),
+  twoHashes('CDX-E-PRESENTATION-HASH-MISMATCH')('reject-presentation-hash-conflict',
+    'The manifest of a draft declares one layout twice, with the hashes of two other files.', 'State Machine section 5.4.2',
+    layoutTwice({ hash: hashOf(CONTINUOUS) }, { hash: hashOf(BROCHURE) })),
+  twoHashes('CDX-E-CONFIG-FILE-HASH-MISMATCH')('reject-config-hash-conflict',
+    'Two references in the configuration of the semantic extension name one file, with the hashes of two other files.',
+    'Security Extension section 9.7; State Machine section 5.4.2', configured({ notes: notes(hashOf(PRESENTATION)), remarks: notes(hashOf(CONTINUOUS)) })),
+  twoHashes('CDX-E-CONFIG-FILE-HASH-MISMATCH')('reject-hash-conflict-presentation-config',
+    'The manifest of a draft declares a layout with its hash. The configuration of the semantic extension names the same file with the hash of another one.', 'State Machine section 5.4.2',
+    { ...layout({}), manifest: { ...layout({}).manifest, semantic: { notes: { path: 'presentation/paginated.json', hash: hashOf(CONTINUOUS) } } } }),
+  twoHashes('CDX-E-CONFIG-FILE-HASH-MISMATCH')('reject-hash-conflict-content-config',
+    'The configuration of the semantic extension names the content file of a draft with the hash of another file.', 'State Machine section 5.4.2',
+    { manifest: { semantic: { notes: { path: 'content/document.json', hash: hashOf(NOTES) } } } }),
+  twoHashes('CDX-E-CONFIG-FILE-HASH-MISMATCH')('reject-hash-conflict-access-control-config',
+    'The manifest of a draft declares the access-control file with its hash. The configuration of the semantic extension names the same file with the hash of another one.', 'State Machine section 5.4.2',
+    { ...policyFile(ACCESS_CONTROL), manifest: { ...policyFile(ACCESS_CONTROL).manifest, semantic: { notes: { path: ACCESS_CONTROL_PATH, hash: hashOf(NOTES) } } } }),
+  twoHashes('CDX-E-CONFIG-FILE-HASH-MISMATCH')('reject-hash-conflict-asset-index-config',
+    'The manifest of a draft declares an asset index with its hash. The configuration of the semantic extension names the same file with the hash of another one.', 'State Machine section 5.4.2',
+    { ...image({}, { 'assets/images/logo.svg': LOGO }), manifest: { ...image({}, {}).manifest, semantic: { notes: { path: 'assets/images/index.json', hash: hashOf(NOTES) } } } }),
+  malformed('REJECT', 'CDX-E-MANIFEST-REFERENCE-HASH-CONFLICT', 'hash:sha-512')('reject-hash-conflict-two-algorithms',
+    'Two references in the configuration of the semantic extension name one file, one with its SHA-256 hash and the other with its SHA-512 hash.', 'State Machine section 5.4.2',
+    configured({ notes: notes(hashOf(NOTES)), remarks: notes(hashBytes('sha512', Buffer.from(NOTES))) })),
+  malformed('WARNING', 'CDX-E-MANIFEST-PRESENTATION-TYPE-UNKNOWN')('warn-presentation-type-unknown',
+    'The `type` of a layout in the manifest of a draft is `brochure`, and so is the one in its file.', 'Manifest section 4.7; Presentation Layers section 13.3; State Machine section 5.4.2',
+    { manifest: layout({ type: 'brochure', hash: hashOf(BROCHURE) }).manifest, files: { 'presentation/paginated.json': BROCHURE } }),
+  malformed('WARNING', 'CDX-E-MANIFEST-PRESENTATION-DEFAULT-AMBIGUOUS')('warn-presentation-default-twice',
+    'The manifest of a draft declares two layouts, and both are the default.', LAYOUT_CLAUSE, twoDefaults()),
+  clean('positive-config-file-named-twice', 'Two references in the configuration of the semantic extension name one file, both with its hash.', 'Security Extension section 9.7',
+    configured({ notes: notes(hashOf(NOTES)), remarks: notes(hashOf(NOTES)) })),
+  unboundHash('path-missing', 'The configuration of the semantic extension has the hash of a file without its `path`.', { hash: hashOf(NOTES) }),
+  unboundHash('hash-malformed', 'The configuration of the semantic extension names a file with a `hash` that is one digit short.', { path: NOTES_PATH, hash: oneDigitShort(NOTES) }),
+  unboundHash('extra-member', 'The configuration of the semantic extension names a file with its hash and a `compression`.', { path: NOTES_PATH, hash: hashOf(NOTES), compression: 'none' }),
+
+  // --- extensions and the signer policy -----------------------------------------------
+  badExtension('reject-extensions-not-an-array', 'The `extensions` in the manifest of a draft is one entry, not an array.', EXTENSION_CLAUSE, { manifest: { extensions: SEMANTIC_EXTENSION } }),
+  badExtension('reject-extensions-null', 'The `extensions` in the manifest of a draft is `null`.', EXTENSION_CLAUSE, { manifest: { extensions: null } }),
+  badExtension('reject-extension-not-an-object', 'An entry of `extensions` in the manifest of a draft is the string `cdx.semantic`.', EXTENSION_CLAUSE, declaring('cdx.semantic')),
+  badExtension('reject-extension-id-missing', 'An extension in the manifest of a draft has no `id`.', EXTENSION_CLAUSE, declaring({ ...SEMANTIC_EXTENSION, id: undefined })),
+  badExtension('reject-extension-version-missing', 'An extension in the manifest of a draft has no `version`.', EXTENSION_CLAUSE, declaring({ ...SEMANTIC_EXTENSION, version: undefined })),
+  badExtension('reject-extension-required-missing', 'An extension in the manifest of a draft has no `required`.', EXTENSION_CLAUSE, declaring({ ...SEMANTIC_EXTENSION, required: undefined })),
+  badExtension('reject-extension-required-mistyped', 'The `required` of an extension in the manifest of a draft is the string `false`.', EXTENSION_CLAUSE,
+    declaring({ ...SEMANTIC_EXTENSION, required: 'false' })),
+  extensionTwice('reject-extension-duplicate', 'The manifest of a draft declares one extension twice, as optional and as required.', EXTENSION_CLAUSE,
+    declaring(SEMANTIC_EXTENSION, { ...SEMANTIC_EXTENSION, required: true })),
+  extensionTwice('reject-extension-duplicate-equal', 'The manifest of a draft declares one extension twice, in two equal entries.', EXTENSION_CLAUSE,
+    declaring(SEMANTIC_EXTENSION, SEMANTIC_EXTENSION)),
+  extensionTwice('reject-extension-duplicate-apart', 'The manifest of a draft declares three extensions, and the third one is the first one again.', EXTENSION_CLAUSE,
+    declaring(SEMANTIC_EXTENSION, { ...SEMANTIC_EXTENSION, id: 'cdx.academic' }, SEMANTIC_EXTENSION)),
+  malformed('REJECT', 'CDX-E-EXTENSION-REQUIRED-UNSUPPORTED')('reject-extension-version-without-major', 'The `version` of a required extension in the manifest of a draft is `next`.',
+    SKEW_CLAUSE, declaring({ ...SEMANTIC_EXTENSION, version: 'next', required: true })),
+  alsoFinding('CDX-E-BLOCK-TYPE-UNKNOWN-NAMESPACED', 'IGNORE', malformed('IGNORE', 'CDX-E-EXTENSION-OPTIONAL-UNSUPPORTED')('ignore-extension-version-without-major',
+    'The `version` of an optional extension in the manifest of a draft is `next`, so a reader does not check the block of that extension, which has no `definition`.', SKEW_CLAUSE,
+    { ...declaring({ ...SEMANTIC_EXTENSION, version: 'next' }), files: { 'content/document.json': '{"version":"0.1","blocks":[{"type":"semantic:term","term":"Reader"}]}' } })),
+  clean('positive-manifest-empty-arrays', 'The `presentation` and the `extensions` in the manifest of a draft are empty arrays.', 'Manifest sections 4.7, 4.10',
+    { manifest: { presentation: [], extensions: [] } }),
+  badSigners('SET-INVALID', 'not-an-object', 'The `signaturePolicy` of a draft is an array of signers, not an object that has one.', [SIGNER]),
+  badSigners('SET-INVALID', 'null', 'The `signaturePolicy` of a draft is `null`.', null),
+  badSigners('SET-INVALID', 'threshold', 'The `signaturePolicy` of a draft has a `threshold` beside its `requiredSigners`.', { requiredSigners: [SIGNER], threshold: 1 }),
+  badSigners('SET-INVALID', 'signers-missing', 'The `signaturePolicy` of a draft has no `requiredSigners`.', {}),
+  badSigners('SET-INVALID', 'empty', 'The `signaturePolicy` of a draft requires no signer.', { requiredSigners: [] }),
+  badSigners('KIND-AMBIGUOUS', 'kind-missing', 'A required signer of a draft has no member.', { requiredSigners: [SIGNER, {}] }),
+  badSigners('KIND-AMBIGUOUS', 'kind-unknown', 'The one member of a required signer of a draft is `name`, which is no kind of identity.', { requiredSigners: [{ name: 'Alice' }] }),
+  badSigners('KIND-AMBIGUOUS', 'two-kinds', 'A required signer of a draft has two kinds of identity.', { requiredSigners: [{ ...SIGNER, jkt: 'A'.repeat(43) }] }),
+  badSigners('KIND-AMBIGUOUS', 'extra-member', 'A required signer of a draft has a `name` beside its identity.', { requiredSigners: [{ ...SIGNER, name: 'Alice' }] }),
+  badSigners('ID-MALFORMED', 'identity-malformed', 'The `did` of a required signer of a draft has a fragment.', { requiredSigners: [{ did: `${SIGNER.did}#key-1` }] }),
+  badSigners('ID-MALFORMED', 'thumbprint-malformed', 'The `x5tS256` of a required signer of a draft has a `=` at its end.', { requiredSigners: [{ x5tS256: `${'A'.repeat(43)}=` }] }),
+  badSigners('DUPLICATE', 'duplicate', 'A draft requires one signer twice.', { requiredSigners: [SIGNER, SIGNER] }),
+
   badHash('reject-access-control-hash-malformed', 'The `hash` of the access-control file in the manifest of a draft is `garbage`.', POLICY_CLAUSE,
     policy({ path: ACCESS_CONTROL_PATH, hash: 'garbage' }, ACCESS_CONTROL)),
   badHash('reject-access-control-hash-truncated', 'The `hash` of the access-control file in the manifest of a draft is one digit short.', POLICY_CLAUSE,

@@ -153,6 +153,86 @@
       "expect": {
         "code": "CDX-E-MANIFEST-REQUIRED-SIGNER-KIND-AMBIGUOUS"
       }
+    },
+    {
+      "name": "presentation-not-an-array",
+      "description": "A `presentation` that is one entry, not an array of them.",
+      "manifest": "{\"cdx\":\"0.1\",\"id\":\"sha256:1111111111111111111111111111111111111111111111111111111111111111\",\"state\":\"frozen\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:2222222222222222222222222222222222222222222222222222222222222222\"},\"presentation\":{\"type\":\"paginated\",\"path\":\"presentation/paginated.json\",\"hash\":\"sha256:3333333333333333333333333333333333333333333333333333333333333333\"}}",
+      "expect": {
+        "code": "CDX-E-MANIFEST-REFERENCE-MALFORMED"
+      }
+    },
+    {
+      "name": "presentation-duplicate",
+      "description": "Two presentation entries with the same type, path and hash. Only the second one is the default.",
+      "manifest": "{\"cdx\":\"0.1\",\"id\":\"sha256:1111111111111111111111111111111111111111111111111111111111111111\",\"state\":\"frozen\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:2222222222222222222222222222222222222222222222222222222222222222\"},\"presentation\":[{\"type\":\"paginated\",\"path\":\"presentation/paginated.json\",\"hash\":\"sha256:3333333333333333333333333333333333333333333333333333333333333333\"},{\"type\":\"paginated\",\"path\":\"presentation/paginated.json\",\"hash\":\"sha256:3333333333333333333333333333333333333333333333333333333333333333\",\"default\":true}]}",
+      "expect": {
+        "code": "CDX-E-MANIFEST-PRESENTATION-DUPLICATE"
+      }
+    },
+    {
+      "name": "extensions-not-an-array",
+      "description": "An `extensions` that is one entry, not an array of them.",
+      "manifest": "{\"cdx\":\"0.1\",\"id\":\"sha256:1111111111111111111111111111111111111111111111111111111111111111\",\"state\":\"frozen\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:2222222222222222222222222222222222222222222222222222222222222222\"},\"extensions\":{\"id\":\"cdx.security\",\"version\":\"0.1\",\"required\":true}}",
+      "expect": {
+        "code": "CDX-E-MANIFEST-EXTENSION-MALFORMED"
+      }
+    },
+    {
+      "name": "extension-required-missing",
+      "description": "An extension entry without `required`.",
+      "manifest": "{\"cdx\":\"0.1\",\"id\":\"sha256:1111111111111111111111111111111111111111111111111111111111111111\",\"state\":\"frozen\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:2222222222222222222222222222222222222222222222222222222222222222\"},\"extensions\":[{\"id\":\"cdx.semantic\",\"version\":\"0.1\"}]}",
+      "expect": {
+        "code": "CDX-E-MANIFEST-EXTENSION-MALFORMED"
+      }
+    },
+    {
+      "name": "signature-policy-not-an-object",
+      "description": "A `signaturePolicy` that is the array of signers, not an object that has it.",
+      "manifest": "{\"cdx\":\"0.1\",\"id\":\"sha256:1111111111111111111111111111111111111111111111111111111111111111\",\"state\":\"frozen\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:2222222222222222222222222222222222222222222222222222222222222222\"},\"signaturePolicy\":[{\"jkt\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}]}",
+      "expect": {
+        "code": "CDX-E-MANIFEST-REQUIRED-SIGNER-SET-INVALID"
+      }
+    },
+    {
+      "name": "signature-policy-null",
+      "description": "A `signaturePolicy` that is null.",
+      "manifest": "{\"cdx\":\"0.1\",\"id\":\"sha256:1111111111111111111111111111111111111111111111111111111111111111\",\"state\":\"frozen\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:2222222222222222222222222222222222222222222222222222222222222222\"},\"signaturePolicy\":null}",
+      "expect": {
+        "code": "CDX-E-MANIFEST-REQUIRED-SIGNER-SET-INVALID"
+      }
+    },
+    {
+      "name": "required-signer-extra-member",
+      "description": "A required signer that has a name beside its one identity kind.",
+      "manifest": "{\"cdx\":\"0.1\",\"id\":\"sha256:1111111111111111111111111111111111111111111111111111111111111111\",\"state\":\"frozen\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:2222222222222222222222222222222222222222222222222222222222222222\"},\"signaturePolicy\":{\"requiredSigners\":[{\"jkt\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"name\":\"Alice\"}]}}",
+      "expect": {
+        "code": "CDX-E-MANIFEST-REQUIRED-SIGNER-KIND-AMBIGUOUS"
+      }
+    },
+    {
+      "name": "presentation-null",
+      "description": "A `presentation` that is null.",
+      "manifest": "{\"cdx\":\"0.1\",\"id\":\"sha256:1111111111111111111111111111111111111111111111111111111111111111\",\"state\":\"frozen\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:2222222222222222222222222222222222222222222222222222222222222222\"},\"presentation\":null}",
+      "expect": {
+        "code": "CDX-E-MANIFEST-REFERENCE-MALFORMED"
+      }
+    },
+    {
+      "name": "extensions-null",
+      "description": "An `extensions` that is null.",
+      "manifest": "{\"cdx\":\"0.1\",\"id\":\"sha256:1111111111111111111111111111111111111111111111111111111111111111\",\"state\":\"frozen\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:2222222222222222222222222222222222222222222222222222222222222222\"},\"extensions\":null}",
+      "expect": {
+        "code": "CDX-E-MANIFEST-EXTENSION-MALFORMED"
+      }
+    },
+    {
+      "name": "signature-policy-extra-member",
+      "description": "A `signaturePolicy` that has a `threshold` beside its `requiredSigners`.",
+      "manifest": "{\"cdx\":\"0.1\",\"id\":\"sha256:1111111111111111111111111111111111111111111111111111111111111111\",\"state\":\"frozen\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:2222222222222222222222222222222222222222222222222222222222222222\"},\"signaturePolicy\":{\"requiredSigners\":[{\"jkt\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}],\"threshold\":1}}",
+      "expect": {
+        "code": "CDX-E-MANIFEST-REQUIRED-SIGNER-SET-INVALID"
+      }
     }
   ]
 }

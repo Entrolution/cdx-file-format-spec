@@ -104,7 +104,20 @@ const ERROR_LOCALS: Record<string, { messageIncludes: string; site?: string }> =
     messageIncludes: "duplicate manifest.signaturePolicy.requiredSigners"
   },
   "empty-required-signers": {
-    messageIncludes: "must be a non-empty array"
+    messageIncludes: "requiredSigners, a non-empty array",
+    site: "projectSignaturePolicy:signer-set"
+  },
+  "signature-policy-extra-member": {
+    messageIncludes: "requiredSigners, a non-empty array",
+    site: "projectSignaturePolicy:signer-set"
+  },
+  "signature-policy-null": {
+    messageIncludes: "requiredSigners, a non-empty array",
+    site: "projectSignaturePolicy:signer-set"
+  },
+  "signature-policy-not-an-object": {
+    messageIncludes: "requiredSigners, a non-empty array",
+    site: "projectSignaturePolicy:signer-set"
   },
   "required-signer-two-kinds": {
     messageIncludes: "exactly one of",
@@ -121,6 +134,28 @@ const ERROR_LOCALS: Record<string, { messageIncludes: string; site?: string }> =
   },
   "presentation-unknown-type": {
     messageIncludes: "is not one of"
+  },
+  "presentation-not-an-array": {
+    messageIncludes: "manifest.presentation must be an array",
+    site: "projectManifest:presentation-array"
+  },
+  "presentation-null": {
+    messageIncludes: "manifest.presentation must be an array",
+    site: "projectManifest:presentation-array"
+  },
+  "presentation-duplicate": {
+    messageIncludes: "duplicate manifest.presentation[]"
+  },
+  "extensions-not-an-array": {
+    messageIncludes: "manifest.extensions must be an array",
+    site: "projectManifest:extensions-array"
+  },
+  "extensions-null": {
+    messageIncludes: "manifest.extensions must be an array",
+    site: "projectManifest:extensions-array"
+  },
+  "extension-required-missing": {
+    messageIncludes: "each manifest.extensions[] entry"
   },
   "presentation-missing-hash": {
     messageIncludes: "manifest.presentation[",
@@ -143,6 +178,10 @@ const ERROR_LOCALS: Record<string, { messageIncludes: string; site?: string }> =
     messageIncludes: "manifest.security.accessControl"
   },
   "required-signer-zero-kinds": {
+    messageIncludes: "exactly one of",
+    site: "projectRequiredSigner:exactly-one-kind"
+  },
+  "required-signer-extra-member": {
     messageIncludes: "exactly one of",
     site: "projectRequiredSigner:exactly-one-kind"
   }

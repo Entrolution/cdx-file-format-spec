@@ -4,7 +4,7 @@
   "specVersion": "0.1",
   "kind": "presentation-selection",
   "clause": "Presentation Layers section 8.2 (breakpoint precedence) and section 4.3 (default-presentation selection) — the deterministic selection rules",
-  "description": "The DETERMINISTIC parts of presentation selection: §8.2 breakpoint precedence (greatest minWidth wins; a minWidth tie goes to the later array entry; bounds inclusive; an omitted bound is unbounded) and §4.3 default selection (first entry marked default:true, else the first entry). The §4.3 step-1 target narrowing is advisory (SHOULD) and deliberately not modelled.",
+  "description": "The DETERMINISTIC parts of presentation selection: §8.2 breakpoint precedence (greatest minWidth wins; a minWidth tie goes to the later array entry; bounds inclusive; an omitted bound is unbounded) and §4.3 default selection (of the entries of a supported type, the first one marked default:true, else the first one). The §4.3 step-1 target narrowing is advisory (SHOULD) and deliberately not modelled.",
   "oracle": "Expected results are HAND-DETERMINED from the §8.2 precedence rule and the §4.3 default rule; no snapshot. The reference selectors (scripts/lib/presentation-selection.ts) reproduce them.",
   "vectors": [
     {
@@ -256,6 +256,85 @@
         ],
         "expect": {
           "index": 0
+        }
+      }
+    },
+    {
+      "name": "default-unsupported-type-skipped",
+      "description": "The reader does not support the type of the first entry marked default:true, so the next one that is marked (index 2) is used.",
+      "selection": {
+        "rule": "default",
+        "candidates": [
+          {
+            "type": "continuous"
+          },
+          {
+            "type": "precise",
+            "default": true
+          },
+          {
+            "type": "paginated",
+            "default": true
+          }
+        ],
+        "supported": [
+          "continuous",
+          "paginated"
+        ],
+        "expect": {
+          "index": 2
+        }
+      }
+    },
+    {
+      "name": "default-only-unsupported-uses-first-supported",
+      "description": "The reader does not support the type of the only entry marked default:true, so the first entry of a type that it supports (index 1) is used.",
+      "selection": {
+        "rule": "default",
+        "candidates": [
+          {
+            "type": "precise",
+            "default": true
+          },
+          {
+            "type": "paginated"
+          },
+          {
+            "type": "continuous"
+          }
+        ],
+        "supported": [
+          "continuous",
+          "paginated"
+        ],
+        "expect": {
+          "index": 1
+        }
+      }
+    },
+    {
+      "name": "default-marks-a-precise-layout",
+      "description": "The reader supports precise layouts only. The second one is marked default:true, so it is used (index 2).",
+      "selection": {
+        "rule": "default",
+        "candidates": [
+          {
+            "type": "precise"
+          },
+          {
+            "type": "continuous",
+            "default": true
+          },
+          {
+            "type": "precise",
+            "default": true
+          }
+        ],
+        "supported": [
+          "precise"
+        ],
+        "expect": {
+          "index": 2
         }
       }
     }

@@ -54,12 +54,12 @@ export function selectBreakpoint(breakpoints: Breakpoint[], width: number): stri
 }
 
 /**
- * The default presentation to show, as an INDEX into `candidates` (§4.3). If any
- * entry is marked `default: true`, the FIRST such entry is used; otherwise the
- * first entry. (This operates on an already-narrowed candidate list; the §4.3
- * step-1 target narrowing is advisory and applied by the caller.)
+ * The default presentation to show, as an INDEX into `candidates` (§4.3). Of the
+ * entries with a type in `supported` (all of them when it is absent), the FIRST one
+ * marked `default: true` is used; otherwise the first one. (The narrowing of §4.3
+ * step 1 to an output target is advisory and applied by the caller.)
  */
-export function selectDefaultPresentation(candidates: Array<Record<string, unknown>>): number {
-  const firstDefault = candidates.findIndex((c) => c && c.default === true);
-  return firstDefault >= 0 ? firstDefault : 0;
+export function selectDefaultPresentation(candidates: Array<Record<string, unknown>>, supported?: readonly string[]): number {
+  const usable = candidates.filter((c) => supported === undefined || supported.some((type) => type === c.type));
+  return candidates.indexOf(usable.find((c) => c.default === true) ?? usable[0]);
 }

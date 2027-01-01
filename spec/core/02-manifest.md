@@ -173,7 +173,7 @@ Reference to the content layer.
 
 ### 4.7 `presentation` (Optional)
 
-Array of presentation layer references.
+Array of presentation layer references. Two entries MUST NOT have the same `type`, `path` and `hash` (State Machine section 5.4.2).
 
 ```json
 {
@@ -202,12 +202,13 @@ Array of presentation layer references.
 | `contentHash` | string | No | Document content hash when this presentation was generated |
 | `generated` | string | No | ISO 8601 timestamp when this presentation was generated |
 
-Standard presentation types:
+Presentation types:
 - `"paginated"` - Fixed page layout for print
 - `"continuous"` - Vertical scroll for screen
 - `"responsive"` - Reflowable layout
+- `"precise"` - Exact coordinates for every element (Presentation Layers section 12)
 
-At most one entry MAY set `default: true`; setting it on more than one presentation is invalid. To choose a presentation, a reader uses the entry marked `default: true` when present and of a type it supports, and otherwise the first entry, in array order, whose type it supports. A document MAY declare presentations of several types; presentation is outside the document-hash boundary (Document Hashing section 4.1a), so the choice never affects the document ID.
+At most one entry MAY set `default: true` (State Machine section 5.4.2). Presentation Layers section 4.3 says how a reader chooses a presentation. A document MAY declare presentations of several types; presentation is outside the document-hash boundary (Document Hashing section 4.1a), so the choice never affects the document ID.
 
 ### 4.8 `assets` (Optional)
 
@@ -260,7 +261,7 @@ Security layer reference. Presence indicates the Security Extension is active.
 
 ### 4.10 `extensions` (Optional)
 
-Array of active extensions beyond the core specification.
+Array of active extensions beyond the core specification. Two entries MUST NOT have the same `id` (State Machine section 5.4.2).
 
 ```json
 {

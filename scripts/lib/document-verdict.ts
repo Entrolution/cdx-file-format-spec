@@ -88,7 +88,7 @@
  */
 
 import { loadPart, hasEntry, type PartLoad } from './part-loader.js';
-import { isArchiveRelativePath, malformedReferences, manifestPaths, extensionDataFiles, validateManifestCore, scanConfigFileReferences } from './manifest-projection.js';
+import { PRESENTATION_TYPES, declarationDefects, hasHashConflict, isArchiveRelativePath, malformedReferences, manifestPaths, extensionDataFiles, validateManifestCore, scanConfigFileReferences } from './manifest-projection.js';
 import {
   isPlainObject,
   CanonicalizationError,
@@ -168,14 +168,6 @@ export const CODE = {
  * depend on an enumerated filename, exactly as OUT_OF_HASH_DIRECTORIES is swept.
  */
 const PRESENTATION_DIRECTORY = 'presentation/';
-
-/**
- * The closed presentation-type set (04 §13.3; mirrors manifest.schema.json
- * `presentationReference.type`). A file under the presentation directory is only treated as
- * a layout when it carries one of these as its own discriminator — `presentationType` for a
- * precise layout, `type` for a reactive one.
- */
-const PRESENTATION_TYPES = new Set(['paginated', 'continuous', 'responsive', 'precise']);
 
 /**
  * Out-of-hash extension data parts addressed by CONVENTION rather than by a manifest
@@ -264,16 +256,16 @@ function majorVersion(version: unknown): number | null {
 }
 
 /**
- * The extensions this reader supports for a document: its own, less any the manifest declares
- * at a later major version (extensions overview, "Reader behavior on version skew").
+ * The extensions this reader supports for a document: its own, less any the manifest declares at a
+ * later major version or at none (extensions overview, "Reader behavior on version skew").
  */
 function supportedExtensions(declared: unknown, support: ReaderSupport): ReadonlySet<string> {
   const out = new Set(support.extensions.keys());
   for (const ext of Array.isArray(declared) ? declared : []) {
-    if (!isPlainObject(ext) || typeof ext.id !== 'string') continue;
+    if (!isPlainObject(ext) || typeof ext.id !== 'string' || typeof ext.version !== 'string') continue;
     const major = majorVersion(ext.version);
     const highest = support.extensions.get(ext.id);
-    if (major !== null && highest !== undefined && major > highest) out.delete(ext.id);
+    if (major === null || (highest !== undefined && major > highest)) out.delete(ext.id);
   }
   return out;
 }
@@ -381,8 +373,8 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
   const unsafePaths = new Set(declaredPaths.filter((ref) => !isArchiveRelativePath(ref)));
   if (unsafePaths.size > 0) add(CODE.MANIFEST_PATH_TRAVERSAL);
 
-  // --- Malformed references and lineage (§5.4.2) -----------------------------
-  for (const code of malformedReferences(manifest)) add(code);
+  // --- Malformed references, declarations and lineage (§5.4.2) ----------------
+  for (const code of [...malformedReferences(manifest), ...declarationDefects(manifest)]) add(code);
   if (lineageMalformed(manifest.lineage)) add(CODE.MANIFEST_LINEAGE_MALFORMED);
 
   // --- Extension support (§5.4.2) --------------------------------------------
@@ -390,8 +382,7 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
   // IGNOREd. Classified FAIL-CLOSED: an entry counts as optional only when
   // `required` is explicitly `false`; a missing or non-boolean `required` is
   // treated as required, so a malformed entry cannot silently downgrade an
-  // unsupported namespace from REJECT to IGNORE. (Malformed extension entries are
-  // otherwise not a Tier-1 row; the classification only governs the support rows.)
+  // unsupported namespace from REJECT to IGNORE.
   const supported = supportedExtensions(manifest.extensions, support);
   const vocab = supportedVocabulary(registered, supported);
   const extensions = manifest.extensions;
@@ -606,15 +597,8 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
   // row's examples formerly named these files while its "path-only" qualifier excluded a
   // `{path, hash}` declaration, and the examples were removed — the hash-bound row governs.
   const configScan = scanConfigFileReferences(manifest);
-  for (const defect of configScan.defects) {
-    if (defect.kind === 'conflict') {
-      add(CODE.MANIFEST_REFERENCE_HASH_CONFLICT);
-    } else if (defect.kind === 'invalid-path') {
-      add(CODE.MANIFEST_PATH_TRAVERSAL);
-    } else {
-      add(CODE.CONFIG_REFERENCE_UNBOUND);
-    }
-  }
+  if (hasHashConflict(manifest, configScan.byPath)) add(CODE.MANIFEST_REFERENCE_HASH_CONFLICT);
+  for (const { kind } of configScan.defects) add(kind === 'unbound' ? CODE.CONFIG_REFERENCE_UNBOUND : CODE.MANIFEST_PATH_TRAVERSAL);
   /** Loaded config side files by path, for the namespaces the semantic marks resolve against. */
   const configValues = new Map<string, unknown>();
   for (const [path, hashes] of configScan.byPath) {

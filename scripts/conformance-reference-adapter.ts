@@ -202,10 +202,10 @@ const RUNNERS: Record<string, (v: Record<string, any>) => RunOutcome> = {
   },
 
   'presentation-selection': (v) => {
-    const sel = v.selection as { rule: 'breakpoint' | 'default'; breakpoints?: Breakpoint[]; width?: number; candidates?: Array<Record<string, unknown>> };
+    const sel = v.selection as { rule: 'breakpoint' | 'default'; breakpoints?: Breakpoint[]; width?: number; candidates?: Array<Record<string, unknown>>; supported?: string[] };
     return sel.rule === 'breakpoint'
       ? { outcome: 'value', values: { name: selectBreakpoint(sel.breakpoints ?? [], sel.width ?? 0) } }
-      : { outcome: 'value', values: { index: selectDefaultPresentation(sel.candidates ?? []) } };
+      : { outcome: 'value', values: { index: selectDefaultPresentation(sel.candidates ?? [], sel.supported) } };
   },
 
   'anchor-offset': (v) => {

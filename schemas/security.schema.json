@@ -117,7 +117,7 @@
         },
         "presentation": {
           "type": "array",
-          "description": "Presentation declaration: each presentation part's type, path and hash, plus the default-selection flag on the default entry. A `precise` entry binds a precise-layout file's hash, so a declared precise layout is attested by a manifest-covering signature (section 9.7).",
+          "description": "Presentation declaration: each presentation part's type, path and hash, plus the default-selection flag on an entry marked as the default. A `precise` entry binds a precise-layout file's hash, so a declared precise layout is attested by a manifest-covering signature (section 9.7).",
           "items": {
             "type": "object",
             "required": ["type", "path", "hash"],

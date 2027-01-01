@@ -145,7 +145,7 @@
         },
         "selection": {
           "type": "object",
-          "description": "A presentation-selection case: a DETERMINISTIC selection rule (Presentation Layers §4.3, §8.2). `breakpoint`: given breakpoints + a viewport width, the active breakpoint name (greatest minWidth wins; a minWidth tie goes to the later array entry; bounds inclusive; omitted bound unbounded). `default`: given a candidate presentation list, the index of the default (first `default:true`, else the first entry). The §4.3 target-narrowing is advisory and not modelled.",
+          "description": "A presentation-selection case: a DETERMINISTIC selection rule (Presentation Layers §4.3, §8.2). `breakpoint`: given breakpoints + a viewport width, the active breakpoint name (greatest minWidth wins; a minWidth tie goes to the later array entry; bounds inclusive; omitted bound unbounded). `default`: given a candidate presentation list, the index of the default (of the entries of a type in `supported`, the first with `default:true`, else the first). The §4.3 target-narrowing is advisory and not modelled.",
           "required": [
             "rule",
             "expect"
@@ -173,6 +173,11 @@
             "width": {
               "type": "number",
               "description": "breakpoint rule: the viewport width to resolve."
+            },
+            "supported": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "default rule: the presentation types that the reader supports. Absent means all of them."
             },
             "candidates": {
               "type": "array",

@@ -54,16 +54,12 @@ specification and cites the row it was taken from. An entry can also have a
 
 ### A null disposition is not permission to ignore
 
-Some manifest defect classes carry `"disposition": null`. That records an
-honest fact about the specification, not a licence: section 5.4.2 tabulates
-dispositions for a specific list of failure classes, and several defects this
-implementation fails closed on — a duplicate extension id, a presentation type
-outside the enum, conflicting hashes for one declared path, a malformed
-required-signer policy — are simply not on that list. Rather than stretch the
-generic "missing or mistyping a required field" row to cover them (section 5.4.2
-gives the `state` enum its *own* row, which would be redundant if that generic
-row reached enum violations), the entry states that no row applies and names it
-as a specification gap. The vocabulary never invents normativity it cannot cite.
+Some defect classes carry `"disposition": null`. That records an honest fact
+about the specification, not a licence: section 5.4.2 tabulates dispositions for
+a specific list of failure classes, and a defect can be missing from that list,
+such as an anchor position whose end is not after its start. Rather than stretch
+another row to cover it, the entry says why no row applies. The vocabulary never
+invents normativity it cannot cite.
 
 ### Two vocabularies that look alike
 

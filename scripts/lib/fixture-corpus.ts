@@ -3174,10 +3174,10 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
   },
   {
     name: 'warn-asset-index-unusable',
-    description: 'The index file is present and parses, but carries no `assets` array. `buildAssetMap` SKIPS such a category without throwing, so a reader relying on the canonicalizer to surface the problem gets an empty asset map that nothing notices — the quiet failure this row exists to make loud. The category is indeterminate, so the content\'s asset reference is again not reported dangling. Authored as an INTERVAL because §5.4.2 assigns no row to a hash-bound part that is present but unusable: WARNING is the floor this suite reads from the missing-part row, and pinning it as a CEILING would fail a reader that treats an unusable integrity anchor more severely — a ceiling the specification never set.',
+    description: 'The index file is present and parses, but carries no `assets` array. `buildAssetMap` SKIPS such a category without throwing, so a reader relying on the canonicalizer to surface the problem gets an empty asset map that nothing notices — the quiet failure this row exists to make loud. The category is indeterminate, so the content\'s asset reference is again not reported dangling.',
     layer: 'document',
     requires: ['container', 'document'],
-    clause: 'Asset Embedding section 3.1; Document Hashing section 4.3.1 item 2; State Machine section 5.4.2',
+    clause: 'Asset Embedding sections 3.1, 3.2; Document Hashing section 4.3.1 item 2; State Machine section 5.4.2',
     recipe: documentArchive(
       manifestJson({
         content: { path: 'content/document.json', hash: CONTENT_IMAGE_HASH },
@@ -3192,8 +3192,8 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
       ],
     ),
     expect: {
-      documentDisposition: { atLeast: 'WARNING', atMost: 'REJECT' },
-      findings: [{ code: 'CDX-E-ASSET-INDEX-UNUSABLE', atLeast: 'WARNING', atMost: 'REJECT' }],
+      documentDisposition: { atLeast: 'WARNING', atMost: 'WARNING' },
+      findings: [{ code: 'CDX-E-ASSET-INDEX-UNUSABLE', atLeast: 'WARNING', atMost: 'WARNING' }],
     },
   },
   {
@@ -3809,27 +3809,6 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
       [...contentBody(CONTENT_SEMANTIC, 'Bibliography Missing'), { name: 'semantic/glossary.json', text: GLOSSARY }],
     ),
     expect: warnOnly('CDX-E-CONFIG-PART-MISSING'),
-  },
-  {
-    name: 'warn-config-hash-conflict-mismatch',
-    description: 'The `semantic` config slot declares `semantic/bibliography.json` twice, under two different hashes, and the stored bytes match neither. The conflict has no load-time disposition of its own, so the file-hash finding is what carries the WARNING: a reader that skips the byte comparison for an ambiguous path reports nothing with a disposition.',
-    layer: 'document',
-    requires: ['container', 'document'],
-    clause: 'Document Hashing section 6.3; Security Extension section 9.7; State Machine section 5.4.2',
-    recipe: documentArchive(
-      manifestJson({
-        content: { path: 'content/document.json', hash: CONTENT_PARAGRAPH_HASH },
-        semantic: {
-          bibliography: { path: 'semantic/bibliography.json', hash: BIBLIOGRAPHY_HASH },
-          references: { path: 'semantic/bibliography.json', hash: GLOSSARY_HASH },
-        },
-      }),
-      [
-        ...contentBody(CONTENT_PARAGRAPH, 'Config Hash Conflict'),
-        { name: 'semantic/bibliography.json', text: '{"version":"0.1","entries":[{"id":"smith2020","type":"book","title":"Another Book"}]}' },
-      ],
-    ),
-    expect: warnOnly('CDX-E-CONFIG-FILE-HASH-MISMATCH'),
   },
   {
     name: 'warn-config-file-hash-mismatch',
