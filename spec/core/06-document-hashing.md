@@ -63,6 +63,8 @@ Components:
 
 Implementations MUST support SHA-256. Support for other algorithms is OPTIONAL.
 
+The `algorithm` of a hash MUST be an identifier from this table, and its `hexdigest` MUST have the length of that algorithm's output. This holds for a document of a later minor version too: a new algorithm needs a new major version.
+
 ### 3.3 Algorithm Selection
 
 Documents MAY specify their hash algorithm in the manifest:
@@ -183,6 +185,8 @@ The canonical content is a *transform* of the stored parts; the stored files are
 2. **Unicode Normalization**: Producers MUST emit all object keys and string values in Normalization Form C (NFC) and as well-formed Unicode (no unpaired surrogate code points). This applies to the concatenated text content of each maximal run of adjacent text nodes within a block-content array (item 4 above defines that set of arrays; a run here is bare adjacency and does NOT require the identical mark-sets item 4's merge does, so a run the merge leaves intact is still checked as a whole; for the concatenation procedure see Anchors and References, section 3), not merely to individual text-node values: an NFC-combining sequence MUST NOT be split across text-node boundaries. NFC is a property of the stored bytes, not a hash-time transform — implementations MUST NOT normalize while computing a hash, so the stored and hashed bytes are always identical. Content that is not already NFC is non-conformant. This is also a **consumer** obligation: a verifier MUST reject a document carrying an ill-formed or non-NFC hashed key or string value as a canonicalization error in every document state (State Machine section 5.4). It MUST NOT normalize the string and proceed — that would hash bytes the producer never stored, mint a second identity for the document, and defeat the rule above that the stored and hashed bytes are always identical.
 
 3. **Duplicate Keys**: Any JSON object with duplicate keys MUST be rejected before hashing or verification, in every document state. RFC 8259 parsers disagree on duplicate keys (first wins, last wins, or reject), so an unrejected duplicate lets a signer and a consumer read different values from one signed document (a split-view substitution).
+
+4. **Encoding**: A JSON file that is not valid UTF-8 cannot be parsed. A reader MUST NOT replace the invalid octets.
 
 > **Note**: Because JCS sorts all object keys, the order in which fields are written when authoring a document has no effect on its hash — content may be authored in any field order. The worked example below shows authored input being reordered into canonical JCS form.
 

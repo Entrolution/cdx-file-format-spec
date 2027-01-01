@@ -1025,6 +1025,57 @@ This document records key design decisions made during the CDX format specificat
 
 ---
 
+## DD-046: An Unsafe Path in an Asset Index Rejects the Document
+
+**Decision**: A reader rejects a document, in every state, where the index of a declared asset category has a `path`, of an asset or an image variant, with an empty, `.` or `..` segment, or a backslash (Asset Embedding section 3.2, State Machine section 5.4.2). This holds also where the path stays inside the archive.
+
+**The problem**: The rule for unsafe paths covered the paths in the manifest. An asset index could name `../../logo.svg`, and the specification did not say what a reader does with it.
+
+**Alternatives Considered**:
+1. Normalize the path, and accept it where it stays inside the archive
+2. Report a missing file
+3. Reject the document (chosen)
+
+**Rationale**:
+- **The rule for paths in the manifest forbids the same segments.** It limits the characters as well.
+- **No writer needs such a path.** Each file of a category is in the directory of that category.
+
+**Consequences**:
+- **A space or an accent in the path is not a defect of this kind.** The specification names no disposition for it.
+
+---
+
+## DD-047: Two Signatures With One `id` Are a Warning
+
+**Decision**: Where two signatures in the signatures file have the same `id`, a reader warns in every state, and each signature keeps the state that it has (Security Extension section 3.4, State Machine section 5.4.2).
+
+**The problem**: The specification called the `id` unique, and did not say what a reader does where it is not.
+
+**Alternatives Considered**:
+1. Reject the document
+2. Ignore the second signature
+3. Report a warning (chosen)
+
+**Rationale**:
+- **No signature covers the `id`.** Anyone can change it in a signed document. If a duplicate changed the state of a signature, that person could make a valid signature fail.
+
+---
+
+## DD-048: The List of Hash Algorithms Is Fixed Within a Major Version
+
+**Decision**: A hash uses an algorithm from the list in Document Hashing section 3.2, also in a document of a later minor version. A new algorithm needs a new major version.
+
+**The problem**: A reader must not reject a document because its minor version is higher (Manifest section 4.1). The specification did not say what a reader does with a hash in that document whose algorithm it does not list.
+
+**Alternatives Considered**:
+1. Accept the document, and report that the hash could not be checked
+2. Treat the hash as malformed (chosen)
+
+**Rationale**:
+- **The hash is what identifies the document.** A reader that does not know the algorithm cannot confirm what the document contains.
+
+---
+
 ## Open Questions
 
 ### OQ-001: Binary Variant

@@ -48,7 +48,6 @@ import { evaluate } from './lib/conformance-suite.js';
 import { isRegisteredCode } from './lib/error-codes.js';
 import { isWellFormedInterval } from './lib/disposition.js';
 import { loadTrustedDids } from './lib/fixtures.js';
-import { decodeProtectedHeader } from './lib/jws-envelope.js';
 import { SIGNATURE_CODE } from './lib/signature-verdict.js';
 import { TEST_SIGNERS, didJwk } from './lib/test-keys.js';
 
@@ -323,6 +322,7 @@ console.log('\nFixture hash coherence:');
     'reject-content-reference-malformed', // content is a bare string, so no {path, hash} pair
     'reject-manifest-absent',           // no manifest.json at all
     'reject-manifest-not-object',       // manifest parses to an array
+    'reject-manifest-not-utf8',         // manifest has an invalid octet
     'reject-manifest-unparseable',      // manifest is not valid JSON
   ];
   const unexpected = noComparableRef.filter((n) => !EXPECTED_NO_REF.includes(n));
@@ -477,7 +477,9 @@ console.log('\nCapability scoping:');
     if (expect.signatures === undefined || expect.signatures.length === 0) return problems;
     const file = recipe.entries.find((e) => e.name === 'security/signatures.json')?.text ?? '{}';
     for (const entry of (JSON.parse(file) as { signatures: Array<{ protected: string }> }).signatures) {
-      const method = String(decodeProtectedHeader(entry.protected).kid).split(':', 2).join(':');
+      // A header that no reader accepts names its key all the same.
+      const { kid } = JSON.parse(Buffer.from(entry.protected, 'base64url').toString('utf8')) as { kid?: unknown };
+      const method = String(kid).split(':', 2).join(':');
       if (!requires.includes(method)) problems.push(`has a signature under a ${method} and does not require it`);
     }
     return problems;

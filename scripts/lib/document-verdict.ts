@@ -143,6 +143,8 @@ export const CODE = {
   // references, and §5.4.2 rejects a mistyped required manifest field.
   MANIFEST_REFERENCE_MALFORMED: 'CDX-E-MANIFEST-REFERENCE-MALFORMED',
   MANIFEST_FIELD_MISSING: 'CDX-E-MANIFEST-FIELD-MISSING',
+  MANIFEST_ID_MALFORMED: 'CDX-E-MANIFEST-ID-MALFORMED',
+  MANIFEST_TIMESTAMP_MALFORMED: 'CDX-E-MANIFEST-TIMESTAMP-MALFORMED',
   METADATA_PART_MISSING: 'CDX-E-METADATA-PART-MISSING',
   METADATA_PART_UNPARSEABLE: 'CDX-E-METADATA-PART-UNPARSEABLE',
   METADATA_TERM_MISSING: 'CDX-E-METADATA-TERM-MISSING',
@@ -352,6 +354,14 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
   }
   if (minor > support.minor) {
     add(CODE.VERSION_MINOR_UNSUPPORTED);
+  }
+
+  // --- The other required fields: `id`, `created`, `modified` (§5.4.2) -------
+  for (const field of ['id', 'created', 'modified']) {
+    const value = manifest[field];
+    if (value === undefined) add(CODE.MANIFEST_FIELD_MISSING);
+    else if (field === 'id' && value !== 'pending' && !isValidContentHash(value)) add(CODE.MANIFEST_ID_MALFORMED);
+    else if (typeof value !== 'string') add(CODE.MANIFEST_TIMESTAMP_MALFORMED);
   }
 
   // --- An ID still pending after draft (§5.4.2; Document Hashing §7.2) -------
@@ -859,14 +869,22 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
   // `presentation/`. What 04 §12 actually warns about is a file a renderer could MISTAKE for
   // authoritative appearance, and 04 §13.3 names exactly what makes it one: a precise layout
   // carries `presentationType`, a reactive presentation carries a `type` of
-  // `paginated`, `continuous`, or `responsive`. Anything else under the directory stays IGNORE.
+  // `paginated`, `continuous`, or `responsive`. Anything else under the directory
+  // stays IGNORE, except a `.json` file that the manifest does not name and that cannot be
+  // parsed (07 §5.4.2).
+  const namedByManifest = new Set<string>([core.content.path, ...declaredPaths, ...unboundRefs, ...configScan.byPath.keys()]);
   for (const entry of archive.entries) {
     if (!entry.name.startsWith(PRESENTATION_DIRECTORY) || entry.name.endsWith('/')) continue;
     if (declaredPresentation.has(entry.name)) continue;
     const part = load(entry.name);
-    if (part.status !== 'ok' || !isPlainObject(part.value)) continue; // not a readable layout
-    const discriminator = part.value.presentationType ?? part.value.type;
-    if (typeof discriminator === 'string' && PRESENTATION_TYPES.has(discriminator)) add(CODE.PRESENTATION_UNDECLARED);
+    if (part.status === 'defect' && part.code === null && entry.name.endsWith('.json') && !namedByManifest.has(entry.name)) add(CODE.PRESENTATION_UNDECLARED);
+    // A repeated key does not hide the discriminator from a renderer.
+    const value = part.status === 'defect' && part.code === CODE.PART_DUPLICATE_KEYS && part.bytes !== undefined
+      ? JSON.parse(part.bytes.toString('utf8')) as unknown
+      : part.status === 'ok' ? part.value : undefined;
+    if (!isPlainObject(value)) continue;
+    const { presentationType, type } = value;
+    if ([presentationType, type].some((name) => typeof name === 'string' && PRESENTATION_TYPES.has(name))) add(CODE.PRESENTATION_UNDECLARED);
   }
 
   // --- Out-of-hash extension data parts (§5.4.2) -----------------------------
@@ -939,13 +957,8 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
   // Swept by extension OR by manifest declaration: a JSON part is not obliged to be
   // named `.json` (relativePath permits any name). The arms above delegate their CODED
   // defects to this sweep, so a part it skipped would lose a state-invariant REJECT entirely.
-  const declaredParts = new Set<string>([
-    ...declaredPaths,
-    ...unboundRefs,
-    ...configScan.byPath.keys(),
-  ]);
   for (const entry of archive.entries) {
-    if (!entry.name.endsWith('.json') && !declaredParts.has(entry.name)) continue;
+    if (!entry.name.endsWith('.json') && !namedByManifest.has(entry.name)) continue;
     if (entry.name === 'manifest.json' || entry.name === core.content.path) continue;
     const p = load(entry.name);
     if (p.status === 'defect' && p.code === CODE.PART_DUPLICATE_KEYS) add(p.code);

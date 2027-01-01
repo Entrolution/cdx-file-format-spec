@@ -22,12 +22,14 @@
  * document/part layer (`layer: 'document'`) — the manifest/part-load spine. Every
  * committed archive uses Store (method 0) so its bytes are byte-stable across
  * zlib/Node versions; Deflate support is exercised in-memory by check-fixtures.ts,
- * not by a committed archive. The signed documents are in signed-fixtures.ts.
+ * not by a committed archive. The signed documents are in signed-fixtures.ts, and
+ * some malformed ones in malformed-fixtures.ts.
  */
 
 import type { ZipRecipe, ZipEntryRecipe } from './zip-writer.js';
 import type { Disposition } from './disposition.js';
 import type { ExpectedSignature } from './conformance-suite.js';
+import { MALFORMED_FIXTURES } from './malformed-fixtures.js';
 import { SIGNED_FIXTURES } from './signed-fixtures.js';
 
 export interface AuthoredInterval {
@@ -2199,7 +2201,7 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
       [
         { name: 'content/document.json', text: '{"version":"0.1","blocks":[{"type":"paragraph","id":"p1","children":[{"type":"text","value":"x"}]}]}' },
         { name: 'metadata/dublin-core.json', text: dublinCoreJson('Dangling Annotation') },
-        { name: 'security/annotations.json', text: '{"version":"0.1","annotations":[{"id":"a1","type":"comment","anchor":{"blockId":"gone"},"author":{"name":"A"},"created":"2025-01-10T08:00:00Z","content":"stale"}]}' },
+        { name: 'security/annotations.json', text: '{"version":"0.1","annotations":[{"id":"a1","type":"comment","anchor":{"blockId":"gone"},"author":"A","created":"2025-01-10T08:00:00Z","content":"stale"}]}' },
       ],
     ),
     expect: warnOnly('CDX-E-ANNOTATION-ANCHOR-DANGLING'),
@@ -2266,7 +2268,7 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
       [
         { name: 'content/document.json', text: '{"version":"0.1","blocks":[{"type":"paragraph","id":"p1","children":[{"type":"text","value":"x"}]}]}' },
         { name: 'metadata/dublin-core.json', text: dublinCoreJson('Resolved Annotation') },
-        { name: 'security/annotations.json', text: '{"version":"0.1","annotations":[{"id":"a1","type":"comment","anchor":{"blockId":"p1"},"author":{"name":"A"},"created":"2025-01-10T08:00:00Z","content":"ok"}]}' },
+        { name: 'security/annotations.json', text: '{"version":"0.1","annotations":[{"id":"a1","type":"comment","anchor":{"blockId":"p1"},"author":"A","created":"2025-01-10T08:00:00Z","content":"ok"}]}' },
       ],
     ),
     expect: CLEAN,
@@ -3576,6 +3578,18 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
     ]),
     expect: warnOnly('CDX-E-PRESENTATION-UNDECLARED'),
   },
+  {
+    name: 'warn-presentation-undeclared-reactive',
+    description: 'The archive of a draft has a paginated presentation at `presentation/paginated.json`, and the manifest does not declare it.',
+    layer: 'document',
+    requires: ['container', 'document'],
+    clause: 'Presentation Layers sections 12, 13.3; State Machine section 5.4.2',
+    recipe: documentArchive(manifestJson({ content: { path: 'content/document.json', hash: CONTENT_PARAGRAPH_HASH } }), [
+      ...contentBody(CONTENT_PARAGRAPH, 'Undeclared Layout'),
+      { name: 'presentation/paginated.json', text: '{"version":"0.1","type":"paginated","defaults":{"pageSize":"letter"},"pageTemplates":{},"pages":[]}' },
+    ]),
+    expect: warnOnly('CDX-E-PRESENTATION-UNDECLARED'),
+  },
 
   // --- extension config-slot side files, and the namespaces they carry -------
   {
@@ -4240,7 +4254,7 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
       [
         { name: 'content/document.json', text: '{"version":"0.1","blocks":[{"type":"vendor:widget","id":"w","children":[{"type":"paragraph","id":"in","children":[{"type":"text","value":"abc"}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"anchor","id":"spot"}]}]},{"type":"paragraph","attributes":{"semantic":{"@type":"Q","n":[{"type":"paragraph","id":"note","children":[{"type":"text","value":"abc"}]}]}},"children":[]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"link","href":"#in/90"}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"link","href":"#w/1"}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"link","href":"#note/90"}]}]}]}' },
         { name: 'metadata/dublin-core.json', text: dublinCoreJson('Position Into Unrecognized Block') },
-        { name: 'security/annotations.json', text: '{"version":"0.1","annotations":[{"id":"a1","type":"comment","anchor":"#in/90","author":{"name":"A"},"created":"2025-01-10T08:00:00Z","content":"ok"},{"id":"a2","type":"comment","anchor":{"blockId":"w","offset":1},"author":{"name":"A"},"created":"2025-01-10T08:00:00Z","content":"ok"},{"id":"a3","type":"comment","anchor":"#spot/1","author":{"name":"A"},"created":"2025-01-10T08:00:00Z","content":"ok"}]}' },
+        { name: 'security/annotations.json', text: '{"version":"0.1","annotations":[{"id":"a1","type":"comment","anchor":"#in/90","author":"A","created":"2025-01-10T08:00:00Z","content":"ok"},{"id":"a2","type":"comment","anchor":{"blockId":"w","offset":1},"author":"A","created":"2025-01-10T08:00:00Z","content":"ok"},{"id":"a3","type":"comment","anchor":"#spot/1","author":"A","created":"2025-01-10T08:00:00Z","content":"ok"}]}' },
       ],
     ),
     expect: ignoreOnly('CDX-E-BLOCK-TYPE-UNKNOWN-NAMESPACED'),
@@ -4307,7 +4321,7 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
       [
         { name: 'content/document.json', text: '{"version":"0.1","blocks":[{"type":"vendor:widget","id":"w","children":[{"type":"paragraph","children":[{"type":"text","value":"abc"}]}]}]}' },
         { name: 'metadata/dublin-core.json', text: dublinCoreJson('Malformed Position Into Unrecognized Block') },
-        { name: 'security/annotations.json', text: '{"version":"0.1","annotations":[{"id":"a1","type":"comment","anchor":{"blockId":"w","start":5,"end":2},"author":{"name":"A"},"created":"2025-01-10T08:00:00Z","content":"ok"}]}' },
+        { name: 'security/annotations.json', text: '{"version":"0.1","annotations":[{"id":"a1","type":"comment","anchor":{"blockId":"w","start":5,"end":2},"author":"A","created":"2025-01-10T08:00:00Z","content":"ok"}]}' },
       ],
     ),
     expect: {
@@ -4356,7 +4370,7 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
       [
         { name: 'content/document.json', text: '{"version":"0.1","blocks":[{"type":"paragraph","id":"p","children":[{"type":"text","value":"abc"}]},{"type":"semantic:ref","id":"r","target":"#p","children":[{"type":"text","value":"Section 3"}]}]}' },
         { name: 'metadata/dublin-core.json', text: dublinCoreJson('Annotation Position In Semantic Ref') },
-        { name: 'security/annotations.json', text: '{"version":"0.1","annotations":[{"id":"a1","type":"comment","anchor":{"blockId":"r","offset":2},"author":{"name":"A"},"created":"2025-01-10T08:00:00Z","content":"ok"}]}' },
+        { name: 'security/annotations.json', text: '{"version":"0.1","annotations":[{"id":"a1","type":"comment","anchor":{"blockId":"r","offset":2},"author":"A","created":"2025-01-10T08:00:00Z","content":"ok"}]}' },
       ],
     ),
     expect: warnOnly('CDX-E-ANNOTATION-ANCHOR-POSITION-INVALID'),
@@ -4372,7 +4386,7 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
       [
         { name: 'content/document.json', text: '{"version":"0.1","blocks":[{"type":"paragraph","id":"p","children":[{"type":"text","value":"abc"}]},{"type":"semantic:ref","id":"r","target":"#p","children":[{"type":"text","value":"Section 3"}]}]}' },
         { name: 'metadata/dublin-core.json', text: dublinCoreJson('Annotation On Semantic Ref') },
-        { name: 'security/annotations.json', text: '{"version":"0.1","annotations":[{"id":"a1","type":"comment","anchor":{"blockId":"r"},"author":{"name":"A"},"created":"2025-01-10T08:00:00Z","content":"ok"}]}' },
+        { name: 'security/annotations.json', text: '{"version":"0.1","annotations":[{"id":"a1","type":"comment","anchor":{"blockId":"r"},"author":"A","created":"2025-01-10T08:00:00Z","content":"ok"}]}' },
       ],
     ),
     expect: CLEAN,
@@ -4553,7 +4567,7 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
       [
         { name: 'content/document.json', text: '{"version":"0.1","blocks":[{"type":"paragraph","id":"p1","children":[{"type":"text","value":"short"}]}]}' },
         { name: 'metadata/dublin-core.json', text: dublinCoreJson('Annotation Anchor Non ASCII Digits') },
-        { name: 'security/annotations.json', text: '{"version":"0.1","annotations":[{"id":"a1","type":"comment","anchor":"#p1/0-\\u0665","author":{"name":"A"},"created":"2025-01-10T08:00:00Z","content":"ok"}]}' },
+        { name: 'security/annotations.json', text: '{"version":"0.1","annotations":[{"id":"a1","type":"comment","anchor":"#p1/0-\\u0665","author":"A","created":"2025-01-10T08:00:00Z","content":"ok"}]}' },
       ],
     ),
     expect: warnOnly('CDX-E-ANNOTATION-ANCHOR-POSITION-INVALID'),
@@ -4569,7 +4583,7 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
       [
         { name: 'content/document.json', text: '{"version":"0.1","blocks":[{"type":"paragraph","id":"p1","children":[{"type":"text","value":"short"}]}]}' },
         { name: 'metadata/dublin-core.json', text: dublinCoreJson('Annotation Anchor Integral Float') },
-        { name: 'security/annotations.json', text: '{"version":"0.1","annotations":[{"id":"a1","type":"comment","anchor":{"blockId":"p1","offset":1.0},"author":{"name":"A"},"created":"2025-01-10T08:00:00Z","content":"ok"}]}' },
+        { name: 'security/annotations.json', text: '{"version":"0.1","annotations":[{"id":"a1","type":"comment","anchor":{"blockId":"p1","offset":1.0},"author":"A","created":"2025-01-10T08:00:00Z","content":"ok"}]}' },
       ],
     ),
     expect: CLEAN,
@@ -4585,7 +4599,7 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
       [
         { name: 'content/document.json', text: CONTENT_PARAGRAPH },
         { name: 'metadata/dublin-core.json', text: dublinCoreJson('Annotation Anchor Malformed Position') },
-        { name: 'security/annotations.json', text: '{"version":"0.1","annotations":[{"id":"a1","type":"comment","anchor":{"blockId":"p1","offset":0,"start":0,"end":1},"author":{"name":"A"},"created":"2025-01-10T08:00:00Z","content":"ok"}]}' },
+        { name: 'security/annotations.json', text: '{"version":"0.1","annotations":[{"id":"a1","type":"comment","anchor":{"blockId":"p1","offset":0,"start":0,"end":1},"author":"A","created":"2025-01-10T08:00:00Z","content":"ok"}]}' },
       ],
     ),
     expect: warnOnly('CDX-E-ANNOTATION-ANCHOR-POSITION-INVALID'),
@@ -4601,7 +4615,7 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
       [
         { name: 'content/document.json', text: CONTENT_PARAGRAPH },
         { name: 'metadata/dublin-core.json', text: dublinCoreJson('Annotation Anchor Out Of Range') },
-        { name: 'security/annotations.json', text: '{"version":"0.1","annotations":[{"id":"a1","type":"comment","anchor":{"blockId":"p1","start":20,"end":25},"author":{"name":"A"},"created":"2025-01-10T08:00:00Z","content":"ok"}]}' },
+        { name: 'security/annotations.json', text: '{"version":"0.1","annotations":[{"id":"a1","type":"comment","anchor":{"blockId":"p1","start":20,"end":25},"author":"A","created":"2025-01-10T08:00:00Z","content":"ok"}]}' },
       ],
     ),
     expect: warnOnly('CDX-E-ANNOTATION-ANCHOR-POSITION-INVALID'),
@@ -4619,6 +4633,7 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
     expect: warnOnly('CDX-E-ANCHOR-POSITION-OUT-OF-RANGE'),
   },
 
+  ...MALFORMED_FIXTURES,
   ...SIGNED_FIXTURES,
 ];
 

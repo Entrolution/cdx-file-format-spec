@@ -68,6 +68,7 @@ export const ASSET_CODE = {
   ASSET_SIZE_MISMATCH: 'CDX-E-ASSET-SIZE-MISMATCH',
   ASSET_TYPE_MISMATCH: 'CDX-E-ASSET-TYPE-MISMATCH',
   ASSET_INDEX_PATH_DIVERGENT: 'CDX-E-ASSET-INDEX-PATH-DIVERGENT',
+  ASSET_PATH_TRAVERSAL: 'CDX-E-ASSET-PATH-TRAVERSAL',
   // A malformed `manifest.assets` declaration is a mistyped required manifest field
   // (§5.4.2), which these two published codes already name — `assetCategory` requires
   // {count, totalSize, index, hash}, and manifest-projection throws exactly these for the
@@ -85,10 +86,9 @@ export interface AssetFinding {
 
 export interface AssetIndexResult {
   /**
-   * Raw index text per category, exactly as stored — the shape
-   * `DocumentParts.assetIndexes` takes. Only RESOLVABLE categories appear, so a caller
-   * must check `unresolvable` before using it: `buildAssetMap` throws for a declared
-   * category this map omits.
+   * An index text per category with the assets that count in the document ID (05 §3.2) — the
+   * shape `DocumentParts.assetIndexes` takes. A category whose index did not load has none, and
+   * `buildAssetMap` throws for a declared category this map omits.
    */
   indexTexts: Record<string, string>;
   /**
@@ -107,18 +107,15 @@ export function derivedIndexPath(category: string): string {
   return `assets/${category}/index.json`;
 }
 
-/**
- * The archive path of one index entry, built exactly as `buildAssetMap` builds it: the
- * category directory joined with the entry's `path`, then NORMALIZED (05 §3.2 matches "after
- * path normalization").
- *
- * The normalization is not cosmetic. `assets/images/../fonts/f.woff2` normalizes to
- * `assets/fonts/f.woff2`, which is the key `buildAssetMap` registers and the entry a
- * conformant archive actually stores. Building the presence and hash paths without it would
- * look for an archive entry that cannot exist, so a legitimate document using a dot segment
- * would earn a spurious missing-part finding AND have its asset hash silently skipped —
- * both failure directions from one omission.
- */
+/** Whether 05 §3.2 forbids the `path` of an index entry. */
+const isUnsafeAssetPath = (path: string): boolean =>
+  path.includes('\\') || path.split('/').some((segment) => segment === '' || segment === '.' || segment === '..');
+
+/** Whether an index entry, or an image variant, gives a reader what it needs to find and check the file (05 §3.2). */
+const locatesFile = (entry: unknown): entry is Record<string, unknown> =>
+  isPlainObject(entry) && typeof entry.path === 'string' && isValidContentHash(entry.hash);
+
+/** The archive path of one index entry (05 §3.2). */
 function assetArchivePath(category: string, path: string): string {
   return normalizePath(`assets/${category}/${path}`);
 }
@@ -275,8 +272,6 @@ export function verifyAssetIndexes(
       continue;
     }
 
-    indexTexts[category] = index.text;
-
     // --- Each asset, and each image variant (05 §8.1 steps 1-4) --------------
     // A mismatched index hash does NOT stop this: the index's bytes exist and parse, so the
     // per-asset hashes it carries are still checkable, and reporting both defects is more
@@ -286,23 +281,34 @@ export function verifyAssetIndexes(
     for (const asset of index.value.assets) {
       if (isPlainObject(asset)) listFiles(category, asset, entries, findings, conflictingPaths, listings);
     }
+
+    // The document ID still counts the usable assets of an index with another that is not (05 §3.2).
+    const usable = index.value.assets.filter(locatesFile);
+    indexTexts[category] = JSON.stringify({ assets: usable });
+    if (usable.length < index.value.assets.length || usable.some(({ variants }) => Array.isArray(variants) && !variants.every(locatesFile))) {
+      findings.push({
+        code: ASSET_CODE.ASSET_INDEX_UNUSABLE,
+        where: indexPath,
+        detail: `asset category "${category}" has an index with an entry that has no string \`path\` or no well-formed \`hash\``,
+      });
+      unresolvable.add(category);
+    }
   }
   for (const [archivePath, listed] of listings) checkStoredFile(archivePath, listed, entries, bytes, findings);
 
   // `buildAssetMap` is the SINGLE definition of the path→hash mapping (canonicalize.ts), so
-  // it is called rather than re-derived. It rejects an index whose entries carry a malformed
-  // hash, two entries resolving to one archive path under different hashes, and a category
-  // key that is not a valid path segment — each of which leaves the document's asset
-  // resolution ambiguous, hence every category indeterminate.
+  // it is called rather than re-derived. It rejects two entries resolving to one archive path
+  // under different hashes, and a category key that is not a valid path segment — each of
+  // which leaves the document's asset resolution ambiguous, hence every category indeterminate.
   //
-  // Called over only the categories that LOADED. `buildAssetMap` throws for a declared
+  // Called over only the categories that have an index text. `buildAssetMap` throws for a declared
   // category it was given no index for, which is the already-reported absent/unusable case;
   // letting it throw again here would report that one defect twice, the second time under a
   // code that misdescribes it ("present but unusable" for a file that is absent). Narrowing
   // `assets` keeps buildAssetMap authoritative while scoping it to what exists.
   const loadedAssets: Record<string, unknown> = Object.create(null);
   for (const category of Object.keys(assets)) {
-    if (!unresolvable.has(category)) loadedAssets[category] = assets[category];
+    if (Object.hasOwn(indexTexts, category)) loadedAssets[category] = assets[category];
   }
   let assetMap: ReadonlyMap<string, string> | null = null;
   try {
@@ -315,7 +321,7 @@ export function verifyAssetIndexes(
       detail: `the asset map could not be built: ${err.message}`,
     });
     for (const category of Object.keys(assets)) unresolvable.add(category);
-    // Keep `indexTexts`' documented invariant true — only resolvable categories appear.
+    // No document ID can be computed from entries that conflict.
     for (const category of Object.keys(indexTexts)) delete indexTexts[category];
   }
 
@@ -381,9 +387,18 @@ function listFiles(
     if (others) others.push(listing);
     else listings.set(archivePath, [listing]);
   };
-  const label = typeof asset.id === 'string' ? asset.id : String(asset.path ?? '?');
+  const label = [asset.id, asset.path].find((name) => typeof name === 'string') ?? '?';
+  const unsafe = (path: string): boolean => {
+    if (!isUnsafeAssetPath(path)) return false;
+    findings.push({
+      code: ASSET_CODE.ASSET_PATH_TRAVERSAL,
+      where: `assets/${category}/`,
+      detail: `asset "${label}" in category "${category}" names the unsafe path "${path}"`,
+    });
+    return true;
+  };
 
-  if (typeof asset.path === 'string') {
+  if (typeof asset.path === 'string' && !unsafe(asset.path)) {
     const archivePath = assetArchivePath(category, asset.path);
     if (!hasEntry(entries, archivePath)) {
       // An `aliasOf` entry is exempt, and 05 §10.2 is explicit about why: it "marks that an
@@ -410,7 +425,7 @@ function listFiles(
 
   if (!Array.isArray(asset.variants)) return;
   for (const variant of asset.variants) {
-    if (!isPlainObject(variant) || typeof variant.path !== 'string') continue;
+    if (!isPlainObject(variant) || typeof variant.path !== 'string' || unsafe(variant.path)) continue;
     const variantPath = assetArchivePath(category, variant.path);
     if (!hasEntry(entries, variantPath)) {
       // 05 §4.3: "If a variant file is missing from the archive, implementations MUST fall

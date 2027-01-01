@@ -21,6 +21,7 @@ export const SIGNATURE_CODE = {
   REQUIRED_SIGNER_UNSATISFIED: 'CDX-E-REQUIRED-SIGNER-UNSATISFIED',
   REQUIRED_SIGNER_PENDING: 'CDX-E-REQUIRED-SIGNER-PENDING',
   DOCUMENT_ID_COPY: 'CDX-E-SIGNATURES-DOCUMENT-ID-MISMATCH',
+  ID_DUPLICATE: 'CDX-E-SIGNATURE-ID-DUPLICATE',
 } as const;
 
 /** `indeterminate`: the reader could not obtain what the check needs, which is no fault of the document. */
@@ -191,6 +192,8 @@ export function signatureVerdict(doc: SignedDocument): SignatureVerdict {
   if (isPlainObject(doc.file) && doc.file.documentId !== undefined && isValidContentHash(id) && doc.file.documentId !== id) {
     codes.add(SIGNATURE_CODE.DOCUMENT_ID_COPY);
   }
+  const named = signatures.flatMap((signature) => signature.id ?? []);
+  if (new Set(named).size < named.length) codes.add(SIGNATURE_CODE.ID_DUPLICATE);
 
   if (signaturePolicy === undefined || signaturePolicy === null) {
     if (locked) codes.add(SIGNATURE_CODE.POLICY_ABSENT);

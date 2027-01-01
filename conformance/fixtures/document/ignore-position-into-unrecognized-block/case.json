@@ -22,7 +22,7 @@
       },
       {
         "name": "security/annotations.json",
-        "text": "{\"version\":\"0.1\",\"annotations\":[{\"id\":\"a1\",\"type\":\"comment\",\"anchor\":\"#in/90\",\"author\":{\"name\":\"A\"},\"created\":\"2025-01-10T08:00:00Z\",\"content\":\"ok\"},{\"id\":\"a2\",\"type\":\"comment\",\"anchor\":{\"blockId\":\"w\",\"offset\":1},\"author\":{\"name\":\"A\"},\"created\":\"2025-01-10T08:00:00Z\",\"content\":\"ok\"},{\"id\":\"a3\",\"type\":\"comment\",\"anchor\":\"#spot/1\",\"author\":{\"name\":\"A\"},\"created\":\"2025-01-10T08:00:00Z\",\"content\":\"ok\"}]}"
+        "text": "{\"version\":\"0.1\",\"annotations\":[{\"id\":\"a1\",\"type\":\"comment\",\"anchor\":\"#in/90\",\"author\":\"A\",\"created\":\"2025-01-10T08:00:00Z\",\"content\":\"ok\"},{\"id\":\"a2\",\"type\":\"comment\",\"anchor\":{\"blockId\":\"w\",\"offset\":1},\"author\":\"A\",\"created\":\"2025-01-10T08:00:00Z\",\"content\":\"ok\"},{\"id\":\"a3\",\"type\":\"comment\",\"anchor\":\"#spot/1\",\"author\":\"A\",\"created\":\"2025-01-10T08:00:00Z\",\"content\":\"ok\"}]}"
       }
     ]
   },

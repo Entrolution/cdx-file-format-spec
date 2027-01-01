@@ -24,7 +24,7 @@
  */
 
 import * as crypto from 'crypto';
-import { isPlainObject, jcsOf, parseStrictJson } from './canonicalize.js';
+import { isPlainObject, jcsOf, parseStrictJson, strictUtf8 } from './canonicalize.js';
 import { base64urlDecode } from './jws-envelope.js';
 
 export class KeyResolutionError extends Error {
@@ -177,7 +177,7 @@ const COORDINATE_OCTETS: ReadonlyMap<string, number | null> = new Map([['EC P-25
 /** The public key that a `did:jwk` encodes: the base64url of the UTF-8 text of a JWK. */
 function didJwkToJwk(encoded: string): Record<string, string> {
   try {
-    const jwk = parseStrictJson(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(base64urlDecode(encoded)));
+    const jwk = parseStrictJson(strictUtf8(base64urlDecode(encoded)));
     if (!isPlainObject(jwk)) throw new KeyResolutionError('not a JWK');
     const octets = COORDINATE_OCTETS.get(keyKind(jwk));
     if (octets === undefined) throw new KeyResolutionError(`unsupported kind of key ${JSON.stringify(keyKind(jwk))}`);

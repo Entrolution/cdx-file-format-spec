@@ -100,7 +100,7 @@ The content-addressable identifier for this document version.
 
 Format: `algorithm:hexdigest`
 
-See Document Hashing specification for computation rules.
+See Document Hashing specification for computation rules. A reader MUST reject a manifest whose `id` is neither `pending` nor a hash that Document Hashing sections 3.1 and 3.2 allow (State Machine section 5.4.2).
 
 For documents in `draft` state, the `id` MAY be a placeholder that is computed when the document is finalized:
 

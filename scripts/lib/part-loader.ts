@@ -18,7 +18,7 @@
  */
 
 import { inflateEntry, InflateError, type ArchiveEntry } from './zip-reader.js';
-import { parseStrictJson, CanonicalizationError } from './canonicalize.js';
+import { parseStrictJson, strictUtf8, CanonicalizationError } from './canonicalize.js';
 
 /** Outcome of loading one part by its logical archive path. */
 export type PartLoad =
@@ -35,9 +35,9 @@ export type PartLoad =
    * Present but unloadable. `code` is the conformance code the canonicalizer
    * attached to a typed CanonicalizationError (e.g. `CDX-E-PART-DUPLICATE-KEYS`)
    * when the defect is a part-agnostic, state-invariant reject; it is `null` for
-   * a bare JSON syntax error or a decompression failure, which the mapper codes
-   * per-part (a manifest → unparseable-manifest; a hashed part → its own row).
-   * `bytes` is there where the part was decompressed and only its JSON is at fault.
+   * a bare JSON syntax error, text that is not UTF-8 or a decompression failure, which the
+   * mapper codes per-part (a manifest → unparseable-manifest; a hashed part → its own row).
+   * `bytes` is there where the part was decompressed.
    */
   | { status: 'defect'; code: string | null; detail: string; bytes?: Buffer }
   /**
@@ -93,9 +93,9 @@ export function loadPart(bytes: Buffer, entries: readonly ArchiveEntry[], path: 
     // its own terms; the mapper decides the per-part disposition here.
     return { status: 'defect', code: null, detail: err instanceof Error ? err.message : String(err) };
   }
-  const text = raw.toString('utf8');
 
   try {
+    const text = strictUtf8(raw);
     const value = parseStrictJson(text);
     return { status: 'ok', text, value, bytes: raw };
   } catch (err) {
@@ -104,7 +104,7 @@ export function loadPart(bytes: Buffer, entries: readonly ArchiveEntry[], path: 
       // has one (duplicate keys), null otherwise (resource-limit exhaustion).
       return { status: 'defect', code: err.code ?? null, detail: err.message, bytes: raw };
     }
-    // A bare JSON syntax error (SyntaxError) — an uncoded parse failure.
+    // A bare JSON syntax error, or text that is not UTF-8.
     return { status: 'defect', code: null, detail: err instanceof Error ? err.message : String(err), bytes: raw };
   }
 }

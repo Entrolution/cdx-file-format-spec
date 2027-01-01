@@ -1,7 +1,7 @@
 {
   "normative": false,
   "$comment": "NON-NORMATIVE. This vocabulary is a conformance-suite diagnostic aid, not part of the CDX specification. The specification mandates DISPOSITIONS (State Machine section 5.4) and lineage OUTCOMES (Provenance and Lineage section 3.3) \u2014 never error identifiers. A conforming implementation is free to use its own internal errors and map them to these codes in its conformance adapter; it is never required to adopt this vocabulary. A code sharpens a failure report and is never by itself the pass criterion for a MUST \u2014 the normative assertion is the `disposition` each entry records.",
-  "version": "0.25",
+  "version": "0.26",
   "specVersion": "0.1",
   "compatibilityPolicy": {
     "summary": "Codes are append-only and permanently stable once published.",
@@ -52,6 +52,20 @@
       "clause": "Security Extension section 9.7",
       "disposition": "REJECT",
       "dispositionClause": "State Machine section 5.4.2 (manifest absent, unparseable, or missing or mistyping a required field)"
+    },
+    "CDX-E-MANIFEST-ID-MALFORMED": {
+      "summary": "`manifest.id` is neither `pending` nor a well-formed hash: an `algorithm:hexdigest` whose algorithm is in the list and whose digest has the length of its output.",
+      "clause": "Manifest section 4.2; Document Hashing sections 3.1, 3.2",
+      "disposition": "REJECT",
+      "dispositionClause": "State Machine section 5.4.2 (with an `id` that Manifest section 4.2 forbids)",
+      "note": "An absent `id` is CDX-E-MANIFEST-FIELD-MISSING."
+    },
+    "CDX-E-MANIFEST-TIMESTAMP-MALFORMED": {
+      "summary": "`manifest.created` or `manifest.modified` is not a string.",
+      "clause": "Manifest sections 4.4, 4.5",
+      "disposition": "REJECT",
+      "dispositionClause": "State Machine section 5.4.2 (manifest absent, unparseable, or missing or mistyping a required field)",
+      "note": "The specification names no disposition for a string that is not an ISO 8601 timestamp."
     },
     "CDX-E-MANIFEST-STATE-UNKNOWN": {
       "summary": "`manifest.state` is outside the lifecycle enum.",
@@ -111,18 +125,18 @@
       "dispositionClause": "State Machine section 5.4.2 (manifest absent, unparseable, or missing or mistyping a required field)"
     },
     "CDX-E-MANIFEST-UNPARSEABLE": {
-      "summary": "`manifest.json` is present but is not well-formed JSON (a bare syntax error), or is valid JSON that is not an object, so it cannot be parsed as a manifest.",
+      "summary": "`manifest.json` is present but is not well-formed JSON (a bare syntax error, or text that is not UTF-8), or is valid JSON that is not an object, so it cannot be parsed as a manifest.",
       "clause": "Manifest section 2; Document Hashing section 4.3.2",
       "disposition": "REJECT",
       "dispositionClause": "State Machine section 5.4.2 (manifest absent, unparseable, or missing or mistyping a required field)",
       "note": "Distinct from CDX-E-PART-DUPLICATE-KEYS, which is a canonical-JSON violation detected structurally rather than a JSON syntax error, and from CDX-E-MANIFEST-*-MALFORMED, which fire on a parseable manifest OBJECT with a bad field."
     },
     "CDX-E-MANIFEST-FIELD-MISSING": {
-      "summary": "A required manifest field is absent: the `metadata` object, or `metadata.dublinCore` within it.",
-      "clause": "Manifest section 4.11; Metadata sections 3.3.1, 3.3.2",
+      "summary": "A required manifest field is absent: `id`, `created`, `modified`, the `metadata` object, or `metadata.dublinCore` within it.",
+      "clause": "Manifest sections 4.2, 4.4, 4.5, 4.11; Metadata sections 3.3.1, 3.3.2",
       "disposition": "REJECT",
       "dispositionClause": "State Machine section 5.4.2 (manifest absent, unparseable, or missing or mistyping a required field).",
-      "note": "SCOPE MOVE RECORDED (the append-only errata rule requires both entries to record it): the no-reference-at-all arm was previously carried by CDX-E-METADATA-PART-MISSING at WARNING, whose summary has been narrowed to the referenced-but-absent arm it keeps. MISSING is this code; MISTYPED is CDX-E-MANIFEST-REFERENCE-MALFORMED, whose published summary describes a DECLARED reference that is malformed and so does not describe an absent field. Both are the same REJECT row. This split settles an ambiguity the vocabulary previously recorded rather than resolved: `metadata` is required by the manifest schema and `dublinCore` is required within it, so an absent one is a malformed manifest, exactly as an absent `content` is. The section 5.4.2 metadata row is now explicitly PART-level — a referenced-but-absent or unparseable Dublin Core part, or a missing required term — and keeps its narrower WARNING under CDX-E-METADATA-PART-MISSING. This code is also the right home for any future absent-required-field arm."
+      "note": "SCOPE MOVE RECORDED (the append-only errata rule requires both entries to record it): the no-reference-at-all arm was previously carried by CDX-E-METADATA-PART-MISSING at WARNING, whose summary has been narrowed to the referenced-but-absent arm it keeps. MISSING is this code; MISTYPED is CDX-E-MANIFEST-REFERENCE-MALFORMED, whose published summary describes a DECLARED reference that is malformed and so does not describe an absent field. Both are the same REJECT row. This split settles an ambiguity the vocabulary previously recorded rather than resolved: `metadata` is required by the manifest schema and `dublinCore` is required within it, so an absent one is a malformed manifest, exactly as an absent `content` is. The section 5.4.2 metadata row is now explicitly PART-level — a referenced-but-absent or unparseable Dublin Core part, or a missing required term — and keeps its narrower WARNING under CDX-E-METADATA-PART-MISSING. This code is also the right home for any future absent-required-field arm. An absent `cdx`, `state` or `content` has the code of its malformed form."
     },
     "CDX-E-PART-DUPLICATE-KEYS": {
       "summary": "A JSON part contains an object with duplicate keys, which the canonical-JSON rules forbid before any hashing or verification.",
@@ -159,7 +173,7 @@
       "note": "A missing or non-string content reference is caught earlier as CDX-E-MANIFEST-REFERENCE-MALFORMED; this code fires only when the reference is well-formed but no entry backs the path. An encrypted content part mapped to a stored `.enc` entry by the security extension satisfies the presence requirement (State Machine section 5.4.2 note 5)."
     },
     "CDX-E-CONTENT-PART-UNPARSEABLE": {
-      "summary": "The content part is present but cannot be parsed as JSON — a bare syntax error, or a decompression / parser-resource-limit failure — so the content and the document's identity cannot be established.",
+      "summary": "The content part is present but cannot be parsed as JSON — a bare syntax error, text that is not UTF-8, or a decompression / parser-resource-limit failure — so the content and the document's identity cannot be established.",
       "clause": "Document Hashing section 4.3.2; State Machine section 5.4.1",
       "disposition": "REJECT",
       "dispositionClause": "State Machine section 5.4.1 (a document that cannot be parsed, or whose identity cannot be established, is a REJECT): the content part is required canonical JSON (Document Hashing section 4.3.2), so a content part that cannot be parsed yields no canonical content in any state — and, once an id is assigned, makes its recomputation impossible.",
@@ -420,7 +434,7 @@
       "note": "On a frozen or published document the reader also cannot confirm the document ID, which projects the Dublin Core terms. AMBIGUITY SETTLED: this code previously also covered the no-reference-at-all case, recording that `metadata.dublinCore` is a REQUIRED manifest field and so also read as the section 5.4.2 'Manifest ... missing ... a required field' REJECT. The erratum took that reading: an absent `metadata` or `metadata.dublinCore` field is now CDX-E-MANIFEST-FIELD-MISSING at REJECT, and the metadata row is explicitly PART-level. This code keeps its own defect and its WARNING — a Dublin Core part that is REFERENCED but names no archive entry. Per State Machine section 5.4.2 note 5, an encrypted part mapped to a stored `.enc` entry satisfies presence and MUST NOT fire this code."
     },
     "CDX-E-METADATA-PART-UNPARSEABLE": {
-      "summary": "The Dublin Core metadata part cannot be used as Dublin Core: a syntax error, a resource-limit failure, a valid JSON value that is not an object, or an object the metadata projection REJECTS — a non-object `terms`, a wrong-typed `title`/`description`, or a `creator`/`subject`/`language` that is neither a string nor an array of strings.",
+      "summary": "The Dublin Core metadata part cannot be used as Dublin Core: a syntax error, text that is not UTF-8, a resource-limit failure, a valid JSON value that is not an object, or an object the metadata projection REJECTS — a non-object `terms`, a wrong-typed `title`/`description`, or a `creator`/`subject`/`language` that is neither a string nor an array of strings.",
       "clause": "Metadata section 3; Document Hashing section 4.3.2; State Machine section 5.4.2",
       "disposition": "WARNING",
       "frozenDisposition": "INTEGRITY-ERROR",
@@ -551,12 +565,12 @@
       "note": "An asset index that is present and does not parse is CDX-E-ASSET-INDEX-UNUSABLE. Distinguished from CDX-E-PART-MISSING-UNBOUND by whether a hash binds the reference at all: a path-only reference binds nothing, so its target's absence cannot signal tampering. An asset LISTED in the index but absent from the archive belongs here rather than under CDX-E-ASSET-REFERENCE-DANGLING, because the reference still RESOLVES — Document Hashing section 4.3.1 item 2 binds the index's declared hash into the document ID, not the asset's bytes — so the document ID is unaffected and only the bytes are missing (Asset Embedding section 11.1 item 1)."
     },
     "CDX-E-ASSET-INDEX-UNUSABLE": {
-      "summary": "A declared asset category's index file is present but cannot be used to resolve the category's assets: it does not parse, it is not an object, it carries no `assets` array, an entry declares a malformed hash, two entries resolve to one archive path under conflicting hashes, or the category key is not a valid path segment.",
-      "clause": "Asset Embedding section 3.1; Document Hashing section 4.3.1 item 2; State Machine section 5.4.2",
+      "summary": "A declared asset category's index file is present but cannot be used to resolve the category's assets: it does not parse, it is not an object, it carries no `assets` array, the `path` of an asset or an image variant is absent or not a string, its `hash` is absent or malformed, two entries resolve to one archive path under conflicting hashes, or the category key is not a valid path segment.",
+      "clause": "Asset Embedding sections 3.1, 3.2; Document Hashing section 4.3.1 item 2; State Machine section 5.4.2",
       "disposition": "WARNING",
       "frozenDisposition": "INTEGRITY-ERROR",
       "dispositionClause": "State Machine section 5.4.2 (Missing or unparseable referenced part bound by the document hash or manifest projection), read as covering a hash-bound part that is present but unusable. Asset Embedding section 3.1 requires each declared category to HAVE an index file; a file that cannot yield the category's assets does not provide one, so the same row governs and the same disposition follows.",
-      "note": "THE CLASSIFICATION IS A READING, recorded here rather than assumed silently: the erratum widened that row to \"missing or unparseable\", which transcribes this code's does-not-parse arm, but section 5.4.2 still has no row for an index that PARSES and yields no usable assets. The alternative — `disposition: null`, this vocabulary's convention for a defect the specification assigns no row (see CDX-E-MANIFEST-REFERENCE-HASH-CONFLICT) — is not the conservative choice here but the wrong one: a null disposition does not raise the document verdict, so a document whose asset category cannot be resolved at all would load indistinguishably from a clean one, which section 5.4.2's integrity-binding axis contradicts for material the manifest projection binds. The row \"Missing or unparseable referenced part bound by the document hash or manifest projection\" is the closest analogue and Asset Embedding section 3.1 makes having a usable index a MUST, so that row is taken and a dedicated one is raised as a specification question. (That citation formerly named the row by number, which rotted as soon as a row was inserted above it; the append-only policy now requires quoting a row's text instead.) Every cause listed makes the category INDETERMINATE: the document-ID recompute is skipped for it and its asset references are neither confirmed nor reported dangling, exactly as an unloadable Dublin Core part suspends the id check rather than recomputing over an empty basis."
+      "note": "THE CLASSIFICATION IS A READING, recorded here rather than assumed silently: the erratum widened that row to \"missing or unparseable\", which transcribes this code's does-not-parse arm, but section 5.4.2 still has no row for an index that PARSES and yields no usable assets. For an entry with no usable `path` or `hash`, Asset Embedding section 3.2 says that the index is reported as an unparseable part. The alternative — `disposition: null`, this vocabulary's convention for a defect the specification assigns no row (see CDX-E-MANIFEST-REFERENCE-HASH-CONFLICT) — is not the conservative choice here but the wrong one: a null disposition does not raise the document verdict, so a document whose asset category cannot be resolved at all would load indistinguishably from a clean one, which section 5.4.2's integrity-binding axis contradicts for material the manifest projection binds. The row \"Missing or unparseable referenced part bound by the document hash or manifest projection\" is the closest analogue and Asset Embedding section 3.1 makes having a usable index a MUST, so that row is taken and a dedicated one is raised as a specification question. (That citation formerly named the row by number, which rotted as soon as a row was inserted above it; the append-only policy now requires quoting a row's text instead.) Every cause listed makes the category INDETERMINATE: the document-ID recompute is skipped for it and its asset references are neither confirmed nor reported dangling, exactly as an unloadable Dublin Core part suspends the id check rather than recomputing over an empty basis."
     },
     "CDX-E-ASSET-INDEX-HASH-MISMATCH": {
       "summary": "An asset category's index file does not match the hash the manifest declares for it in `manifest.assets.<category>.hash`.",
@@ -602,6 +616,13 @@
       "dispositionClause": "State Machine section 5.4.2 (A declared `manifest.assets.<category>.index` that does not equal the derived location `assets/<category>/index.json` — REJECT in BOTH columns).",
       "note": "GAP CLOSED BY ERRATUM. This entry previously carried `disposition: null`, because section 5.4.2 assigned no row and Asset Embedding section 3.1 resolved the conflict leniently — \"if an explicit `index` value disagrees with it the derived path governs\" — leaving the document loadable with no stated disposition. The erratum deleted that sentence and added a REJECT row, so the null is filled rather than reclassified. The reason it is a REJECT and not a warning is the seam this code was minted to report: the manifest projection binds the DECLARED path's hash (Security Extension section 9.7, via the asset-index references) while the document ID is computed from the DERIVED path's bytes (Document Hashing section 4.3.1 item 2 builds every asset archive path from the category key), so a signature would attest one file while identity depends on another. Rejecting the divergence closes the split without changing any projected bytes: for every loadable document the two paths name the same file."
     },
+    "CDX-E-ASSET-PATH-TRAVERSAL": {
+      "summary": "The `path` of an asset or an image variant in an asset index has an empty, `.` or `..` segment, or a backslash.",
+      "clause": "Asset Embedding section 3.2",
+      "disposition": "REJECT",
+      "dispositionClause": "State Machine section 5.4.2 (An unsafe `path`, of an asset or of an image variant, in the index of an asset category that the manifest declares — REJECT in BOTH columns), restated state-invariantly in section 5.4.3",
+      "note": "The specification names no disposition for another character that anchor.schema.json `relativePath` excludes, such as a space."
+    },
     "CDX-E-ASSET-REFERENCE-DANGLING": {
       "summary": "A content asset reference — an `image`/`svg` `src`, a `signature` `image`, or a `link` mark `href` naming an `assets/`-rooted path — resolves to no registered asset.",
       "clause": "Document Hashing section 4.3.1 item 2; Asset Embedding section 3.2; State Machine section 5.4.2",
@@ -626,7 +647,7 @@
       "note": "STATE-INVARIANT. Presentation Layers section 13.4 gives the reason: presentation sits outside the document-hash boundary (Document Hashing section 4.1a), so a dangling presentation reference degrades rendering but never impugns document integrity, in any state — the reader omits that rule and renders the affected content with default styling. The presentation FILE's own integrity is a separate matter, dispositioned by CDX-E-PRESENTATION-HASH-MISMATCH and CDX-E-PART-MISSING-BOUND. ENUMERATION GAP CLOSED BY ERRATUM: the section 5.4.2 row and Presentation Layers section 13.4 formerly named `blockId` and `blockRefs` only, though a flow element's `blockIds` references content blocks identically (section 6.4). Both now name all three, and section 13.4 states that they are the complete set of presentation fields that reference content blocks. No disposition changed — this code already covered all three."
     },
     "CDX-E-PRESENTATION-UNDECLARED": {
-      "summary": "A presentation or precise-layout file is present in the archive but is not declared in `manifest.presentation[]`, so no hash binds it.",
+      "summary": "A presentation or precise-layout file is present in the archive but is not declared in `manifest.presentation[]`, so no hash binds it. A `.json` file under `presentation/` that cannot be parsed and that the manifest does not name counts as one.",
       "clause": "Presentation Layers sections 12, 12.1; State Machine section 5.4.2",
       "disposition": "WARNING",
       "frozenDisposition": "INTEGRITY-ERROR",
@@ -732,6 +753,13 @@
       "disposition": "WARNING",
       "dispositionClause": "State Machine section 5.4.2 (A signatures file whose top-level `documentId` differs from the document ID in the manifest).",
       "note": "No signature covers this field, so the state of each signature is unchanged. The ID that a signature does cover is its own `scope.documentId`. Not reported while the manifest `id` is `pending`, which is not an ID."
+    },
+    "CDX-E-SIGNATURE-ID-DUPLICATE": {
+      "summary": "Two signatures in the signatures file have the same `id`.",
+      "clause": "Security Extension section 3.4; State Machine section 5.4.2",
+      "disposition": "WARNING",
+      "dispositionClause": "State Machine section 5.4.2 (Two signatures in the signatures file with the same `id`).",
+      "note": "No signature covers the `id`, so the state of each signature is unchanged."
     }
   }
 }

@@ -148,22 +148,32 @@ export interface FixtureVerdict {
   signatures?: ExpectedSignature[];
 }
 
+/** Whether each state can be given a list of its own that allows it. */
+const assignable = ([state, ...rest]: unknown[], lists: unknown[][]): boolean =>
+  lists.some((list, i) => list.includes(state) && (rest.length === 0 || assignable(rest, lists.filter((_, j) => j !== i))));
+
 /**
- * What is wrong with the states that a reader reports, or null. Signatures are matched by `id`.
+ * What is wrong with the states that a reader reports, or null. Signatures are matched by `id`,
+ * and those with one `id` by their states, in any order.
  * A reader that refuses a document may report some of the states, or none: it can refuse the
  * document before it checks every signature (Security Extension section 3.7 step 2).
  */
 function signatureProblem(expected: ExpectedSignature[], reported: unknown, refused: boolean): string | null {
   if (reported === undefined && refused) return null;
   if (!Array.isArray(reported)) return `signatures is not a list: ${JSON.stringify(reported)}`;
-  const awaited = new Map(expected.map((e): [unknown, unknown[]] => [e.id, 'anyOf' in e ? e.anyOf : [e.state]]));
+  const states = new Map<unknown, unknown[]>();
   for (const entry of reported as Array<{ id?: unknown; state?: unknown } | null>) {
-    const allowed = awaited.get(entry?.id);
-    if (allowed === undefined) return `reported twice, or not a signature of the document: ${JSON.stringify(entry)}`;
-    if (!allowed.includes(entry?.state)) return `signature ${entry?.id}: expected ${allowed.join(' or ')}, got ${JSON.stringify(entry?.state)}`;
-    awaited.delete(entry?.id);
+    states.set(entry?.id, [...(states.get(entry?.id) ?? []), entry?.state]);
   }
-  return awaited.size === 0 || refused ? null : `no state reported for: ${[...awaited.keys()].join(', ')}`;
+  const allowed = new Map<unknown, unknown[][]>(expected.map(({ id }) => [id, []]));
+  for (const e of expected) allowed.get(e.id)?.push('anyOf' in e ? e.anyOf : [e.state]);
+  for (const [id, got] of states) {
+    const lists = allowed.get(id) ?? [];
+    if (got.length > lists.length) return `reported too often, or not a signature of the document: ${JSON.stringify(id)}`;
+    if (!assignable(got, lists)) return `signature ${id}: expected ${lists.map((list) => list.join(' or ')).join(', ')}; got ${JSON.stringify(got)}`;
+  }
+  const missing = [...allowed].filter(([id, lists]) => (states.get(id)?.length ?? 0) < lists.length).map(([id]) => id);
+  return missing.length === 0 || refused ? null : `no state reported for: ${missing.join(', ')}`;
 }
 
 // Level-1 fixture verdict comparator, shared by the `container` and `document`
