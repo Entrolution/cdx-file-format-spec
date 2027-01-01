@@ -329,6 +329,10 @@ const VARIANT_WITHOUT_HASH = listing({ variants: [{ path: 'fig1-4.svg', width: 4
 const CATEGORY_CLAUSE = 'Asset Embedding section 3.1; State Machine section 5.4.2';
 
 const PAGINATED = { type: 'paginated', path: 'presentation/paginated.json', hash: hashOf(PRESENTATION) };
+const ACCESS_CONTROL_PATH = 'security/access-control.json';
+/** `frozen`, with a reference to an access-control file. */
+const withPolicy = (reference: Json, overrides: Json = {}): Json =>
+  frozen({ security: { signatures: SIGNATURES_PATH, accessControl: { path: ACCESS_CONTROL_PATH, ...reference } }, ...overrides });
 const PRESENTATION_DANGLING = presentation([{ blockId: 'gone', position: { x: '1in', y: '1in', width: '6in', height: 'auto' } }]);
 const semanticFiles: Json = {
   semantic: {
@@ -458,6 +462,17 @@ const ESCALATING: DefectCase[] = [
     'Presentation Layers section 12; Document Hashing section 4.3.2; State Machine section 5.4.2',
     { extraParts: [{ name: LAYOUT_PATH, base64: Buffer.from(JSON.stringify({ ...JSON.parse(LAYOUT), targetFormat: '\xff' }), 'latin1').toString('base64') }] },
     ['CDX-E-PRESENTATION-UNDECLARED']],
+  ['frozen-access-control-part-missing', 'The manifest of a frozen document names an access-control file that is not in the archive.',
+    'Security Extension section 9.9; State Machine section 5.4.2',
+    { signed: withPolicy({ hash: hashOf(ACCESS_CONTROL) }) }, ['CDX-E-PART-MISSING-BOUND']],
+  ['frozen-access-control-unparseable', 'The access-control file of a frozen document is not JSON. It has the hash that the manifest declares.',
+    'Security Extension section 9.9; State Machine section 5.4.2',
+    { signed: withPolicy({ hash: hashOf(ACCESS_CONTROL.slice(0, -2)) }), extraParts: [{ name: ACCESS_CONTROL_PATH, text: ACCESS_CONTROL.slice(0, -2) }] },
+    ['CDX-E-PART-MISSING-BOUND']],
+  ['frozen-access-control-hash-mismatch', 'The access-control file of a frozen document was changed after signing. The signature covers the hash of the old file, and it is valid.',
+    'Document Hashing section 6.3; Security Extension section 9.9; State Machine section 5.4.2',
+    { signed: withPolicy({ hash: hashOf(ACCESS_CONTROL) }), extraParts: [{ name: ACCESS_CONTROL_PATH, text: ACCESS_CONTROL.replace('"view":true', '"view":true,"edit":true') }] },
+    ['CDX-E-ACCESS-CONTROL-HASH-MISMATCH']],
   ['frozen-config-part-missing', 'The manifest of a frozen document declares a glossary file with a hash, and the file is not in the archive.',
     'Security Extension section 9.7; State Machine section 5.4.2',
     { signed: frozen(semanticFiles), extraParts: [{ name: 'semantic/bibliography.json', text: BIBLIOGRAPHY }] }, ['CDX-E-CONFIG-PART-MISSING']],
@@ -494,6 +509,11 @@ const WARNING_IN_EVERY_STATE: DefectCase[] = [
   ['frozen-phantoms-part-missing', 'The manifest of a frozen document names a phantom clusters file that is not in the archive.',
     'Security Extension section 9.8; State Machine section 5.4.2',
     { signed: frozen({ phantoms: { clusters: 'phantoms/clusters.json' } }) }, ['CDX-E-PART-MISSING-UNBOUND']],
+  ['frozen-encryption-part-missing', 'The manifest of a frozen document names an encryption metadata file that is not in the archive.',
+    'Security Extension section 9.8; State Machine section 5.4.2',
+    { signed: frozen({ security: { signatures: SIGNATURES_PATH, encryption: 'security/encryption.json' } }) }, ['CDX-E-PART-MISSING-UNBOUND']],
+  ['frozen-lineage-parent-malformed', 'The `parent` in the lineage of a frozen document is `garbage`. The signature covers that lineage.',
+    'Manifest section 4.13; State Machine section 5.4.2', { signed: frozen({ lineage: { parent: 'garbage' } }) }, ['CDX-E-MANIFEST-LINEAGE-MALFORMED']],
   ['frozen-custom-metadata-part-missing', 'The manifest of a frozen document names a custom metadata file that is not in the archive.',
     'Manifest section 4.11; Security Extension section 9.8; State Machine section 5.4.2',
     { signed: frozen({ metadata: { dublinCore: 'metadata/dublin-core.json', custom: { notes: 'metadata/notes.json' } } }) },
@@ -593,6 +613,10 @@ export const SIGNED_FIXTURES: AuthoredCase[] = [
   signedCase('positive-frozen-unbound-fields-edited',
     'The document of `positive-frozen-manifest-projection` after changes to `modified`, `hashAlgorithm`, `content.compression` and the `config` of an optional extension. No projection carries these, so the signatures still hold.',
     'Security Extension sections 9.7, 9.8', { signed: RICH, stored: RICH_EDITED, signatures: BOTH, extraParts: RICH_PARTS }, CLEAN),
+  signedCase('positive-frozen-access-control-storage-hint',
+    'The reference to the access-control file of a frozen document has a `compression` beside its `path` and `hash`. The manifest projection does not carry it.',
+    'Security Extension sections 9.7, 9.9',
+    { signed: withPolicy({ hash: hashOf(ACCESS_CONTROL), compression: 'none' }), extraParts: [{ name: ACCESS_CONTROL_PATH, text: ACCESS_CONTROL }] }, CLEAN),
   signedCase('positive-frozen-document-id-blake3',
     'The document ID of a frozen document uses BLAKE3, which is optional. A reader without it cannot check the ID or a signature that covers it, and reports neither as a failure.',
     'Document Hashing section 3.2; Security Extension section 3.7; State Machine section 5.4.1',
@@ -774,6 +798,11 @@ export const SIGNED_FIXTURES: AuthoredCase[] = [
     'A lineage was added to the manifest after signing, so the manifest no longer has the projection that the signature covers.',
     'Security Extension sections 3.7, 9.5, 9.7; State Machine section 5.4.2',
     { signed: frozen(NO_POLICY), stored: frozen({ ...NO_POLICY, lineage: { parent: OTHER_DOCUMENT_ID, version: 2 } }) }, NONE_VALID),
+  signedCase('integrity-error-frozen-lineage-not-an-object',
+    'An empty array was added to the manifest of a frozen document as its `lineage`, after signing. A manifest with such a lineage has no projection, so the signature is not valid.',
+    'Manifest section 4.13; Security Extension sections 3.7, 9.7; State Machine section 5.4.2',
+    { signed: frozen(NO_POLICY), stored: frozen({ ...NO_POLICY, lineage: [] }) },
+    { ...NONE_VALID, findings: [...NONE_VALID.findings, { code: 'CDX-E-MANIFEST-LINEAGE-MALFORMED', atLeast: 'WARNING', atMost: 'WARNING' }] }),
   signedCase('integrity-error-state-edited-after-signing',
     'A document that was signed as `frozen` is labelled `published`, without a new signature.',
     'State Machine section 4.1; Security Extension sections 3.7, 9.5, 9.7',
@@ -889,6 +918,20 @@ export const SIGNED_FIXTURES: AuthoredCase[] = [
     'The `id` of a frozen document is `garbage`, and its signature covers that `id`.',
     'Manifest section 4.2; State Machine section 5.4.2',
     { signed: frozen({ id: 'garbage', ...NO_POLICY }) }, exactly('REJECT', 'CDX-E-MANIFEST-ID-MALFORMED'), READER),
+  signedCase('reject-frozen-access-control-hash-malformed',
+    'The `hash` of the access-control file in the manifest of a frozen document is `garbage`.',
+    'Security Extension section 9.9; State Machine section 5.4.2',
+    {
+      signed: withPolicy({ hash: hashOf(ACCESS_CONTROL) }, NO_POLICY), stored: withPolicy({ hash: 'garbage' }, NO_POLICY),
+      extraParts: [{ name: ACCESS_CONTROL_PATH, text: ACCESS_CONTROL }],
+    }, exactly('REJECT', 'CDX-E-MANIFEST-HASH-MALFORMED'), READER),
+  signedCase('reject-frozen-presentation-hash-malformed',
+    'The `hash` of a layout in the manifest of a frozen document is `garbage`.',
+    'Manifest section 4.7; State Machine section 5.4.2',
+    {
+      signed: frozen({ ...NO_POLICY, presentation: [PAGINATED] }), stored: frozen({ ...NO_POLICY, presentation: [{ ...PAGINATED, hash: 'garbage' }] }),
+      extraParts: [{ name: 'presentation/paginated.json', text: PRESENTATION }],
+    }, exactly('REJECT', 'CDX-E-MANIFEST-HASH-MALFORMED'), READER),
   signedCase('reject-frozen-asset-path-parent-segment',
     'The asset index of a frozen document gives the path `../../logo.svg`. The archive has that file, with the hash that the index declares, and the signature covers the index.',
     'Asset Embedding section 3.2; State Machine sections 5.4.2, 5.4.3',

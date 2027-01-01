@@ -136,7 +136,7 @@ if (intervalOk) ok(`all ${FIXTURE_CORPUS.length} fixtures have well-formed dispo
 // comparator is a SUBSET check over findings, so an unexpected hash-mismatch finding is
 // tolerated outright; and on a case whose expected disposition is already WARNING or REJECT it
 // cannot move the document disposition either, since a hash mismatch is a WARNING in draft and
-// review (every fixture is one or the other). Measured on `reject-content-key-non-nfc`: flipping
+// review. Measured on `reject-content-key-non-nfc`: flipping
 // one hex digit of its content hash leaves every conformance check green while this gate
 // names it. The exception is a case expecting exactly [IGNORE, IGNORE], where the extra
 // WARNING does move the disposition and check:conformance catches it — so the hole this closes
@@ -154,37 +154,29 @@ console.log('\nFixture hash coherence:');
     typeof v === 'object' && v !== null && !Array.isArray(v);
 
   // The mismatch code a reference's class carries, decided by the manifest key it hangs under.
-  // `security` is NOT a config slot: manifest.security.accessControl is the one security-block
-  // reference carried as a {path, hash} (manifest-projection.ts:454), the config slots are
-  // exactly academic/semantic/legal/collaboration, and NOTHING in the reader verifies
-  // accessControl's hash against stored bytes. So no code names a disagreement there, and
-  // claiming one would make such a fixture unauthorable — the gate would demand a code the
-  // implementation never emits, and check:conformance would then fail on that same code.
-  // `null` keeps the forward direction (the hash must still match its bytes) without inventing
-  // an attribution for the reverse one.
-  const codeForTopKey = (key: string): string | null =>
+  const codeForTopKey = (key: string): string =>
     key === 'content' ? DOC_CODE.FILE_HASH_MISMATCH
       : key === 'assets' ? ASSET_CODE.ASSET_INDEX_HASH_MISMATCH
         : key === 'presentation' ? DOC_CODE.PRESENTATION_HASH_MISMATCH
-          : key === 'security' ? null
+          : key === 'security' ? DOC_CODE.ACCESS_CONTROL_HASH_MISMATCH
             : DOC_CODE.CONFIG_FILE_HASH_MISMATCH;
 
-  interface Ref { where: string; path: string; hash: unknown; code: string | null; bindable: boolean }
+  interface Ref { where: string; path: string; hash: unknown; code: string; bindable: boolean }
+  /** The references that must have a `hash` (State Machine section 5.4.2). */
+  const MUST_BIND = /^(content|presentation\[\d+\]|assets\..+|security\.accessControl)$/;
   const refsOf = (manifest: unknown): Ref[] => {
     const out: Ref[] = [];
     if (!isObj(manifest)) return out;
-    const visit = (node: unknown, where: string, code: string | null): void => {
+    const visit = (node: unknown, where: string, code: string): void => {
       if (Array.isArray(node)) { node.forEach((el, i) => visit(el, `${where}[${i}]`, code)); return; }
       if (!isObj(node)) return;
-      // `index` is the asset category's path key; `path` is every other reference's. A
-      // reference with no `hash` key is a path-only binding (metadata.dublinCore, provenance)
-      // and binds no bytes, so it is not this check's business.
+      // `index` is the asset category's path key; `path` is every other reference's. Any other
+      // reference with no `hash` key binds no bytes, so it is not this check's business.
       const pathKey = typeof node.path === 'string' ? 'path' : typeof node.index === 'string' ? 'index' : null;
-      if (pathKey !== null && 'hash' in node) out.push({ where, path: node[pathKey] as string, hash: node.hash, code, bindable: isFileReference(node) });
-      // A node carrying a `hash` but whose path is MISTYPED would otherwise vanish here, which
-      // is the same silent hiding place the mistyped-`hash` branch below refuses to allow.
-      // Recorded with an empty path so it reaches that branch rather than dropping out.
-      else if (pathKey === null && 'hash' in node && ('path' in node || 'index' in node)) out.push({ where, path: '', hash: node.hash, code, bindable: false });
+      if (pathKey !== null && ('hash' in node || MUST_BIND.test(where))) out.push({ where, path: node[pathKey] as string, hash: node.hash, code, bindable: isFileReference(node) });
+      // A required reference without a path, or any with a `hash` beside a mistyped one. Recorded
+      // with an empty path, so that it is counted as malformed rather than dropping out.
+      else if (pathKey === null && (MUST_BIND.test(where) || ('hash' in node && ('path' in node || 'index' in node)))) out.push({ where, path: '', hash: node.hash, code, bindable: false });
       for (const k of Object.keys(node)) visit(node[k], `${where}.${k}`, code);
     };
     for (const k of Object.keys(manifest)) visit(manifest[k], k, codeForTopKey(k));
@@ -210,17 +202,15 @@ console.log('\nFixture hash coherence:');
 
     for (const ref of refsOf(manifest)) {
       if (ref.path === '') {
-        // Recorded by the walk with an empty path because `path`/`index` was present but not a
-        // string. Treated exactly as a mistyped `hash` is, rather than dropping out: the pair
-        // binds bytes and a mistyped path unbinds it just as effectively.
+        // Treated exactly as a mistyped `hash` is: without a path, the reference binds nothing.
         //
         // EXCEPT for a config slot, declined below for the reason given there.
-        if (ref.code === DOC_CODE.CONFIG_FILE_HASH_MISMATCH || ref.code === null) {
+        if (ref.code === DOC_CODE.CONFIG_FILE_HASH_MISMATCH) {
           declined.push(`${c.name}:${ref.where} (mistyped path on a config-slot reference)`);
           continue;
         }
         if (!expected.has(ASSET_CODE.MANIFEST_REFERENCE_MALFORMED) && !expected.has(ASSET_CODE.MANIFEST_HASH_MALFORMED)) {
-          fail(`${c.name}: ${ref.where} carries a hash beside a MISTYPED path, but the case expects neither ${ASSET_CODE.MANIFEST_REFERENCE_MALFORMED} nor ${ASSET_CODE.MANIFEST_HASH_MALFORMED} — the hash binds nothing and nothing says so`);
+          fail(`${c.name}: ${ref.where} has no path that is a string, but the case expects neither ${ASSET_CODE.MANIFEST_REFERENCE_MALFORMED} nor ${ASSET_CODE.MANIFEST_HASH_MALFORMED} — the hash binds nothing and nothing says so`);
           coherent = false;
         }
         malformed++;
@@ -284,17 +274,10 @@ console.log('\nFixture hash coherence:');
       compared++;
       comparableHere++;
       if (actual !== ref.hash) {
-        if (ref.code === null) {
-          // No published code names a disagreement on this reference — see codeForTopKey. The
-          // hash is still wrong, and saying so is the whole point of the forward direction.
-          fail(`${c.name}: ${ref.where} declares ${ref.hash} but the stored bytes digest to ${actual}; no defect code names a mismatch on this reference, so it is simply incoherent`);
+        disagreed.add(ref.code);
+        if (!expected.has(ref.code)) {
+          fail(`${c.name}: ${ref.where} declares ${ref.hash} but the stored bytes digest to ${actual}, and the case does not expect ${ref.code} — recompute it, or the case carries an unnamed extra hash defect`);
           coherent = false;
-        } else {
-          disagreed.add(ref.code);
-          if (!expected.has(ref.code)) {
-            fail(`${c.name}: ${ref.where} declares ${ref.hash} but the stored bytes digest to ${actual}, and the case does not expect ${ref.code} — recompute it, or the case carries an unnamed extra hash defect`);
-            coherent = false;
-          }
         }
       }
     }
@@ -302,7 +285,7 @@ console.log('\nFixture hash coherence:');
     // The other direction: a case naming a hash-mismatch code must actually carry one of that
     // class. Without this a fixture can expect a mismatch it does not have and prove nothing.
     for (const code of [DOC_CODE.FILE_HASH_MISMATCH, ASSET_CODE.ASSET_INDEX_HASH_MISMATCH,
-      DOC_CODE.PRESENTATION_HASH_MISMATCH, DOC_CODE.CONFIG_FILE_HASH_MISMATCH]) {
+      DOC_CODE.PRESENTATION_HASH_MISMATCH, DOC_CODE.ACCESS_CONTROL_HASH_MISMATCH, DOC_CODE.CONFIG_FILE_HASH_MISMATCH]) {
       if (expected.has(code) && !disagreed.has(code)) {
         fail(`${c.name}: expects ${code}, but every ${code === DOC_CODE.FILE_HASH_MISMATCH ? 'content' : 'matching'} hash it declares AGREES with the stored bytes — the case cannot be testing what it names`);
         coherent = false;
@@ -344,15 +327,18 @@ console.log('\nFixture hash coherence:');
   // pinned by name and reported separately rather than folded into the total. Every one today is
   // a reference whose target the archive deliberately omits — there are no bytes to hash.
   const EXPECTED_DECLINED = [
+    'integrity-error-frozen-access-control-part-missing:security.accessControl (target absent)',
     'integrity-error-frozen-asset-index-missing:assets.images (target absent)',
     'integrity-error-frozen-config-part-missing:semantic.glossary (target absent)',
     'integrity-error-frozen-presentation-part-missing:presentation[0] (target absent)',
     'reject-access-control-path-traversal:security.accessControl (target absent)',
+    'reject-asset-index-hash-malformed-part-missing:assets.images (target absent)',
     'reject-asset-index-path-divergent:assets.images (target absent)',
     'reject-content-part-missing:content (target absent)',
     'reject-content-path-traversal:content (target absent)',
     'reject-config-path-traversal:semantic.glossary (target absent)', // declares ../glossary.json; no entry matches
     'reject-presentation-path-traversal:presentation[0] (target absent)',
+    'warn-access-control-part-missing:security.accessControl (target absent)',
     'warn-asset-index-missing:assets.images (target absent)',
     'warn-asset-index-missing-marks-not-compared:assets.embeds (target absent)',
     'warn-config-part-missing:semantic.bibliography (target absent)',

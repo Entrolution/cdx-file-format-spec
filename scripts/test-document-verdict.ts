@@ -246,31 +246,28 @@ test('a declared index path diverging from the derived one is reported, and the 
   assert.ok(!codes.has('CDX-E-ASSET-REFERENCE-DANGLING'), 'and its references resolve against it');
 });
 
-test('a malformed or absent index hash cannot silently disable the category anchor', () => {
-  // 05 §8.1 step 3 makes `manifest.assets.<category>.hash` the index's declared hash and §3.1
-  // makes that one hash the transitive anchor for the whole category. Skipping the comparison
-  // when the DECLARATION is malformed would let a one-character manifest edit turn the anchor
-  // off with no finding at all — the opposite of what hash-pinning the index is for.
-  for (const [label, category] of [
-    ['malformed hash', { count: 1, totalSize: 62, index: 'assets/images/index.json', hash: 'nope' }],
-    ['absent hash', { count: 1, totalSize: 62, index: 'assets/images/index.json' }],
-  ] as const) {
-    const codes = codesFor([
+test('an asset category without a usable index or hash REJECTs, whether or not its index file is there', () => {
+  const good = { count: 1, totalSize: 62, index: 'assets/images/index.json', hash: `sha256:${'0'.repeat(64)}` };
+  const [HASH, REFERENCE] = ['CDX-E-MANIFEST-HASH-MALFORMED', 'CDX-E-MANIFEST-REFERENCE-MALFORMED'];
+  for (const [category, expected] of [
+    [good, []],
+    [{ ...good, hash: 'nope' }, [HASH]],
+    [{ ...good, hash: undefined }, [HASH]],
+    [{ ...good, index: undefined }, [REFERENCE]],
+    [{ ...good, index: 5, hash: 'nope' }, [REFERENCE]],
+    ['nope', [REFERENCE]],
+  ] as Array<[unknown, string[]]>) {
+    const entries = [
       { name: 'manifest.json', text: manifest({ content: { path: 'content/document.json', hash: CONTENT_IMAGE_HASH }, assets: { images: category } }) },
       ...body(),
-      { name: 'assets/images/index.json', text: INDEX_ONE },
       { name: 'assets/images/fig1.svg', text: FIG1 },
-    ]);
-    assert.ok(codes.has('CDX-E-MANIFEST-HASH-MALFORMED'), `${label} must be reported, not skipped`);
+    ];
+    for (const index of [[], [{ name: 'assets/images/index.json', text: INDEX_ONE }]]) {
+      const found = codesFor([...entries, ...index]);
+      assert.deepEqual([HASH, REFERENCE].filter((code) => found.has(code)), expected, JSON.stringify(category));
+      assert.equal(found.has('CDX-E-PART-MISSING-BOUND'), index.length === 0);
+    }
   }
-  // A category that is not an object at all is the same class, under the reference code.
-  const codes = codesFor([
-    { name: 'manifest.json', text: manifest({ content: { path: 'content/document.json', hash: CONTENT_IMAGE_HASH }, assets: { images: 'nope' } }) },
-    ...body(),
-    { name: 'assets/images/index.json', text: INDEX_ONE },
-    { name: 'assets/images/fig1.svg', text: FIG1 },
-  ]);
-  assert.ok(codes.has('CDX-E-MANIFEST-REFERENCE-MALFORMED'), 'a non-object category is a mistyped required field');
 });
 
 test('an aliasOf entry whose bytes are stored once is not reported missing', () => {
@@ -2018,7 +2015,7 @@ const FABRICATED_ID = `sha256:${'0'.repeat(64)}`;
 const withoutIndex = (entries: ZipEntryRecipe[]): ZipEntryRecipe[] =>
   withManifest(entries, (m) => {
     m.id = FABRICATED_ID;
-    m.assets = { images: { count: 1, totalSize: 1, index: 'assets/images/index.json' } };
+    m.assets = { images: { count: 1, totalSize: 1, index: 'assets/images/index.json', hash: FABRICATED_ID } };
   });
 
 test('an unloadable input to the document ID is reported once, as itself', () => {
@@ -2110,6 +2107,8 @@ const CONFIG_UNBOUND = 'CDX-E-CONFIG-REFERENCE-UNBOUND';
 const CONFIG_FILE = '{"version":"0.1","entries":[]}';
 const CONFIG_FILE_HASH = 'sha256:' + createHash('sha256').update(CONFIG_FILE).digest('hex');
 const WRONG_HASH = `sha256:${'0'.repeat(64)}`;
+/** A well-formed hash that this runtime cannot compute. */
+const BLAKE3_HASH = `blake3:${'0'.repeat(64)}`;
 const CONFIG_PATH = 'semantic/side-file.json';
 
 /** A clean document whose manifest carries `slots`, with CONFIG_FILE stored at CONFIG_PATH. */
@@ -2198,6 +2197,68 @@ for (const [label, declare] of [
     assert.ok(codesFor(entries).has('CDX-E-PART-DUPLICATE-KEYS'));
   });
 }
+
+test('a content reference without a usable path or hash REJECTs', () => {
+  const good = { path: 'content/document.json', hash: WRONG_HASH };
+  for (const hash of [undefined, 5, 'garbage']) assert.ok(configCodes({ content: { ...good, hash } }).includes('CDX-E-MANIFEST-HASH-MALFORMED'));
+  for (const content of ['content/document.json', null, { ...good, path: 5, hash: 'garbage' }]) {
+    assert.ok(configCodes({ content }).includes('CDX-E-MANIFEST-REFERENCE-MALFORMED'));
+  }
+  assert.deepEqual(configCodes({ content: { path: '../document.json', hash: 'garbage' } }), ['CDX-E-MANIFEST-PATH-TRAVERSAL']);
+});
+
+test('a layout or an access-control reference without a usable path or hash REJECTs', () => {
+  const [HASH, REFERENCE] = ['CDX-E-MANIFEST-HASH-MALFORMED', 'CDX-E-MANIFEST-REFERENCE-MALFORMED'];
+  const good = { type: 'paginated', path: CONFIG_PATH, hash: CONFIG_FILE_HASH };
+  for (const [ref, layout, policy] of [
+    [good, [], []],
+    [{ ...good, type: undefined }, [REFERENCE], []],
+    ...[undefined, null, 5, 'garbage', CONFIG_FILE_HASH.toUpperCase(), CONFIG_FILE_HASH.slice(0, -1)].map((hash) => [{ ...good, hash }, [HASH], [HASH]] as const),
+    ...[{ ...good, path: undefined }, { ...good, path: 5, hash: 'garbage' }, CONFIG_PATH, []].map((ref) => [ref, [REFERENCE], [REFERENCE]] as const),
+  ] as Array<[unknown, string[], string[]]>) {
+    assert.deepEqual(configCodes({ presentation: [good, ref] }), layout, JSON.stringify(ref));
+    assert.deepEqual(configCodes({ security: { accessControl: ref } }), policy, JSON.stringify(ref));
+  }
+  assert.deepEqual(configCodes({ presentation: [null] }), [REFERENCE]);
+  assert.deepEqual(configCodes({ security: { accessControl: null } }), []);
+  assert.deepEqual(configCodes({ presentation: [{ ...good, hash: 'garbage' }], security: { accessControl: {} } }), [HASH, REFERENCE]);
+});
+
+test('the access-control file is checked against the manifest', () => {
+  const [MISMATCH, MISSING] = ['CDX-E-ACCESS-CONTROL-HASH-MISMATCH', 'CDX-E-PART-MISSING-BOUND'];
+  const policy = (path: string, hash: unknown): string[] => configCodes({ security: { accessControl: { path, hash } } });
+  assert.deepEqual(policy(CONFIG_PATH, CONFIG_FILE_HASH), []);
+  assert.deepEqual(policy(CONFIG_PATH, WRONG_HASH), [MISMATCH]);
+  assert.deepEqual(policy(CONFIG_PATH, `sha512:${createHash('sha512').update(CONFIG_FILE).digest('hex')}`), []);
+  assert.deepEqual(policy(CONFIG_PATH, BLAKE3_HASH), []);
+  assert.deepEqual(policy('gone/x.json', WRONG_HASH), [MISSING]);
+  const withFile = (text: string): string[] =>
+    sorted(codesFor([...configDoc({ security: { accessControl: { path: 'x.dat', hash: WRONG_HASH } } }), { name: 'x.dat', text }]));
+  assert.deepEqual(withFile('{'), [MISSING]);
+  assert.deepEqual(withFile('{"a":1,"a":2}'), ['CDX-E-PART-DUPLICATE-KEYS']);
+});
+
+test('the encryption metadata file is looked for and parsed, whether or not the reader supports encryption', () => {
+  const codes = (support: ReaderSupport, ...file: ZipEntryRecipe[]): string[] =>
+    sorted(codesFor([...configDoc({ security: { encryption: 'x.dat' } }), ...file], support));
+  for (const extensions of [new Map<string, number>(), new Map([['cdx.security', 0]])]) {
+    const support = { ...SUPPORT, extensions };
+    assert.deepEqual(codes(support), ['CDX-E-PART-MISSING-UNBOUND']);
+    assert.deepEqual(codes(support, { name: 'x.dat', text: '{' }), ['CDX-E-EXTENSION-DATA-PART-UNPARSEABLE']);
+    assert.deepEqual(codes(support, { name: 'x.dat', text: '{}' }), []);
+  }
+});
+
+test('a lineage with an ID that is not a content hash is malformed', () => {
+  const id = WRONG_HASH;
+  for (const lineage of [null, {}, { parent: null }, { parent: id, ancestors: [id], mergedFrom: [id], version: 2 }, { parent: BLAKE3_HASH, ancestors: [] }]) {
+    assert.deepEqual(configCodes({ lineage }), [], JSON.stringify(lineage));
+  }
+  for (const lineage of ['x', [], { parent: 'pending' }, { parent: '' }, { parent: 5 }, { parent: id.slice(0, -1) }, { ancestors: id }, { ancestors: null },
+    { ancestors: [id, 'garbage'] }, { parent: id, mergedFrom: [null] }, { mergedFrom: { 0: id } }]) {
+    assert.deepEqual(configCodes({ lineage }), ['CDX-E-MANIFEST-LINEAGE-MALFORMED'], JSON.stringify(lineage));
+  }
+});
 
 test('unsafe path: the rest of the document is still checked', () => {
   const presentation = [{ type: 'paginated', path: '../x.json', hash: WRONG_HASH }, { type: 'paginated', path: 'gone/x.json', hash: WRONG_HASH }];
@@ -2408,7 +2469,7 @@ const DATA_FILES: Array<[string, string, Record<string, unknown>]> = [
   ['cdx.academic', 'x/numbering.json', { academic: { numbering: { path: 'x/numbering.json' } } }],
   ['cdx.security', 'x/signatures.json', { security: { signatures: 'x/signatures.json' } }],
   ['cdx.security', 'x/encryption.json', { security: { encryption: 'x/encryption.json' } }],
-  ['cdx.security', 'x/access.json', { security: { accessControl: { path: 'x/access.json' } } }],
+  ['cdx.security', 'x/access.json', { security: { accessControl: { path: 'x/access.json', hash: BLAKE3_HASH } } }],
   ['cdx.collaboration', 'x/comments.json', { collaboration: { comments: 'x/comments.json' } }],
   ['cdx.collaboration', 'x/changes.json', { collaboration: { changes: 'x/changes.json' } }],
   ['cdx.phantoms', 'x/clusters.json', { phantoms: { clusters: 'x/clusters.json' } }],
@@ -2641,6 +2702,7 @@ test('a part of a signed document that the reader cannot decompress is no failur
     ['positive-frozen-signed', 'metadata/dublin-core.json', ['unknown']],
     ['positive-frozen-signed', 'security/signatures.json', []],
     ['positive-frozen-manifest-projection', 'assets/images/index.json', ['valid', 'valid']],
+    ['positive-frozen-manifest-projection', 'security/access-control.json', ['valid', 'valid']],
     ['positive-frozen-layout-attested', 'presentation/layouts/letter.json', ['unknown']],
   ];
   for (const [fixture, part, states] of cases) {

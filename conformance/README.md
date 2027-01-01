@@ -54,7 +54,7 @@ specification and cites the row it was taken from. An entry can also have a
 
 ### A null disposition is not permission to ignore
 
-Most of the manifest defect classes carry `"disposition": null`. That records an
+Some manifest defect classes carry `"disposition": null`. That records an
 honest fact about the specification, not a licence: section 5.4.2 tabulates
 dispositions for a specific list of failure classes, and several defects this
 implementation fails closed on — a duplicate extension id, a presentation type

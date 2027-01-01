@@ -751,6 +751,7 @@ The projection is a deterministic transform of `manifest.json`, serialized with 
 
 - Absent or empty optional fields (`presentation`, `extensions`, `lineage`) are omitted, never materialized as `null` or `[]`.
 - An explicit `null` (e.g. `lineage.parent: null`) is preserved.
+- A `lineage` of `null` is omitted. Any other `lineage` that is not an object is rejected (fail-closed).
 - A non-default presentation carries no `default` member; the flag marks only the default entry (`default: false` is never materialized).
 - A non-required extension's `config` is omitted; a required extension's `config` is bound, because a required extension's configuration can change how the document is interpreted.
 - `configFiles` binds every `{path, hash}` reference declared in a top-level extension config slot (`academic`, `semantic`, `legal`, `collaboration`), keyed on the `{path, hash}` *shape* rather than on a field name, so a newly defined hashed config file is covered without a projection change. It binds such a reference regardless of the extension's `required` flag. Advisory configuration that is not a `{path, hash}` reference (for example a citation style, or a path-only declaration) is not bound, and a reference placed inside a non-required `extensions[].config` rather than a top-level slot is not bound. The array is omitted when empty.
@@ -809,7 +810,7 @@ Unlike the path-only `security.signatures` and `security.encryption` references,
 
 This binds the policy's **integrity**, not its **enforcement**. The ACL remains declarative and advisory (Section 5.2, Enforcement Model): binding the policy hash guarantees only that the permissions a compliant consumer reads are the ones the signer attested, not that a non-compliant consumer is prevented from reading the content. Cryptographic access control still requires encryption (Section 4).
 
-Only `{path, hash}` is projected; any advisory storage hints on the reference (`compression`, `merkleRoot`, `blockCount`, `construction`) are dropped, exactly as for `content` and the other file references. A `manifest.security.accessControl` that is not a well-formed `{path, hash}` reference, or whose path escapes the archive root, is rejected (fail-closed) rather than bound.
+Only `{path, hash}` is projected; any advisory storage hints on the reference (`compression`, `merkleRoot`, `blockCount`, `construction`) are dropped, exactly as for `content` and the other file references. A `manifest.security.accessControl` that is not a well-formed `{path, hash}` reference, or whose path escapes the archive root, is rejected (fail-closed) rather than bound. State Machine section 5.4.2 gives the disposition of a policy file that is missing, that cannot be parsed or that does not match its `hash`.
 
 An access-control file present in the archive but **not** referenced from `manifest.security.accessControl` is unbound — the same limitation as any undeclared part (Section 9.8). A consumer MUST treat only the declared, bound policy as attested, and MUST NOT honor an undeclared access-control file as authoritative.
 

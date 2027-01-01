@@ -440,15 +440,6 @@ def version_malformed(data, cd):
     return m is not None and not (isinstance(m.get("cdx"), str) and VERSION_RE.match(m["cdx"]))
 
 
-def reference_malformed(data, cd):
-    m = manifest_obj(data, cd)
-    if m is None:
-        return False
-    c = m.get("content")
-    return not (isinstance(c, dict) and isinstance(c.get("path"), str) and isinstance(c.get("hash"), str))
-
-
-
 def _metadata_reference_malformed(data, cd):
     """`metadata` present but not an object, or `metadata.dublinCore` present but not a
     string. Both are required manifest fields, so a MISTYPED one is the section 5.4.2
@@ -463,14 +454,48 @@ def _metadata_reference_malformed(data, cd):
         return True
     return "dublinCore" in meta and not isinstance(meta["dublinCore"], str)
 
-def hash_malformed(data, cd):
+
+def _access_control(data, cd):
+    """`manifest.security.accessControl`, or None where the manifest has none."""
+    security = (manifest_obj(data, cd) or {}).get("security")
+    return security.get("accessControl") if isinstance(security, dict) else None
+
+
+def _bound_reference_defects(data, cd):
+    """The defects of the content, layout, access-control and asset index references: 'shape' where one is not an
+    object or its path or type is not a string, and 'hash' where only the hash is wrong."""
     m = manifest_obj(data, cd)
     if m is None:
+        return set()
+    layouts = m.get("presentation")
+    required = [(m.get("content"), {"path"})]
+    required += [(layout, {"type", "path"}) for layout in layouts] if isinstance(layouts, list) else []
+    if _access_control(data, cd) is not None:
+        required.append((_access_control(data, cd), {"path"}))
+    required += [(category, {"index"}) for category in _asset_categories(data, cd).values()]
+    out = {"shape"} if "assets" in m and not isinstance(m["assets"], dict) else set()
+    for ref, members in required:
+        if not isinstance(ref, dict) or not all(isinstance(ref.get(k), str) for k in members):
+            out.add("shape")
+        elif not is_valid_content_hash(ref.get("hash")):
+            out.add("hash")
+    return out
+
+
+def lineage_malformed(data, cd):
+    """A `lineage` that Manifest section 4.13 forbids, as far as its IDs go."""
+    lineage = (manifest_obj(data, cd) or {}).get("lineage")
+    if lineage is None:
         return False
-    c = m.get("content")
-    if not (isinstance(c, dict) and isinstance(c.get("path"), str) and isinstance(c.get("hash"), str)):
-        return False  # a shape defect is CDX-E-MANIFEST-REFERENCE-MALFORMED
-    return not is_valid_content_hash(c["hash"])
+    if not isinstance(lineage, dict):
+        return True
+    ids = [] if lineage.get("parent") is None else [lineage["parent"]]
+    for key in ("ancestors", "mergedFrom"):
+        listed = lineage.get(key, [])
+        if not isinstance(listed, list):
+            return True
+        ids += listed
+    return not all(is_valid_content_hash(i) for i in ids)
 
 
 def _major_minor(m):
@@ -538,7 +563,8 @@ def _data_file_versions(data, cd):
         if isinstance(path, str):
             files.add((extension, path))
     content = m.get("content")
-    named = {content.get("path") if isinstance(content, dict) else None, *_manifest_paths(m)}
+    content_path = content.get("path") if isinstance(content, dict) else None
+    named = {path for path in (content_path, *_manifest_paths(m)) if isinstance(path, str)}
     for name in {e["name"] for e in cd} - named:
         # An index of phantom assets has a version of its own kind.
         if name.endswith(".json") and name.startswith(_OUT_OF_HASH_DIRS) and not name.startswith("phantoms/assets/"):
@@ -1758,11 +1784,16 @@ def _signatures_path(m):
     return security.get("signatures") if isinstance(security, dict) else None
 
 
+def _encryption_path(m):
+    security = m.get("security")
+    return security.get("encryption") if isinstance(security, dict) else None
+
+
 def part_missing_unbound(data, cd):
     """A manifest reference carrying a path but NO hash whose target is not in the
     archive. Re-derived from the manifest schema: `provenance` and `metadata.jsonld` are
     bare relativePath strings, as are `collaboration.comments`/`.changes`,
-    `phantoms.clusters` and `security.signatures`. A `{path, hash}` reference is a DIFFERENT row (it is bound by
+    `phantoms.clusters`, `security.signatures` and `security.encryption`. A `{path, hash}` reference is a DIFFERENT row (it is bound by
     the manifest projection) and is deliberately not collected here."""
     m = manifest_obj(data, cd)
     if m is None:
@@ -1772,7 +1803,7 @@ def part_missing_unbound(data, cd):
     phantoms = m.get("phantoms") if isinstance(m.get("phantoms"), dict) else {}
     custom = list(meta.get("custom").values()) if isinstance(meta.get("custom"), dict) else []
     refs = [m.get("provenance"), meta.get("jsonld"), collab.get("comments"),
-            collab.get("changes"), phantoms.get("clusters"), _signatures_path(m), *custom]
+            collab.get("changes"), phantoms.get("clusters"), _signatures_path(m), _encryption_path(m), *custom]
     names = {e["name"] for e in cd}
     return any(isinstance(r, str) and r not in names for r in refs)
 
@@ -2307,7 +2338,7 @@ def _out_of_hash_paths(data, cd):
     phantoms = m.get("phantoms") if isinstance(m.get("phantoms"), dict) else {}
     custom = list(meta.get("custom").values()) if isinstance(meta.get("custom"), dict) else []
     for ref in (m.get("provenance"), meta.get("jsonld"), collab.get("comments"),
-                collab.get("changes"), phantoms.get("clusters"), _signatures_path(m), *custom):
+                collab.get("changes"), phantoms.get("clusters"), _signatures_path(m), _encryption_path(m), *custom):
         if isinstance(ref, str):
             paths.add(ref)
     content = m.get("content")
@@ -2315,7 +2346,7 @@ def _out_of_hash_paths(data, cd):
     if isinstance(content, dict) and isinstance(content.get("path"), str):
         paths.discard(content["path"])
     if "cdx.security" not in _supported_extensions(m):
-        paths.discard(_signatures_path(m))  # State Machine section 5.4.2, note 1
+        paths -= {p for p in [_signatures_path(m)] if isinstance(p, str)}  # State Machine section 5.4.2, note 1
     return paths
 
 
@@ -2772,7 +2803,7 @@ def _scan_config_slots(m):
 
 def part_missing_bound(data, cd):
     """A hash-BOUND referenced part absent from the archive: a declared presentation
-    layer, a category's index file, or an asset the index lists."""
+    layer, the access-control file, a category's index file, or an asset the index lists."""
     cdm = cd_map(cd)
     for category in _asset_categories(data, cd):
         if f"assets/{category}/index.json" not in cdm:
@@ -2783,15 +2814,15 @@ def part_missing_bound(data, cd):
         for a in _asset_entries(index):
             if isinstance(a.get("path"), str) and not _forbidden_asset_path(a["path"]) and f"assets/{category}/{a['path']}" not in cdm:
                 return True
-    for entry in _presentation_entries(data, cd):
+    policy = _access_control(data, cd)
+    for entry in [*_presentation_entries(data, cd), *([policy] if isinstance(policy, dict) else [])]:
         path = entry.get("path")
         if not isinstance(path, str):
             continue
         if path not in cdm:
             return True
-        # The reader emits this code for a declared layer that is PRESENT but will not parse
-        # too — a hash-bound part that cannot be obtained either way. A duplicate key is the
-        # state-invariant REJECT instead, so it is excluded.
+        # State Machine section 5.4.2: an unparseable bound part counts as missing. A duplicate
+        # key is a REJECT of its own.
         text = part_text(data, cdm, path)
         if text is not None and not has_duplicate_key(text):
             try:
@@ -2802,8 +2833,18 @@ def part_missing_bound(data, cd):
 
 
 def presentation_hash_mismatch(data, cd):
+    return _differs_from_its_hash(data, cd, _presentation_entries(data, cd))
+
+
+def access_control_hash_mismatch(data, cd):
+    policy = _access_control(data, cd)
+    return isinstance(policy, dict) and _differs_from_its_hash(data, cd, [policy])
+
+
+def _differs_from_its_hash(data, cd, refs):
+    """Whether the file that one of the `{path, hash}` objects `refs` names has another hash."""
     cdm = cd_map(cd)
-    for entry in _presentation_entries(data, cd):
+    for entry in refs:
         if not isinstance(entry.get("path"), str) or not is_valid_content_hash(entry.get("hash")):
             continue
         e = cdm.get(entry["path"])
@@ -3287,6 +3328,7 @@ CONFIRMERS = {
     "CDX-E-PRESENTATION-HASH-MISMATCH": presentation_hash_mismatch,
     "CDX-E-PRESENTATION-UNDECLARED": presentation_undeclared,
     "CDX-E-PRESENTATION-REFERENCE-DANGLING": _presentation_reference_findings,
+    "CDX-E-ACCESS-CONTROL-HASH-MISMATCH": access_control_hash_mismatch,
     "CDX-E-CONFIG-PART-MISSING": config_part_missing,
     "CDX-E-CONFIG-FILE-HASH-MISMATCH": config_file_hash_mismatch,
     "CDX-E-LEGAL-CATEGORY-UNLISTED": legal_category_unlisted,
@@ -3294,6 +3336,7 @@ CONFIRMERS = {
     "CDX-E-GLOSSARY-REFERENCE-DANGLING": lambda data, cd: "glossary" in _semantic_reference_findings(data, cd),
     "CDX-E-MANIFEST-FIELD-MISSING": manifest_field_missing,
     "CDX-E-MANIFEST-ID-MALFORMED": manifest_id_malformed,
+    "CDX-E-MANIFEST-LINEAGE-MALFORMED": lineage_malformed,
     "CDX-E-MANIFEST-TIMESTAMP-MALFORMED": manifest_timestamp_malformed,
     "CDX-E-ASSET-PATH-TRAVERSAL": asset_path_unsafe,
     "CDX-E-METADATA-PART-MISSING": metadata_part_missing,
@@ -3319,8 +3362,9 @@ CONFIRMERS = {
     "CDX-E-MANIFEST-UNPARSEABLE": manifest_unparseable,
     "CDX-E-MANIFEST-STATE-UNKNOWN": state_unknown,
     "CDX-E-MANIFEST-VERSION-MALFORMED": version_malformed,
-    "CDX-E-MANIFEST-REFERENCE-MALFORMED": lambda data, cd: reference_malformed(data, cd) or _metadata_reference_malformed(data, cd),
-    "CDX-E-MANIFEST-HASH-MALFORMED": hash_malformed,
+    "CDX-E-MANIFEST-REFERENCE-MALFORMED": lambda data, cd: (
+        _metadata_reference_malformed(data, cd) or "shape" in _bound_reference_defects(data, cd)),
+    "CDX-E-MANIFEST-HASH-MALFORMED": lambda data, cd: "hash" in _bound_reference_defects(data, cd),
     "CDX-E-MANIFEST-PATH-TRAVERSAL": lambda data, cd: manifest_path_unsafe(data, cd) or "traversal" in _config_slot_scan(data, cd)[1],
     "CDX-E-VERSION-MAJOR-UNSUPPORTED": major_unsupported,
     "CDX-E-VERSION-MINOR-UNSUPPORTED": minor_unsupported,
@@ -3368,6 +3412,10 @@ def confirm_clean(name, data, tolerated=frozenset()):
         return "clean case manifest has a malformed id"
     if manifest_timestamp_malformed(data, cd):
         return "clean case manifest has a timestamp that is not a string"
+    if _bound_reference_defects(data, cd):
+        return "clean case manifest has a malformed content, layout, access-control or asset index reference"
+    if lineage_malformed(data, cd):
+        return "clean case manifest has a malformed lineage"
     ctext = part_text(data, cdm, path)
     if ctext is None or has_duplicate_key(ctext):
         return "clean case content part is missing or has a duplicate key"
@@ -3447,7 +3495,7 @@ def confirm_clean(name, data, tolerated=frozenset()):
     if asset_path_unsafe(data, cd):
         return "clean case has an asset index with an unsafe path"
     if part_missing_bound(data, cd):
-        return "clean case is missing a hash-bound part (asset index, listed asset, or presentation layer)"
+        return "clean case is missing a hash-bound part (asset index, listed asset, presentation layer, or access-control file)"
     if asset_index_unusable(data, cd):
         return "clean case has an asset index that cannot be used to resolve the category"
     if asset_index_path_divergent(data, cd):
@@ -3466,6 +3514,8 @@ def confirm_clean(name, data, tolerated=frozenset()):
         return "clean case content references an asset that resolves to no registered asset"
     if presentation_hash_mismatch(data, cd):
         return "clean case presentation layer does not match its declared hash"
+    if access_control_hash_mismatch(data, cd):
+        return "clean case access-control file does not match its declared hash"
     if presentation_undeclared(data, cd):
         return "clean case ships a presentation file no manifest.presentation[] entry declares"
     if _presentation_reference_findings(data, cd):
@@ -3570,7 +3620,7 @@ def signature_problem(codes, disposition, data):
         only = found <= {SIGNATURE_CODES["policy-absent"]}
         return "expects a failure and names no finding, and no signature defect is present" if only else None
     tolerated = set() if passes else {SIGNATURE_CODES["policy-absent"]}
-    if {SIGNATURE_CODES["signer-unsatisfied"], "CDX-E-MANIFEST-ID-MALFORMED"} & set(codes):
+    if {SIGNATURE_CODES["signer-unsatisfied"], "CDX-E-MANIFEST-ID-MALFORMED", "CDX-E-MANIFEST-HASH-MALFORMED"} & set(codes):
         tolerated.add(SIGNATURE_CODES["none-valid"])
     extra = sorted(found - set(codes) - tolerated)
     return f"has a signature defect that the case does not expect: {extra}" if extra else None
@@ -3731,6 +3781,10 @@ CLEAN_GUARD_CASES = (
      "a manifest whose `id` is not a hash"),
     ("reject-manifest-modified-mistyped", "manifest has a timestamp that is not a string",
      "a manifest whose `modified` is null"),
+    ("reject-access-control-hash-malformed", "manifest has a malformed content, layout, access-control or asset index reference",
+     "an access-control reference whose `hash` is not a hash"),
+    ("warn-lineage-parent-malformed", "manifest has a malformed lineage",
+     "a lineage whose `parent` is not a hash"),
     ("reject-duplicate-json-keys", "content part is missing or has a duplicate key",
      "a duplicate key in the content part"),
     ("reject-content-unparseable", "content part is not valid JSON",
@@ -3838,6 +3892,8 @@ CLEAN_GUARD_CASES = (
      "content referencing an unregistered asset"),
     ("warn-presentation-hash-mismatch", "presentation layer does not match its declared hash",
      "a presentation layer whose bytes do not match its declared hash"),
+    ("warn-access-control-hash-mismatch", "access-control file does not match its declared hash",
+     "an access-control file whose bytes do not match its declared hash"),
     ("warn-presentation-undeclared", "ships a presentation file no manifest.presentation[] entry declares",
      "a presentation file no manifest entry declares"),
     ("warn-presentation-reference-dangling", "presentation targets a block id the content does not define",
@@ -4019,6 +4075,40 @@ MANIFEST_FIELD_PROBES = (
     ("id", "pending", None),
     ("id", "sha256:" + "a" * 64, None),
 )
+
+# (manifest members, expected code): references that a hash must bind, and lineages.
+MANIFEST_REFERENCE_PROBES = (
+    *(({"content": content}, "CDX-E-MANIFEST-REFERENCE-MALFORMED") for content in (
+        "content/document.json", None, {"hash": _PROBE_HASH}, {"path": 5, "hash": "garbage"})),
+    *(({"content": {"path": "content/document.json", **hashed}}, "CDX-E-MANIFEST-HASH-MALFORMED") for hashed in ({}, {"hash": 5}, {"hash": "garbage"})),
+    *(({"presentation": [layout]}, "CDX-E-MANIFEST-REFERENCE-MALFORMED") for layout in (
+        None, "a.json", {"path": "a.json", "hash": _PROBE_HASH}, {"type": 5, "path": "a.json", "hash": _PROBE_HASH},
+        {"type": "paginated", "hash": _PROBE_HASH}, {"type": "paginated", "path": None, "hash": "garbage"})),
+    *(({"presentation": [{"type": "paginated", "path": "a.json", **hashed}]}, "CDX-E-MANIFEST-HASH-MALFORMED")
+      for hashed in ({}, {"hash": None}, {"hash": "garbage"}, {"hash": "md5:" + "a" * 32})),
+    ({"presentation": [{"type": "paginated", "path": "a.json", "hash": _PROBE_HASH}]}, None),
+    ({"presentation": [{"type": "paginated", "path": "a.json", "hash": _PROBE_HASH}, {"type": "paginated", "path": "b.json"}]}, "CDX-E-MANIFEST-HASH-MALFORMED"),
+    ({"presentation": []}, None),
+    *(({"security": {"accessControl": ref}}, "CDX-E-MANIFEST-REFERENCE-MALFORMED")
+      for ref in ("a.json", [], {}, {"hash": _PROBE_HASH}, {"path": 5, "hash": _PROBE_HASH})),
+    *(({"security": {"accessControl": {"path": "a.json", **hashed}}}, "CDX-E-MANIFEST-HASH-MALFORMED")
+      for hashed in ({}, {"hash": 5}, {"hash": _PROBE_HASH[:-1]})),
+    ({"security": {"accessControl": {"path": "a.json", "hash": _PROBE_HASH, "compression": "none"}}}, None),
+    ({"security": {"accessControl": None}}, None),
+    ({"security": None}, None),
+    *(({"assets": {"images": category}}, "CDX-E-MANIFEST-REFERENCE-MALFORMED")
+      for category in ("x", None, {"hash": _PROBE_HASH}, {"index": 5, "hash": "garbage"})),
+    *(({"assets": {"images": {"index": "assets/images/index.json", **hashed}}}, "CDX-E-MANIFEST-HASH-MALFORMED") for hashed in ({}, {"hash": "garbage"})),
+    ({"assets": {"images": {"index": "assets/images/index.json", "hash": _PROBE_HASH}}}, None),
+    ({"assets": {"images": {"index": "assets/images/index.json", "hash": _PROBE_HASH}, "fonts": {"index": "assets/fonts/index.json"}}}, "CDX-E-MANIFEST-HASH-MALFORMED"),
+    *(({"assets": assets}, "CDX-E-MANIFEST-REFERENCE-MALFORMED") for assets in (None, [], 5)),
+    *(({"lineage": lineage}, "CDX-E-MANIFEST-LINEAGE-MALFORMED") for lineage in (
+        "x", [], {"parent": "pending"}, {"parent": ""}, {"parent": 5}, {"parent": _PROBE_HASH.upper()}, {"ancestors": [_PROBE_HASH, "garbage"]},
+        {"ancestors": _PROBE_HASH}, {"ancestors": None}, {"mergedFrom": [None]}, {"mergedFrom": {}})),
+    *(({"lineage": lineage}, None) for lineage in (
+        None, {}, {"parent": None, "ancestors": []}, {"parent": _PROBE_HASH, "ancestors": [_PROBE_HASH], "mergedFrom": [_PROBE_HASH]})),
+)
+MANIFEST_REFERENCE_CODES = ("CDX-E-MANIFEST-REFERENCE-MALFORMED", "CDX-E-MANIFEST-HASH-MALFORMED", "CDX-E-MANIFEST-LINEAGE-MALFORMED")
 MANIFEST_FIELD_CODES = ("CDX-E-MANIFEST-FIELD-MISSING", "CDX-E-MANIFEST-ID-MALFORMED", "CDX-E-MANIFEST-TIMESTAMP-MALFORMED")
 
 # (path in an asset index, whether Asset Embedding section 3.2 forbids it)
@@ -4690,6 +4780,11 @@ def selftest():
             got = [code for code in MANIFEST_FIELD_CODES if CONFIRMERS[code](data, parse_cd(data))]
             if got != ["CDX-E-MANIFEST-FIELD-MISSING"]:
                 failures.append(f"a manifest without {member} gave {got}")
+        for members, expected in MANIFEST_REFERENCE_PROBES:
+            data = _with_manifest_edit(lambda manifest: manifest.update(members))
+            got = [code for code in MANIFEST_REFERENCE_CODES if CONFIRMERS[code](data, parse_cd(data))]
+            if got != ([] if expected is None else [expected]):
+                failures.append(f"a manifest with {json.dumps(members)} gave {got}")
         for path, forbidden in ASSET_PATH_PROBES:
             for entry in ({"path": path}, {"path": "a.svg", "variants": [{"path": path}]}):
                 data = _edited("positive-asset-resolved", {"assets/images/index.json": lambda _: json.dumps({"assets": [entry]}).encode("utf-8")})

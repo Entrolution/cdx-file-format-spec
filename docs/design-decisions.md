@@ -1076,6 +1076,22 @@ This document records key design decisions made during the CDX format specificat
 
 ---
 
+## DD-049: A Malformed Lineage Is a Warning
+
+**Decision**: A reader warns in every state where an ID in `manifest.lineage` is not a content hash, where `ancestors` or `mergedFrom` is not an array, or where `lineage` is neither an object nor `null` (State Machine section 5.4.2).
+
+**The problem**: The manifest schema forbids such a `lineage`, and the specification did not say what a reader does with it.
+
+**Alternatives Considered**:
+1. Reject the document, as for a malformed `id` of the document itself
+2. Report nothing
+3. Report a warning (chosen)
+
+**Rationale**:
+- **The content of the document is intact.** For the same reason, a lineage that is proved to be false does not reject the document (State Machine section 5.4.3).
+
+---
+
 ## Open Questions
 
 ### OQ-001: Binary Variant

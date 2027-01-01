@@ -219,17 +219,20 @@ Asset manifest describing embedded resources.
     "images": {
       "count": 5,
       "totalSize": 1048576,
-      "index": "assets/images/index.json"
+      "index": "assets/images/index.json",
+      "hash": "sha256:..."
     },
     "fonts": {
       "count": 2,
       "totalSize": 65536,
-      "index": "assets/fonts/index.json"
+      "index": "assets/fonts/index.json",
+      "hash": "sha256:..."
     },
     "embeds": {
       "count": 1,
       "totalSize": 2048,
-      "index": "assets/embeds/index.json"
+      "index": "assets/embeds/index.json",
+      "hash": "sha256:..."
     }
   }
 }
@@ -350,6 +353,8 @@ Version history and document relationships. The manifest's `lineage` is the **au
 | `branch` | string | No | Branch identifier for parallel versions |
 | `mergedFrom` | array | No | Additional merge-parent document IDs (Provenance and Lineage section 3.4) |
 | `note` | string | No | Description of changes from parent |
+
+Each ID in `parent`, `ancestors` and `mergedFrom` MUST be a content hash (Document Hashing sections 3.1 and 3.2), and MUST NOT be `pending`.
 
 ### 4.14 `hashAlgorithm` (Optional)
 

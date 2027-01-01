@@ -99,6 +99,14 @@
       }
     },
     {
+      "name": "presentation-missing-hash",
+      "description": "A presentation entry that declares no hash fails closed.",
+      "manifest": "{\"cdx\":\"0.1\",\"id\":\"sha256:1111111111111111111111111111111111111111111111111111111111111111\",\"state\":\"frozen\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:2222222222222222222222222222222222222222222222222222222222222222\"},\"presentation\":[{\"type\":\"paginated\",\"path\":\"presentation/x.json\"}]}",
+      "expect": {
+        "code": "CDX-E-MANIFEST-HASH-MALFORMED"
+      }
+    },
+    {
       "name": "presentation-traversal-path",
       "description": "A presentation entry whose path escapes the archive root fails closed.",
       "manifest": "{\"cdx\":\"0.1\",\"id\":\"sha256:1111111111111111111111111111111111111111111111111111111111111111\",\"state\":\"frozen\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:2222222222222222222222222222222222222222222222222222222222222222\"},\"presentation\":[{\"type\":\"paginated\",\"path\":\"../evil.json\",\"hash\":\"sha256:3333333333333333333333333333333333333333333333333333333333333333\"}]}",

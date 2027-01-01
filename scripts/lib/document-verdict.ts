@@ -88,7 +88,7 @@
  */
 
 import { loadPart, hasEntry, type PartLoad } from './part-loader.js';
-import { isArchiveRelativePath, manifestPaths, extensionDataFiles, validateManifestCore, scanConfigFileReferences } from './manifest-projection.js';
+import { isArchiveRelativePath, malformedReferences, manifestPaths, extensionDataFiles, validateManifestCore, scanConfigFileReferences } from './manifest-projection.js';
 import {
   isPlainObject,
   CanonicalizationError,
@@ -150,12 +150,11 @@ export const CODE = {
   METADATA_TERM_MISSING: 'CDX-E-METADATA-TERM-MISSING',
   PART_MISSING_UNBOUND: 'CDX-E-PART-MISSING-UNBOUND',
   EXTENSION_DATA_PART_UNPARSEABLE: 'CDX-E-EXTENSION-DATA-PART-UNPARSEABLE',
-  // B1b-3b-2: the hash-BOUND parts. `PART_MISSING_BOUND` is shared with asset-index.ts,
-  // which reports it for an absent index or a listed-but-absent asset; here it covers an
-  // absent `manifest.presentation[]` layer, the other part the projection binds by hash.
   PART_MISSING_BOUND: 'CDX-E-PART-MISSING-BOUND',
   PRESENTATION_HASH_MISMATCH: 'CDX-E-PRESENTATION-HASH-MISMATCH',
   PRESENTATION_UNDECLARED: 'CDX-E-PRESENTATION-UNDECLARED',
+  ACCESS_CONTROL_HASH_MISMATCH: 'CDX-E-ACCESS-CONTROL-HASH-MISMATCH',
+  MANIFEST_LINEAGE_MALFORMED: 'CDX-E-MANIFEST-LINEAGE-MALFORMED',
   CONFIG_PART_MISSING: 'CDX-E-CONFIG-PART-MISSING',
   CONFIG_FILE_HASH_MISMATCH: 'CDX-E-CONFIG-FILE-HASH-MISMATCH',
   CONFIG_REFERENCE_UNBOUND: 'CDX-E-CONFIG-REFERENCE-UNBOUND',
@@ -227,6 +226,15 @@ function dublinCoreDefect(dublinCore: Record<string, unknown>): DublinCoreDefect
     (typeof creator === 'string' && creator !== '') ||
     (Array.isArray(creator) && creator.some((c) => typeof c === 'string' && c !== ''));
   return hasCreator ? null : 'missing-term';
+}
+
+/** Whether `lineage` is malformed (State Machine §5.4.2). */
+function lineageMalformed(lineage: unknown): boolean {
+  if (lineage === undefined || lineage === null) return false;
+  if (!isPlainObject(lineage)) return true;
+  const { parent = null, ancestors = [], mergedFrom = [] } = lineage;
+  return (parent !== null && !isValidContentHash(parent))
+    || [ancestors, mergedFrom].some((ids) => !Array.isArray(ids) || !ids.every(isValidContentHash));
 }
 
 export type { VerdictFinding };
@@ -373,6 +381,10 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
   const unsafePaths = new Set(declaredPaths.filter((ref) => !isArchiveRelativePath(ref)));
   if (unsafePaths.size > 0) add(CODE.MANIFEST_PATH_TRAVERSAL);
 
+  // --- Malformed references and lineage (§5.4.2) -----------------------------
+  for (const code of malformedReferences(manifest)) add(code);
+  if (lineageMalformed(manifest.lineage)) add(CODE.MANIFEST_LINEAGE_MALFORMED);
+
   // --- Extension support (§5.4.2) --------------------------------------------
   // An unsupported REQUIRED extension REJECTs; an unsupported OPTIONAL one is
   // IGNOREd. Classified FAIL-CLOSED: an entry counts as optional only when
@@ -518,7 +530,6 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
   // document hash nor in the manifest projection, so a missing target degrades a layer
   // rather than impugning integrity — WARNING in every state. The hash-BOUND references
   // (a presentation layer, an asset index) are a different row and arrive in B1b-3b-2.
-  // `security.encryption` is path-only too, and this reader does not support encryption.
   const collaboration = isPlainObject(manifest.collaboration) ? manifest.collaboration : undefined;
   const phantoms = isPlainObject(manifest.phantoms) ? manifest.phantoms : undefined;
   const security = isPlainObject(manifest.security) ? manifest.security : undefined;
@@ -533,9 +544,22 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
     collaboration?.changes,
     phantoms?.clusters,
     security?.signatures,
+    security?.encryption,
   ].filter((ref): ref is string => typeof ref === 'string' && !unsafePaths.has(ref));
   for (const ref of unboundRefs) {
     if (!hasEntry(archive.entries, ref)) add(CODE.PART_MISSING_UNBOUND);
+  }
+
+  // --- The access-control file: presence, parsing and hash (§5.4.2; Security Extension §9.9) ---
+  const accessControl = isPlainObject(security?.accessControl) ? security.accessControl : {};
+  if (typeof accessControl.path === 'string' && !unsafePaths.has(accessControl.path)) {
+    const part = load(accessControl.path);
+    if (part.status === 'absent' || (part.status === 'defect' && part.code === null)) {
+      add(CODE.PART_MISSING_BOUND);
+    } else if (part.status === 'ok' && isValidContentHash(accessControl.hash)) {
+      const actual = hashOrNull(algorithmOf(accessControl.hash), part.bytes);
+      if (actual !== null && actual !== accessControl.hash) add(CODE.ACCESS_CONTROL_HASH_MISMATCH);
+    }
   }
 
   // --- Asset categories: index load + the 05 §8.1 hash chain (§5.4.2) --------

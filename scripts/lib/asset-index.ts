@@ -48,6 +48,7 @@
 import { findEntry, hasEntry, type PartLoad } from './part-loader.js';
 import { inflateEntry, type ArchiveEntry } from './zip-reader.js';
 import { isOfDeclaredType } from './asset-type.js';
+import { assetCategoryDefect } from './manifest-projection.js';
 import {
   buildAssetMap,
   isPlainObject,
@@ -69,10 +70,7 @@ export const ASSET_CODE = {
   ASSET_TYPE_MISMATCH: 'CDX-E-ASSET-TYPE-MISMATCH',
   ASSET_INDEX_PATH_DIVERGENT: 'CDX-E-ASSET-INDEX-PATH-DIVERGENT',
   ASSET_PATH_TRAVERSAL: 'CDX-E-ASSET-PATH-TRAVERSAL',
-  // A malformed `manifest.assets` declaration is a mistyped required manifest field
-  // (§5.4.2), which these two published codes already name — `assetCategory` requires
-  // {count, totalSize, index, hash}, and manifest-projection throws exactly these for the
-  // same input. Reused rather than re-minted so one defect keeps one code across layers.
+  // For a malformed `manifest.assets` declaration (§5.4.2).
   MANIFEST_HASH_MALFORMED: 'CDX-E-MANIFEST-HASH-MALFORMED',
   MANIFEST_REFERENCE_MALFORMED: 'CDX-E-MANIFEST-REFERENCE-MALFORMED',
 } as const;
@@ -150,10 +148,6 @@ export function verifyAssetIndexes(
 
   const assets = manifest.assets;
   if (assets !== undefined && !isPlainObject(assets)) {
-    // A PRESENT-but-mistyped `assets` block. Reported here because nothing else does: the
-    // document layer never runs projectManifest (the reference adapter composes the archive
-    // and document verdicts only), so without this the mistyped required field is silently
-    // dropped while §5.4.2 rejects it.
     findings.push({
       code: ASSET_CODE.MANIFEST_REFERENCE_MALFORMED,
       where: 'manifest.assets',
@@ -191,6 +185,11 @@ export function verifyAssetIndexes(
         detail: `manifest.assets["${category}"].index is "${declared.index}" but 05 section 3.1 requires it to equal the derived index path "${indexPath}"`,
       });
     }
+
+    // Not a reason to skip the category: its index is read from the derived path.
+    const at = `manifest.assets["${category}"]`;
+    const defect = assetCategoryDefect(at, declared);
+    if (defect !== undefined) findings.push({ ...defect, where: at });
 
     const index = load(indexPath);
     if (index.status === 'absent') {
@@ -241,23 +240,6 @@ export function verifyAssetIndexes(
           detail: `asset index for category "${category}" hashes to ${actual}, not the declared ${declaredIndexHash}`,
         });
       }
-    } else {
-      // NO SILENT ESCAPE. Without this arm a category declaring a malformed hash, no hash at
-      // all, or a non-object body simply skipped the comparison and the document loaded
-      // clean — a one-character manifest edit disabling the anchor for the entire category's
-      // tamper-evidence (05 §3.1, §8.1 step 3), which is the opposite of what hash-pinning
-      // the index is for. `assetCategory` requires {count, totalSize, index, hash}
-      // (manifest.schema.json), so this is §5.4.2's mistyped-required-field row, and it is
-      // reported under the codes manifest-projection already throws for the same input.
-      // NOT marked unresolvable: the index's CONTENTS are intact, so the asset map and the
-      // document-ID basis are both still determinate. What is missing is the BINDING.
-      findings.push({
-        code: isPlainObject(declared) ? ASSET_CODE.MANIFEST_HASH_MALFORMED : ASSET_CODE.MANIFEST_REFERENCE_MALFORMED,
-        where: `manifest.assets["${category}"]`,
-        detail: isPlainObject(declared)
-          ? `asset category "${category}" declares no well-formed index hash, so its index is bound by nothing`
-          : `manifest.assets["${category}"] is not an object`,
-      });
     }
 
     if (!isPlainObject(index.value) || !Array.isArray(index.value.assets)) {

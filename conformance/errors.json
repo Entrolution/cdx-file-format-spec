@@ -1,7 +1,7 @@
 {
   "normative": false,
   "$comment": "NON-NORMATIVE. This vocabulary is a conformance-suite diagnostic aid, not part of the CDX specification. The specification mandates DISPOSITIONS (State Machine section 5.4) and lineage OUTCOMES (Provenance and Lineage section 3.3) \u2014 never error identifiers. A conforming implementation is free to use its own internal errors and map them to these codes in its conformance adapter; it is never required to adopt this vocabulary. A code sharpens a failure report and is never by itself the pass criterion for a MUST \u2014 the normative assertion is the `disposition` each entry records.",
-  "version": "0.26",
+  "version": "0.27",
   "specVersion": "0.1",
   "compatibilityPolicy": {
     "summary": "Codes are append-only and permanently stable once published.",
@@ -31,13 +31,13 @@
       "summary": "A declared content hash is absent, or is not a well-formed `algorithm:hexdigest`.",
       "clause": "Security Extension section 9.7",
       "disposition": "REJECT",
-      "dispositionClause": "State Machine section 5.4.2 (manifest absent, unparseable, or missing or mistyping a required field)"
+      "dispositionClause": "State Machine section 5.4.2 (a `content`, an entry of `presentation`, a category of `assets` or a non-null `security.accessControl` in the manifest)"
     },
     "CDX-E-MANIFEST-REFERENCE-MALFORMED": {
-      "summary": "A declared file reference is not a well-formed `{path, hash}` object (not an object, or a missing/non-string path).",
+      "summary": "A declared file reference is not a well-formed `{path, hash}` object (not an object, a missing/non-string path, or a missing/non-string `type` in an entry of `presentation`).",
       "clause": "Security Extension section 9.9",
       "disposition": "REJECT",
-      "dispositionClause": "State Machine section 5.4.2 (manifest absent, unparseable, or missing or mistyping a required field)",
+      "dispositionClause": "State Machine section 5.4.2 (a `content`, an entry of `presentation`, a category of `assets` or a non-null `security.accessControl` in the manifest)",
       "note": "Distinct from CDX-E-MANIFEST-HASH-MALFORMED: the defect is the shape of the reference, not the hash value. ALSO emitted for a MISTYPED `metadata` object or `metadata.dublinCore` path: both are required manifest fields (Manifest section 4.11), so a present-but-wrong-typed one is State Machine section 5.4.2's \"manifest ... missing or mistyping a required field\" REJECT. That reference is a bare relative-path string rather than a `{path, hash}` object, so the summary's shape does not describe it; the defect CLASS is the same — a manifest reference that cannot be interpreted — which is why this code is reused rather than a new one minted, the append-only policy forbidding a code from being re-pointed but not from covering a further instance of its own class."
     },
     "CDX-E-MANIFEST-PATH-TRAVERSAL": {
@@ -59,6 +59,13 @@
       "disposition": "REJECT",
       "dispositionClause": "State Machine section 5.4.2 (with an `id` that Manifest section 4.2 forbids)",
       "note": "An absent `id` is CDX-E-MANIFEST-FIELD-MISSING."
+    },
+    "CDX-E-MANIFEST-LINEAGE-MALFORMED": {
+      "summary": "`manifest.lineage` is neither an object nor null, its `ancestors` or `mergedFrom` is not an array, or one of its IDs is not a well-formed content hash: `parent`, unless it is null, or an entry of `ancestors` or `mergedFrom`.",
+      "clause": "Manifest section 4.13; Document Hashing sections 3.1, 3.2",
+      "disposition": "WARNING",
+      "dispositionClause": "State Machine section 5.4.2 (A `lineage` in the manifest that is neither an object nor `null`)",
+      "note": "Found in the manifest alone. The codes that start with `CDX-E-LINEAGE-` are for a chain that a verifier resolves."
     },
     "CDX-E-MANIFEST-TIMESTAMP-MALFORMED": {
       "summary": "`manifest.created` or `manifest.modified` is not a string.",
@@ -400,7 +407,7 @@
       "disposition": "WARNING",
       "frozenDisposition": "INTEGRITY-ERROR",
       "dispositionClause": "State Machine section 5.4.2 (File `hash` or document-ID mismatch).",
-      "note": "This code covers `content.hash` alone. The asset-index, asset, presentation-file and config-side-file hashes have codes of their own (CDX-E-ASSET-INDEX-HASH-MISMATCH, CDX-E-ASSET-HASH-MISMATCH, CDX-E-PRESENTATION-HASH-MISMATCH, CDX-E-CONFIG-FILE-HASH-MISMATCH)."
+      "note": "This code covers `content.hash` alone. The asset-index, asset, presentation-file, access-control-file and config-side-file hashes have codes of their own (CDX-E-ASSET-INDEX-HASH-MISMATCH, CDX-E-ASSET-HASH-MISMATCH, CDX-E-PRESENTATION-HASH-MISMATCH, CDX-E-ACCESS-CONTROL-HASH-MISMATCH, CDX-E-CONFIG-FILE-HASH-MISMATCH)."
     },
     "CDX-E-DOCUMENT-ID-MISMATCH": {
       "summary": "The declared `manifest.id` is not the ID of the document: it differs from the ID recomputed from the canonical content (Document Hashing section 4), or it is still `pending` in a `review`, `frozen` or `published` document (section 7.2).",
@@ -450,14 +457,14 @@
       "note": "The part still parses, so the document ID remains computable and is verified normally — a missing term lowers metadata quality without making the identity indeterminate. Only `title` and `creator` are required; every other Dublin Core term is optional (Metadata section 3.3)."
     },
     "CDX-E-PART-MISSING-UNBOUND": {
-      "summary": "A manifest reference that carries a path but NO hash names an archive entry that does not exist — the provenance record, a `metadata.jsonld` side file, a collaboration comments or changes file, the phantom clusters file, or the signatures file.",
+      "summary": "A manifest reference that carries a path but NO hash names an archive entry that does not exist — the provenance record, a `metadata.jsonld` side file, a collaboration comments or changes file, the phantom clusters file, the signatures file, the encryption metadata file, or a custom metadata file.",
       "clause": "Security Extension section 9.8; State Machine section 5.4.2",
       "disposition": "WARNING",
       "dispositionClause": "State Machine section 5.4.2 (Missing a referenced part outside the document hash and manifest projection — WARNING in every state).",
-      "note": "STATE-INVARIANT: WARNING in draft, review, frozen and published alike. A path-only reference binds nothing — the target is in neither the document hash nor the manifest projection (extensions overview, Integrity Status of Extension Data) — so its absence degrades a layer and cannot signal tampering. This is deliberately NOT the hash-BOUND missing-part row (a declared presentation layer, an asset index), which is INTEGRITY-ERROR when frozen. A part that is present but unparseable is CDX-E-EXTENSION-DATA-PART-UNPARSEABLE, not this code. A frozen or published document whose signatures file is missing has no signature either, which is CDX-E-SIGNATURE-NONE-VALID. A missing `security.encryption` file is not covered. Per State Machine section 5.4.2 note 5, an encrypted part mapped to a stored `.enc` entry satisfies presence and MUST NOT fire this code."
+      "note": "STATE-INVARIANT: WARNING in draft, review, frozen and published alike. A path-only reference binds nothing — the target is in neither the document hash nor the manifest projection (extensions overview, Integrity Status of Extension Data) — so its absence degrades a layer and cannot signal tampering. This is deliberately NOT the hash-BOUND missing-part row (a declared presentation layer, an asset index), which is INTEGRITY-ERROR when frozen. A part that is present but unparseable is CDX-E-EXTENSION-DATA-PART-UNPARSEABLE, not this code. A frozen or published document whose signatures file is missing has no signature either, which is CDX-E-SIGNATURE-NONE-VALID. Per State Machine section 5.4.2 note 5, an encrypted part mapped to a stored `.enc` entry satisfies presence and MUST NOT fire this code."
     },
     "CDX-E-EXTENSION-DATA-PART-UNPARSEABLE": {
-      "summary": "An out-of-hash extension data part — a collaboration comments or changes file, a phantom clusters file, form data, the core annotations file, or the signatures file — is present but is not well-formed JSON.",
+      "summary": "An out-of-hash extension data part — a collaboration comments or changes file, a phantom clusters file, form data, the core annotations file, the signatures file, the encryption metadata file, or any other file that CDX-E-PART-MISSING-UNBOUND covers — is present but is not well-formed JSON.",
       "clause": "Extensions overview (Integrity Status of Extension Data, Out-of-hash version skew); State Machine sections 5.4.2, 5.4.3",
       "disposition": "WARNING",
       "dispositionClause": "State Machine section 5.4.2 (Missing or unparseable out-of-hash extension data part — WARNING in every state).",
@@ -557,7 +564,7 @@
       "note": "STATE-INVARIANT, and a container-layer physical-corruption check that applies regardless of the entry's logical layer \u2014 the same framing section 5.4.2 gives the CRC-32 row. Distinct from CDX-E-ARCHIVE-CRC-MISMATCH, which requires bytes that DID decode and whose checksum then differed; here no checksum could be computed at all, so reporting a mismatch would misdescribe what happened. Distinct from CDX-E-ARCHIVE-UNREADABLE, whose published summary is scoped to the ARCHIVE structure (a missing End Of Central Directory record, a malformed central directory) and cannot be widened under the append-only policy. Nothing else in the reader owns this case: the local-header/central-directory cross-check compares names and existence only, and the decompression bound reads DECLARED sizes, so before this code such an entry reported clean."
     },
     "CDX-E-PART-MISSING-BOUND": {
-      "summary": "A part the manifest references AND binds by hash cannot be obtained — absent from the archive, or present but unloadable: a declared `presentation[]` layer, an asset category's index file, or an asset the index lists.",
+      "summary": "A part the manifest references AND binds by hash cannot be obtained — absent from the archive, or present but unloadable: a declared `presentation[]` layer, the access-control file, an asset category's index file, or an asset the index lists.",
       "clause": "State Machine section 5.4.2; Asset Embedding sections 3.1, 11.1; Presentation Layers section 12",
       "disposition": "WARNING",
       "frozenDisposition": "INTEGRITY-ERROR",
@@ -660,7 +667,7 @@
       "disposition": "WARNING",
       "frozenDisposition": "INTEGRITY-ERROR",
       "dispositionClause": "State Machine section 5.4.2 (Missing or unparseable referenced part bound by the document hash or manifest projection), which the erratum below settled as the governing row.",
-      "note": "CLASSIFICATION SETTLED BY ERRATUM. The out-of-hash row formerly gave \"a PATH-ONLY semantic/academic side file (bibliography, glossary, numbering)\" as an example, contradicting its own qualifier: semantic.schema.json and academic.schema.json declare these references as a `fileReference` with `required: [path, hash]` and `additionalProperties: false`, and collectConfigFileReferences binds every such `{path, hash}` into the manifest projection (Security Extension section 9.7 — whose own schema says the binding exists to attest \"academic numbering, semantic bibliography/glossary\"), so a conformant declaration is never path-only. The erratum removed those examples from the out-of-hash row and stated that the hash-bound row governs. The two rows agree in draft and review, and differ on a frozen or published document. This remains a separate code from CDX-E-PART-MISSING-BOUND, whose published summary enumerates a `presentation[]` layer, an asset index and an indexed asset rather than a config-slot side file."
+      "note": "CLASSIFICATION SETTLED BY ERRATUM. The out-of-hash row formerly gave \"a PATH-ONLY semantic/academic side file (bibliography, glossary, numbering)\" as an example, contradicting its own qualifier: semantic.schema.json and academic.schema.json declare these references as a `fileReference` with `required: [path, hash]` and `additionalProperties: false`, and collectConfigFileReferences binds every such `{path, hash}` into the manifest projection (Security Extension section 9.7 — whose own schema says the binding exists to attest \"academic numbering, semantic bibliography/glossary\"), so a conformant declaration is never path-only. The erratum removed those examples from the out-of-hash row and stated that the hash-bound row governs. The two rows agree in draft and review, and differ on a frozen or published document. This remains a separate code from CDX-E-PART-MISSING-BOUND, whose published summary does not name a config-slot side file."
     },
     "CDX-E-CONFIG-FILE-HASH-MISMATCH": {
       "summary": "A `{path, hash}` side file declared in an extension config slot does not match the hash declared for it.",
@@ -669,6 +676,14 @@
       "frozenDisposition": "INTEGRITY-ERROR",
       "dispositionClause": "State Machine section 5.4.2 (File `hash` or document-ID mismatch).",
       "note": "Separate from CDX-E-FILE-HASH-MISMATCH for the same append-only reason as CDX-E-PRESENTATION-HASH-MISMATCH: that code's published summary names `manifest.content.hash` specifically. Unlike CDX-E-CONFIG-PART-MISSING, this code's ROW is not contested — the file declares a hash, so comparing it against the stored bytes is the file-hash row on either reading of where the missing-file case belongs."
+    },
+    "CDX-E-ACCESS-CONTROL-HASH-MISMATCH": {
+      "summary": "The access-control file does not match the `hash` that `manifest.security.accessControl` declares for it.",
+      "clause": "Document Hashing section 6.3; Security Extension section 9.9; State Machine section 5.4.2",
+      "disposition": "WARNING",
+      "frozenDisposition": "INTEGRITY-ERROR",
+      "dispositionClause": "State Machine section 5.4.2 (File `hash` or document-ID mismatch).",
+      "note": "A missing or unparseable access-control file is CDX-E-PART-MISSING-BOUND."
     },
     "CDX-E-CONFIG-REFERENCE-UNBOUND": {
       "summary": "A member of an extension config slot declares a `hash` but forms no `{path, hash}` reference, so the hash binds nothing: a missing or non-string path, a hash that is not a well-formed `algorithm:hexdigest`, or a member beyond `path` and `hash`.",
