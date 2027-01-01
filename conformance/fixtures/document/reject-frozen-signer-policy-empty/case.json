@@ -1,14 +1,12 @@
 {
-  "description": "The signer policy requires no signer. Such a manifest has no projection, so no signature covers it.",
+  "description": "The signer policy of a frozen document requires no signer. Such a manifest has no projection, so no signature covers it.",
   "layer": "document",
   "requires": [
     "container",
     "document",
-    "ext:security",
-    "did:key",
-    "trust:pins"
+    "ext:security"
   ],
-  "clause": "Security Extension section 9.7",
+  "clause": "Security Extension sections 3.12, 9.7; State Machine section 5.4.2",
   "recipe": {
     "entries": [
       {
@@ -31,14 +29,14 @@
   },
   "expect": {
     "documentDisposition": {
-      "atLeast": "INTEGRITY-ERROR",
+      "atLeast": "REJECT",
       "atMost": "REJECT"
     },
-    "findings": [],
-    "signatures": [
+    "findings": [
       {
-        "id": "sig-1",
-        "state": "invalid"
+        "code": "CDX-E-MANIFEST-REQUIRED-SIGNER-SET-INVALID",
+        "atLeast": "REJECT",
+        "atMost": "REJECT"
       }
     ]
   }

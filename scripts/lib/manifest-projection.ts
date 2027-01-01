@@ -67,6 +67,7 @@ import {
   MAX_CANONICALIZATION_DEPTH,
   isPlainObject,
   isValidContentHash,
+  normalizePath,
   CanonicalizationError,
 } from './canonicalize.js';
 import { CONFIG_SLOTS } from './config-slots.js';
@@ -74,8 +75,8 @@ import type { RequiredSigner } from './signature-set.js';
 
 /** Semantic-version pattern for `cdx` and extension/presentation versions. */
 const VERSION_PATTERN = /^\d+\.\d+$/;
-/** The four presentation part types (mirrors manifest.schema presentationReference.type). */
-const PRESENTATION_TYPES = new Set(['paginated', 'continuous', 'responsive', 'precise']);
+/** The presentation types (Presentation Layers §13.3; mirrors manifest.schema presentationReference.type). */
+export const PRESENTATION_TYPES: ReadonlySet<string> = new Set(['paginated', 'continuous', 'responsive', 'precise']);
 /** Zip-Slip-safe archive-relative path (mirrors anchor.schema relativePath). */
 const RELATIVE_PATH = /^(?!\.\.?(?:\/|$))(?!.*\/\.\.?(?:\/|$))[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/;
 
@@ -114,28 +115,14 @@ function byJcs(a: unknown, b: unknown): number {
  */
 const REQUIRED_SIGNER_KINDS = ['did', 'x5tS256', 'jkt'] as const;
 
-/**
- * Validate and project one required-signer entry. An entry MUST carry exactly
- * one identity kind (`did` | `x5tS256` | `jkt`) holding a non-empty string and
- * no other member — any other shape fails closed here rather than being bound
- * into a signature. The verifier matches each kind against the corresponding
- * credential path only, so the kind discriminator also prevents cross-path
- * confusion (e.g. a WebAuthn key satisfying a keyId slot).
- */
+/** Validate and project one required-signer entry (Security Extension §3.12). */
 function projectRequiredSigner(entry: unknown): Record<string, unknown> {
-  if (!isPlainObject(entry)) {
-    throw new CanonicalizationError('each requiredSigners entry must be an object');
+  const members = isPlainObject(entry) ? Object.entries(entry) : [];
+  const kind = REQUIRED_SIGNER_KINDS.find((k) => k === members[0]?.[0]);
+  if (kind === undefined || members.length !== 1) {
+    throw new CanonicalizationError(`each requiredSigners entry must be an object with exactly one of: ${REQUIRED_SIGNER_KINDS.join(', ')}`, 'CDX-E-MANIFEST-REQUIRED-SIGNER-KIND-AMBIGUOUS');
   }
-  const present = REQUIRED_SIGNER_KINDS.filter((k) => entry[k] !== undefined);
-  if (present.length !== 1) {
-    throw new CanonicalizationError(`each requiredSigners entry must carry exactly one of: ${REQUIRED_SIGNER_KINDS.join(', ')}`, 'CDX-E-MANIFEST-REQUIRED-SIGNER-KIND-AMBIGUOUS');
-  }
-  const keys = Object.keys(entry);
-  if (keys.length !== 1) {
-    throw new CanonicalizationError(`a requiredSigners entry must have no members beyond its identity kind (found: ${keys.join(', ')})`);
-  }
-  const kind = present[0];
-  const value = entry[kind];
+  const [[, value]] = members;
   if (typeof value !== 'string' || !REQUIRED_SIGNER_PATTERNS[kind].test(value)) {
     throw new CanonicalizationError(`requiredSigners ${kind} is malformed for its identity kind`, 'CDX-E-MANIFEST-REQUIRED-SIGNER-ID-MALFORMED');
   }
@@ -144,12 +131,9 @@ function projectRequiredSigner(entry: unknown): Record<string, unknown> {
 
 /** The projected form of a declared `manifest.signaturePolicy` (Security Extension section 9.7). */
 export function projectSignaturePolicy(policy: unknown): { requiredSigners: RequiredSigner[] } {
-  if (!isPlainObject(policy)) {
-    throw new CanonicalizationError('manifest.signaturePolicy must be an object');
-  }
-  const required = policy.requiredSigners;
-  if (!Array.isArray(required) || required.length === 0) {
-    throw new CanonicalizationError('manifest.signaturePolicy.requiredSigners must be a non-empty array', 'CDX-E-MANIFEST-REQUIRED-SIGNER-SET-INVALID');
+  const required = memberOf(policy, 'requiredSigners');
+  if (!Array.isArray(required) || required.length === 0 || Object.keys(policy as object).length !== 1) {
+    throw new CanonicalizationError('manifest.signaturePolicy must have exactly the member requiredSigners, a non-empty array', 'CDX-E-MANIFEST-REQUIRED-SIGNER-SET-INVALID');
   }
   const items = required.map((entry) => projectRequiredSigner(entry));
   items.sort(byJcs);
@@ -234,13 +218,67 @@ function boundReference(at: string, ref: unknown, kind: ReferenceKind): { path: 
   return { path: path as string, hash: memberOf(ref, 'hash') as string };
 }
 
-/** The defects of the `presentation[]` entries and of `security.accessControl` (State Machine §5.4.2). */
+const listOf = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+const hasRepeat = (values: string[]): boolean => new Set(values).size < values.length;
+
+/** The defects of `presentation`, of its entries and of `security.accessControl` (State Machine §5.4.2). */
 export function malformedReferences(manifest: Record<string, unknown>): string[] {
-  const entries = Array.isArray(manifest.presentation) ? manifest.presentation : [];
+  const { presentation } = manifest;
   const accessControl = memberOf(manifest.security, 'accessControl') ?? undefined;
-  const defects = entries.map((entry, i) => referenceDefect(`manifest.presentation[${i}]`, entry, LAYOUT));
+  const defects = listOf(presentation).map((entry, i) => referenceDefect(`manifest.presentation[${i}]`, entry, LAYOUT));
+  if (presentation !== undefined && !Array.isArray(presentation)) {
+    defects.push({ code: 'CDX-E-MANIFEST-REFERENCE-MALFORMED', detail: 'manifest.presentation is not an array' });
+  }
   if (accessControl !== undefined) defects.push(referenceDefect('manifest.security.accessControl', accessControl, FILE));
   return defects.flatMap((defect) => (defect === undefined ? [] : [defect.code]));
+}
+
+interface ExtensionDeclaration { id: string; version: string; required: boolean; config?: unknown }
+const isExtensionDeclaration = (v: unknown): v is ExtensionDeclaration =>
+  isPlainObject(v) && typeof v.id === 'string' && typeof v.version === 'string' && typeof v.required === 'boolean';
+const layoutKey = (entry: unknown): string => JSON.stringify(['type', 'path', 'hash'].map((member) => memberOf(entry, member)));
+
+/** The defects of `extensions`, and those of `presentation` that `malformedReferences` leaves out (State Machine §5.4.2). */
+export function declarationDefects(manifest: Record<string, unknown>): string[] {
+  const { extensions = [], presentation } = manifest;
+  const ids = listOf(extensions).map((entry) => memberOf(entry, 'id')).filter((id) => typeof id === 'string');
+  const layouts = listOf(presentation);
+  const wellFormed = layouts.filter((entry) => referenceDefect('', entry, LAYOUT) === undefined);
+  const found: Array<[boolean, string]> = [
+    [!Array.isArray(extensions) || !extensions.every(isExtensionDeclaration), 'CDX-E-MANIFEST-EXTENSION-MALFORMED'],
+    [hasRepeat(ids), 'CDX-E-MANIFEST-EXTENSION-DUPLICATE'],
+    [hasRepeat(wellFormed.map(layoutKey)), 'CDX-E-MANIFEST-PRESENTATION-DUPLICATE'],
+    [layouts.some((entry) => hasUnknownType(entry)), 'CDX-E-MANIFEST-PRESENTATION-TYPE-UNKNOWN'],
+    [layouts.filter((entry) => memberOf(entry, 'default') === true).length > 1, 'CDX-E-MANIFEST-PRESENTATION-DEFAULT-AMBIGUOUS'],
+  ];
+  return found.flatMap(([present, code]) => (present ? [code] : []));
+}
+
+function hasUnknownType(entry: unknown): boolean {
+  const type = memberOf(entry, 'type');
+  return typeof type === 'string' && !PRESENTATION_TYPES.has(type);
+}
+
+/**
+ * Whether the manifest declares one path with two different hashes, given the config-slot references in it (State Machine §5.4.2).
+ * A category's `index` counts as the normalized path, because Asset Embedding §3.1 compares it in that form.
+ */
+export function hasHashConflict(manifest: Record<string, unknown>, config: ConfigReferenceScan['byPath']): boolean {
+  const assets = isPlainObject(manifest.assets) ? Object.values(manifest.assets) : [];
+  const references = [
+    ...[manifest.content, ...listOf(manifest.presentation), memberOf(manifest.security, 'accessControl')].map((ref) => [memberOf(ref, FILE.path), ref]),
+    ...assets.map((category) => {
+      const index = memberOf(category, ASSET_CATEGORY.path);
+      return [typeof index === 'string' ? normalizePath(index) : undefined, category];
+    }),
+  ];
+  const declared = new Map([...config].map(([path, hashes]) => [path, new Set(hashes)]));
+  for (const [path, ref] of references) {
+    const hash = memberOf(ref, 'hash');
+    if (typeof path !== 'string' || !isArchiveRelativePath(path) || !isValidContentHash(hash)) continue;
+    declared.set(path, (declared.get(path) ?? new Set()).add(hash));
+  }
+  return [...declared.values()].some((hashes) => hashes.size > 1);
 }
 
 /** The extension data files the manifest names, each with the extension it belongs to. */
@@ -269,8 +307,6 @@ export type ConfigReferenceDefect = {
   | { kind: 'unbound' }
   /** A `{path, hash}` reference whose path is not a valid archive-relative path. */
   | { kind: 'invalid-path'; path: string }
-  /** A path already declared with a different hash. */
-  | { kind: 'conflict'; path: string }
 );
 
 export interface ConfigReferenceScan {
@@ -286,7 +322,7 @@ export interface ConfigReferenceScan {
  * `unbound` is keyed on `hash`, never on `path`: an advisory member may name a file.
  */
 export function scanConfigFileReferences(manifest: Record<string, unknown>): ConfigReferenceScan {
-  const byPath = new Map<string, string[]>();
+  const byPath = new Map<string, Set<string>>();
   const defects: ConfigReferenceDefect[] = [];
   // An explicit stack: recursion overflows on a deeply nested slot.
   const stack = Object.keys(CONFIG_SLOTS).map((slot) => ({ at: slot, v: manifest[slot], top: true })).reverse();
@@ -300,13 +336,7 @@ export function scanConfigFileReferences(manifest: Record<string, unknown>): Con
         defects.push({ at, kind: 'invalid-path', path: v.path });
         continue;
       }
-      const existing = byPath.get(v.path);
-      if (existing === undefined) {
-        byPath.set(v.path, [v.hash]);
-      } else if (!existing.includes(v.hash)) {
-        existing.push(v.hash);
-        defects.push({ at, kind: 'conflict', path: v.path });
-      }
+      byPath.set(v.path, (byPath.get(v.path) ?? new Set()).add(v.hash));
       continue; // a file reference's members are scalars; nothing to descend into
     }
     if (Array.isArray(v)) {
@@ -316,7 +346,7 @@ export function scanConfigFileReferences(manifest: Record<string, unknown>): Con
       for (const key of Object.keys(v).reverse()) push(key, v[key]);
     }
   }
-  return { byPath, defects };
+  return { byPath: new Map([...byPath].map(([path, hashes]) => [path, [...hashes]])), defects };
 }
 
 /**
@@ -332,12 +362,13 @@ export function collectConfigFileReferences(manifest: Record<string, unknown>): 
     if (defect.kind === 'invalid-path') {
       throw new CanonicalizationError(`config file path "${defect.path}" is not a valid archive-relative path`, 'CDX-E-MANIFEST-PATH-TRAVERSAL');
     }
-    if (defect.kind === 'conflict') {
-      throw new CanonicalizationError(`config file "${defect.path}" is declared with conflicting hashes`, 'CDX-E-MANIFEST-REFERENCE-HASH-CONFLICT');
-    }
   }
-
-  const items = [...byPath.entries()].map(([path, [hash]]) => ({ path, hash }));
+  const items = [...byPath.entries()].map(([path, [hash, ...others]]) => {
+    if (others.length > 0) {
+      throw new CanonicalizationError(`config file "${path}" is declared with conflicting hashes`, 'CDX-E-MANIFEST-REFERENCE-HASH-CONFLICT');
+    }
+    return { path, hash };
+  });
   items.sort(byJcs);
   return items;
 }
@@ -450,26 +481,26 @@ export function projectManifest(manifestText: string): Record<string, unknown> {
   // coordinates, so a declared precise layout's appearance is attested here (the
   // optional `scope.layouts` mechanism remains available for finer per-layout
   // attestation). The array is author-ordered, so it is sorted by JCS to a
-  // canonical order; the default-selection is bound as a flag present only on the
-  // default entry (no default-value materialization).
-  const presentation = manifest.presentation;
-  if (Array.isArray(presentation) && presentation.length > 0) {
+  // canonical order; the default-selection is bound as a flag present only on an
+  // entry marked as the default (no default-value materialization).
+  const { presentation = [] } = manifest;
+  if (!Array.isArray(presentation)) {
+    throw new CanonicalizationError('manifest.presentation must be an array', 'CDX-E-MANIFEST-REFERENCE-MALFORMED');
+  }
+  if (presentation.length > 0) {
     const items = presentation.map((entry, i) => {
       const type = memberOf(entry, 'type');
-      if (typeof type === 'string' && !PRESENTATION_TYPES.has(type)) {
-        throw new CanonicalizationError(`manifest.presentation[${i}].type "${type}" is not one of: ${[...PRESENTATION_TYPES].join(', ')}`, 'CDX-E-MANIFEST-PRESENTATION-TYPE-UNKNOWN');
+      if (hasUnknownType(entry)) {
+        throw new CanonicalizationError(`manifest.presentation[${i}].type "${String(type)}" is not one of: ${[...PRESENTATION_TYPES].join(', ')}`, 'CDX-E-MANIFEST-PRESENTATION-TYPE-UNKNOWN');
       }
       const projected: Record<string, unknown> = { type, ...boundReference(`manifest.presentation[${i}]`, entry, LAYOUT) };
       if (memberOf(entry, 'default') === true) projected.default = true;
       return projected;
     });
-    items.sort(byJcs);
-    for (let i = 1; i < items.length; i++) {
-      if (jcsOf(items[i]) === jcsOf(items[i - 1])) {
-        throw new CanonicalizationError('duplicate manifest.presentation[] entry');
-      }
+    if (hasRepeat(items.map(layoutKey))) {
+      throw new CanonicalizationError('duplicate manifest.presentation[] entry', 'CDX-E-MANIFEST-PRESENTATION-DUPLICATE');
     }
-    projection.presentation = items;
+    projection.presentation = items.sort(byJcs);
   }
 
   // --- extensions[] (optional) — the required-extension set -------------------
@@ -477,12 +508,15 @@ export function projectManifest(manifestText: string): Record<string, unknown> {
   // extension: a required extension's configuration can change how the document
   // is interpreted, so it is part of what a signature must attest; a
   // non-required extension's config is advisory and left out.
-  const extensions = manifest.extensions;
-  if (Array.isArray(extensions) && extensions.length > 0) {
+  const { extensions = [] } = manifest;
+  if (!Array.isArray(extensions)) {
+    throw new CanonicalizationError('manifest.extensions must be an array', 'CDX-E-MANIFEST-EXTENSION-MALFORMED');
+  }
+  if (extensions.length > 0) {
     const seen = new Set<string>();
-    const items = extensions.map((entry) => {
-      if (!isPlainObject(entry) || typeof entry.id !== 'string' || typeof entry.version !== 'string' || typeof entry.required !== 'boolean') {
-        throw new CanonicalizationError('each manifest.extensions[] entry must have a string id, string version and boolean required');
+    const items = extensions.map((entry: unknown) => {
+      if (!isExtensionDeclaration(entry)) {
+        throw new CanonicalizationError('each manifest.extensions[] entry must have a string id, string version and boolean required', 'CDX-E-MANIFEST-EXTENSION-MALFORMED');
       }
       if (seen.has(entry.id)) {
         throw new CanonicalizationError(`duplicate extension id "${entry.id}"`, 'CDX-E-MANIFEST-EXTENSION-DUPLICATE');
@@ -524,7 +558,7 @@ export function projectManifest(manifestText: string): Record<string, unknown> {
   // is forbidden, so "absent policy" and "empty policy" are not both
   // expressible; an absent policy is omitted (a document with no policy has no
   // set integrity — surfaced as a verifier-side warning, §3.12, not bound here).
-  if (manifest.signaturePolicy !== undefined && manifest.signaturePolicy !== null) {
+  if (manifest.signaturePolicy !== undefined) {
     projection.signaturePolicy = projectSignaturePolicy(manifest.signaturePolicy);
   }
 

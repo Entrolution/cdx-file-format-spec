@@ -463,7 +463,8 @@ def _access_control(data, cd):
 
 def _bound_reference_defects(data, cd):
     """The defects of the content, layout, access-control and asset index references: 'shape' where one is not an
-    object or its path or type is not a string, and 'hash' where only the hash is wrong."""
+    object or its path or type is not a string, or where `assets` or `presentation` has the wrong type, and 'hash'
+    where only the hash is wrong."""
     m = manifest_obj(data, cd)
     if m is None:
         return set()
@@ -473,13 +474,62 @@ def _bound_reference_defects(data, cd):
     if _access_control(data, cd) is not None:
         required.append((_access_control(data, cd), {"path"}))
     required += [(category, {"index"}) for category in _asset_categories(data, cd).values()]
-    out = {"shape"} if "assets" in m and not isinstance(m["assets"], dict) else set()
+    wrong_type = not isinstance(m.get("assets", {}), dict) or not isinstance(m.get("presentation", []), list)
+    out = {"shape"} if wrong_type else set()
     for ref, members in required:
         if not isinstance(ref, dict) or not all(isinstance(ref.get(k), str) for k in members):
             out.add("shape")
         elif not is_valid_content_hash(ref.get("hash")):
             out.add("hash")
     return out
+
+
+def _repeats(values):
+    return len(set(values)) != len(values)
+
+
+def _declaration_defects(data, cd):
+    """What State Machine section 5.4.2 says of `extensions` and `presentation` as a whole: 'extension' where one is
+    malformed, 'extension-repeat', 'layout-repeat', 'layout-type' where a type is unknown, and 'layout-default'."""
+    layouts = _presentation_entries(data, cd)
+    extensions = (manifest_obj(data, cd) or {}).get("extensions", [])
+    entries = extensions if isinstance(extensions, list) else [None]
+    named = [e for e in entries if isinstance(e, dict) and isinstance(e.get("id"), str)]
+    complete = [e for e in named if isinstance(e.get("version"), str) and isinstance(e.get("required"), bool)]
+    sound = [(e["type"], e["path"], e["hash"]) for e in layouts
+             if isinstance(e.get("type"), str) and isinstance(e.get("path"), str) and is_valid_content_hash(e.get("hash"))]
+    types = {e["type"] for e in layouts if isinstance(e.get("type"), str)}
+    found = {
+        "extension": len(complete) < len(entries),
+        "extension-repeat": _repeats([e["id"] for e in named]),
+        "layout-repeat": _repeats(sound),
+        "layout-type": not types <= {"paginated", "continuous", "responsive", "precise"},
+        "layout-default": [e.get("default") is True for e in layouts].count(True) > 1,
+    }
+    return {defect for defect, present in found.items() if present}
+
+
+def hash_conflict(data, cd):
+    """Whether the manifest declares one path with two different hashes."""
+    m = manifest_obj(data, cd) or {}
+    declared = {(path, h) for path, hashes in _config_slot_scan(data, cd)[0].items() for h in hashes}
+    references = [(ref, "path") for ref in (m.get("content"), *_presentation_entries(data, cd), _access_control(data, cd))]
+    references += [(category, "index") for category in _asset_categories(data, cd).values()]
+    for ref, member in references:
+        path, declared_hash = (ref.get(member), ref.get("hash")) if isinstance(ref, dict) else (None, None)
+        if isinstance(path, str) and member == "index":
+            path = _normalize_path(path)  # Asset Embedding section 3.1 compares an `index` in this form.
+        if isinstance(path, str) and _is_archive_relative_path(path) and is_valid_content_hash(declared_hash):
+            declared.add((path, declared_hash))
+    return _repeats([path for path, _ in declared])
+
+
+def _policy_defect(data, cd):
+    """Why the `signaturePolicy` is not well-formed (Security Extension section 3.12), for a reader that supports the extension."""
+    m = manifest_obj(data, cd) or {}
+    if "signaturePolicy" not in m or "cdx.security" not in _supported_extensions(m):
+        return None
+    return signature_oracle.policy_defect(m["signaturePolicy"])
 
 
 def lineage_malformed(data, cd):
@@ -526,14 +576,14 @@ def _major(version):
 
 
 def _supported_extensions(m):
-    """The supported extensions, less any `m` declares at a later major version (extensions
+    """The supported extensions, less any `m` declares at a later major version or at none (extensions
     overview, "Reader behavior on version skew")."""
     out = set(SUPPORTED_EXTENSIONS)
     exts = m.get("extensions") if m else None
     for e in exts if isinstance(exts, list) else []:
-        if isinstance(e, dict) and isinstance(e.get("id"), str):
-            major = _major(e.get("version"))
-            if major is not None and major > SUPPORTED_EXTENSIONS.get(e["id"], major):
+        if isinstance(e, dict) and isinstance(e.get("id"), str) and isinstance(e.get("version"), str):
+            major = _major(e["version"])
+            if major is None or major > SUPPORTED_EXTENSIONS.get(e["id"], major):
                 out.discard(e["id"])
     return out
 
@@ -2768,8 +2818,8 @@ def _is_archive_relative_path(path):
 
 def _config_slot_scan(data, cd):
     """(declared, findings) over the extension config slots: `declared` maps each validly
-    declared path to the SET of hashes declared for it, `findings` holds 'unbound',
-    'traversal' and 'conflict' (Security Extension section 9.7)."""
+    declared path to the SET of hashes declared for it, `findings` holds 'unbound' and
+    'traversal' (Security Extension section 9.7)."""
     return _scan_config_slots(manifest_obj(data, cd) or {})
 
 
@@ -2796,8 +2846,6 @@ def _scan_config_slots(m):
             if "hash" in v and not is_reference(v["hash"]):
                 findings.add("unbound")
             stack.extend(v.values())
-    if any(len(hashes) > 1 for hashes in declared.values()):
-        findings.add("conflict")
     return declared, findings
 
 
@@ -3308,6 +3356,21 @@ def signature_codes(data, cd):
     return {SIGNATURE_CODES[f] for f in _signatures(data, cd)[0]}
 
 
+DECLARATION_CODES = {
+    "extension": "CDX-E-MANIFEST-EXTENSION-MALFORMED",
+    "extension-repeat": "CDX-E-MANIFEST-EXTENSION-DUPLICATE",
+    "layout-repeat": "CDX-E-MANIFEST-PRESENTATION-DUPLICATE",
+    "layout-type": "CDX-E-MANIFEST-PRESENTATION-TYPE-UNKNOWN",
+    "layout-default": "CDX-E-MANIFEST-PRESENTATION-DEFAULT-AMBIGUOUS",
+}
+POLICY_CODES = {
+    "set": "CDX-E-MANIFEST-REQUIRED-SIGNER-SET-INVALID",
+    "kind": "CDX-E-MANIFEST-REQUIRED-SIGNER-KIND-AMBIGUOUS",
+    "identity": "CDX-E-MANIFEST-REQUIRED-SIGNER-ID-MALFORMED",
+    "repeat": "CDX-E-MANIFEST-REQUIRED-SIGNER-DUPLICATE",
+}
+
+
 CONFIRMERS = {
     **{code: (lambda data, cd, code=code: code in signature_codes(data, cd)) for code in SIGNATURE_CODES.values()},
     "CDX-E-FOOTNOTE-REFERENCE-DANGLING": lambda data, cd: "dangling" in _footnote_findings(data, cd),
@@ -3365,6 +3428,10 @@ CONFIRMERS = {
     "CDX-E-MANIFEST-REFERENCE-MALFORMED": lambda data, cd: (
         _metadata_reference_malformed(data, cd) or "shape" in _bound_reference_defects(data, cd)),
     "CDX-E-MANIFEST-HASH-MALFORMED": lambda data, cd: "hash" in _bound_reference_defects(data, cd),
+    "CDX-E-MANIFEST-REFERENCE-HASH-CONFLICT": hash_conflict,
+    "CDX-E-CONFIG-REFERENCE-UNBOUND": lambda data, cd: "unbound" in _config_slot_scan(data, cd)[1],
+    **{code: (lambda data, cd, found=found: found in _declaration_defects(data, cd)) for found, code in DECLARATION_CODES.items()},
+    **{code: (lambda data, cd, found=found: _policy_defect(data, cd) == found) for found, code in POLICY_CODES.items()},
     "CDX-E-MANIFEST-PATH-TRAVERSAL": lambda data, cd: manifest_path_unsafe(data, cd) or "traversal" in _config_slot_scan(data, cd)[1],
     "CDX-E-VERSION-MAJOR-UNSUPPORTED": major_unsupported,
     "CDX-E-VERSION-MINOR-UNSUPPORTED": minor_unsupported,
@@ -3414,6 +3481,13 @@ def confirm_clean(name, data, tolerated=frozenset()):
         return "clean case manifest has a timestamp that is not a string"
     if _bound_reference_defects(data, cd):
         return "clean case manifest has a malformed content, layout, access-control or asset index reference"
+    declaration_defects = _declaration_defects(data, cd)
+    if declaration_defects:
+        return f"clean case manifest has declaration defect(s): {sorted(declaration_defects)}"
+    if hash_conflict(data, cd):
+        return "clean case manifest declares one path with two hashes"
+    if _policy_defect(data, cd) is not None:
+        return f"clean case manifest has a signer policy with a defect in: {_policy_defect(data, cd)}"
     if lineage_malformed(data, cd):
         return "clean case manifest has a malformed lineage"
     ctext = part_text(data, cdm, path)
@@ -3612,6 +3686,15 @@ def check_case(name, codes, disposition, data):
     return confirmed, failures
 
 
+def _has_projection(data):
+    """Whether the manifest has a projection (Security Extension section 9.7). Without one, no signature is valid."""
+    try:
+        signature_oracle.project(manifest_obj(data, parse_cd(data)))
+    except signature_oracle.Refused:
+        return False
+    return True
+
+
 def signature_problem(codes, disposition, data):
     """What is wrong with the signatures of a fixture that expects `codes` and `disposition`, or None."""
     found = signature_codes(data, parse_cd(data))
@@ -3620,7 +3703,9 @@ def signature_problem(codes, disposition, data):
         only = found <= {SIGNATURE_CODES["policy-absent"]}
         return "expects a failure and names no finding, and no signature defect is present" if only else None
     tolerated = set() if passes else {SIGNATURE_CODES["policy-absent"]}
-    if {SIGNATURE_CODES["signer-unsatisfied"], "CDX-E-MANIFEST-ID-MALFORMED", "CDX-E-MANIFEST-HASH-MALFORMED"} & set(codes):
+    rejected = disposition["atLeast"] == "REJECT"
+    unprojectable = rejected and any(c.startswith("CDX-E-MANIFEST-") for c in codes) and not _has_projection(data)
+    if unprojectable or {SIGNATURE_CODES["signer-unsatisfied"], "CDX-E-MANIFEST-ID-MALFORMED"} & set(codes):
         tolerated.add(SIGNATURE_CODES["none-valid"])
     extra = sorted(found - set(codes) - tolerated)
     return f"has a signature defect that the case does not expect: {extra}" if extra else None
@@ -3635,10 +3720,6 @@ def _dispositions():
         codes = json.load(f)["codes"]
     return {code: (c.get("disposition"), c.get("frozenDisposition", c.get("disposition"))) for code, c in codes.items()}
 
-
-# Fixtures that allow a more severe result than the assigned disposition: section 5.4.2 names
-# no disposition for an asset index that parses and lists nothing.
-OPEN_ABOVE = {"warn-asset-index-unusable"}
 
 # Fixtures without a failure in which a reader has something to report, for which section 5.4.2
 # names no disposition.
@@ -3668,10 +3749,10 @@ def state_problems(name, expected, states):
     return problems
 
 
-def _holds(interval, assigned, open_above):
+def _holds(interval, assigned):
     """Whether an authored interval is the assigned disposition, with the escalation of an
     integrity error that State Machine section 5.4.1 allows."""
-    most = "REJECT" if assigned == "INTEGRITY-ERROR" or open_above else assigned
+    most = "REJECT" if assigned == "INTEGRITY-ERROR" else assigned
     return (interval["atLeast"], interval["atMost"]) == (assigned, most)
 
 
@@ -3679,21 +3760,21 @@ def interval_problems(name, expect, state, dispositions, unlisted=()):
     """What is wrong with the severities of a fixture that expects `expect`, for a document in `state`.
     `unlisted` has the codes of the signature defects found, for a fixture that lists no finding."""
     column = state in ("frozen", "published")
-    problems, assigned, open_above = [], [], name in OPEN_ABOVE
+    problems, assigned = [], []
     for finding in expect["findings"]:
         value = dispositions.get(finding["code"], (None, None))[column]
         if value not in SEVERITY:
             problems.append(f"expects {finding['code']}, which has no disposition")
             continue
         assigned.append(value)
-        if not _holds(finding, value, open_above):
+        if not _holds(finding, value):
             problems.append(f"{finding['code']} is {value} in a {state} document, not {finding['atLeast']}..{finding['atMost']}")
     document = expect["documentDisposition"]
     if name in REPORTED:
         right, value = document == {"atLeast": "IGNORE", "atMost": "WARNING"}, "IGNORE..WARNING"
     else:
         value = max(assigned or [dispositions[code][column] for code in unlisted] or ["IGNORE"], key=SEVERITY.index)
-        right = _holds(document, value, open_above)
+        right = _holds(document, value)
     if not right:
         problems.append(f"its findings make the document {value}, not {document['atLeast']}..{document['atMost']}")
     return problems
@@ -3783,6 +3864,12 @@ CLEAN_GUARD_CASES = (
      "a manifest whose `modified` is null"),
     ("reject-access-control-hash-malformed", "manifest has a malformed content, layout, access-control or asset index reference",
      "an access-control reference whose `hash` is not a hash"),
+    ("reject-extension-duplicate", "declaration defect(s): ['extension-repeat']",
+     "an extension that is declared twice"),
+    ("reject-config-hash-conflict", "declares one path with two hashes",
+     "a config file with two hashes"),
+    ("reject-signer-policy-empty", "signer policy with a defect in: set",
+     "a signer policy that names no signer"),
     ("warn-lineage-parent-malformed", "manifest has a malformed lineage",
      "a lineage whose `parent` is not a hash"),
     ("reject-duplicate-json-keys", "content part is missing or has a duplicate key",
@@ -3937,8 +4024,7 @@ UNREADABLE_ARCHIVE_PROBE = (
 _PROBE_HASH = "sha256:" + "a" * 64
 _REF = {"path": "semantic/bibliography.json"}
 
-# Config-slot shapes, most of which no published case can express: a null-disposition finding
-# cannot be expected, and silence cannot be asserted. Each is (slot, member, expected findings), set as
+# Config-slot shapes. Each is (slot, member, expected findings), set as
 # `probe` in that slot of an otherwise clean fixture; an empty list must be confirmed clean.
 CONFIG_SLOT_PROBES = (
     ("semantic", {**_REF, "hash": 42}, ["unbound"]),
@@ -3952,8 +4038,6 @@ CONFIG_SLOT_PROBES = (
     ("semantic", {"path": "/x.json", "hash": _PROBE_HASH}, ["traversal"]),
     ("semantic", {"path": "a\\..\\x.json", "hash": _PROBE_HASH}, ["traversal"]),
     ("semantic", {"path": "C:/x.json", "hash": _PROBE_HASH}, ["traversal"]),
-    ("semantic", [{"path": "x.json", "hash": _PROBE_HASH},
-                  {"path": "x.json", "hash": "sha256:" + "b" * 64}], ["conflict"]),
     ("semantic", {"hash": {"path": "../x.json", "hash": _PROBE_HASH}}, ["traversal"]),
     ("semantic", dict(_REF), []),
     ("semantic", {**_REF, "style": "apa", "note": "house style"}, []),
@@ -4076,7 +4160,12 @@ MANIFEST_FIELD_PROBES = (
     ("id", "sha256:" + "a" * 64, None),
 )
 
-# (manifest members, expected code): references that a hash must bind, and lineages.
+_PROBE_EXTENSION = {"id": "cdx.semantic", "version": "0.1", "required": False}
+_PROBE_FILE = {"path": "a.json", "hash": _PROBE_HASH}
+_PROBE_LAYOUT = {"type": "paginated", **_PROBE_FILE}
+_OTHER_PROBE_HASH = "sha256:" + "b" * 64
+
+# (manifest members, expected code): what the manifest declares, where the state does not matter.
 MANIFEST_REFERENCE_PROBES = (
     *(({"content": content}, "CDX-E-MANIFEST-REFERENCE-MALFORMED") for content in (
         "content/document.json", None, {"hash": _PROBE_HASH}, {"path": 5, "hash": "garbage"})),
@@ -4089,6 +4178,49 @@ MANIFEST_REFERENCE_PROBES = (
     ({"presentation": [{"type": "paginated", "path": "a.json", "hash": _PROBE_HASH}]}, None),
     ({"presentation": [{"type": "paginated", "path": "a.json", "hash": _PROBE_HASH}, {"type": "paginated", "path": "b.json"}]}, "CDX-E-MANIFEST-HASH-MALFORMED"),
     ({"presentation": []}, None),
+    *(({"presentation": layouts}, "CDX-E-MANIFEST-REFERENCE-MALFORMED") for layouts in (None, {}, "a.json")),
+    *(({"extensions": extensions}, "CDX-E-MANIFEST-EXTENSION-MALFORMED") for extensions in (
+        None, {}, "cdx.semantic", [None], ["cdx.semantic"], [_PROBE_EXTENSION, {}],
+        *([{**_PROBE_EXTENSION, member: value}] for member, value in (("id", 5), ("version", 0.1), ("version", None), ("required", "false"), ("required", 0))),
+        *([{k: v for k, v in _PROBE_EXTENSION.items() if k != member}] for member in _PROBE_EXTENSION))),
+    *(({"extensions": [_PROBE_EXTENSION, {**_PROBE_EXTENSION, **other}]}, "CDX-E-MANIFEST-EXTENSION-DUPLICATE")
+      for other in ({}, {"version": "0.2"}, {"required": True}, {"config": {}})),
+    ({"extensions": [_PROBE_EXTENSION, {**_PROBE_EXTENSION, "id": "CDX.semantic", "config": {}}]}, None),
+    ({"extensions": [_PROBE_EXTENSION, {**_PROBE_EXTENSION, "id": "cdx.legal"}, _PROBE_EXTENSION]}, "CDX-E-MANIFEST-EXTENSION-DUPLICATE"),
+    ({"extensions": []}, None),
+    *(({"presentation": [_PROBE_LAYOUT, {**_PROBE_LAYOUT, **other}]}, "CDX-E-MANIFEST-PRESENTATION-DUPLICATE")
+      for other in ({}, {"default": True}, {"generated": "2025-01-10T08:00:00Z"})),
+    ({"presentation": [_PROBE_LAYOUT, {**_PROBE_LAYOUT, "path": "b.json"}, _PROBE_LAYOUT]}, "CDX-E-MANIFEST-PRESENTATION-DUPLICATE"),
+    *(({"presentation": [layout, layout]}, code) for layout, code in (
+        ({**_PROBE_LAYOUT, "hash": "garbage"}, "CDX-E-MANIFEST-HASH-MALFORMED"), ({**_PROBE_LAYOUT, "path": None}, "CDX-E-MANIFEST-REFERENCE-MALFORMED"))),
+    *(({"presentation": [_PROBE_LAYOUT, {**_PROBE_LAYOUT, **other}]}, None)
+      for other in ({"path": "b.json"}, {"type": "continuous"}, {"path": "b.json", "default": True})),
+    *(({"presentation": [{**_PROBE_LAYOUT, "type": kind}]}, "CDX-E-MANIFEST-PRESENTATION-TYPE-UNKNOWN") for kind in ("brochure", "", "Paginated")),
+    *(({"presentation": [{**_PROBE_LAYOUT, "type": kind}]}, None) for kind in ("continuous", "responsive", "precise")),
+    ({"presentation": [{**_PROBE_LAYOUT, "default": True}, {**_PROBE_LAYOUT, "path": "b.json", "default": True}]}, "CDX-E-MANIFEST-PRESENTATION-DEFAULT-AMBIGUOUS"),
+    *(({"presentation": [{**_PROBE_LAYOUT, "default": True}, {**_PROBE_LAYOUT, "path": "b.json", "default": other}]}, None) for other in (False, 1, "true")),
+    ({"presentation": [{**_PROBE_LAYOUT, "type": "brochure", "default": True}, {**_PROBE_LAYOUT, "default": True}]},
+     ("CDX-E-MANIFEST-PRESENTATION-TYPE-UNKNOWN", "CDX-E-MANIFEST-PRESENTATION-DEFAULT-AMBIGUOUS")),
+    *((members, "CDX-E-MANIFEST-REFERENCE-HASH-CONFLICT") for members in (
+        {"presentation": [_PROBE_LAYOUT, {**_PROBE_LAYOUT, "hash": _OTHER_PROBE_HASH}]},
+        {"content": _PROBE_FILE, "presentation": [{**_PROBE_LAYOUT, "hash": _OTHER_PROBE_HASH}]},
+        {"semantic": {"a": _PROBE_FILE}, "legal": [{**_PROBE_FILE, "hash": "sha512:" + "a" * 128}]},
+        {"semantic": {"a": _PROBE_FILE}, "security": {"accessControl": {**_PROBE_FILE, "hash": _OTHER_PROBE_HASH}}},
+        {"assets": {"images": {"index": "a.json", "hash": _PROBE_HASH}, "fonts": {"index": "a.json", "hash": _OTHER_PROBE_HASH}}},
+        {"assets": {"images": {"index": "b/.././a.json", "hash": _PROBE_HASH}}, "semantic": {"a": {**_PROBE_FILE, "hash": _OTHER_PROBE_HASH}}})),
+    *((members, None) for members in (
+        {"semantic": {"a": _PROBE_FILE, "b": _PROBE_FILE}, "presentation": [_PROBE_LAYOUT]},
+        {"semantic": {"a": _PROBE_FILE, "b": {**_PROBE_FILE, "hash": _OTHER_PROBE_HASH, "note": "y"}}})),
+    *(({"signaturePolicy": policy}, "CDX-E-MANIFEST-REQUIRED-SIGNER-SET-INVALID") for policy in (
+        None, [], "alice", {}, {"requiredSigners": None}, {"requiredSigners": {}}, {"requiredSigners": []},
+        {"requiredSigners": [{"jkt": "AAAA"}], "threshold": 2})),
+    *(({"signaturePolicy": {"requiredSigners": [signer]}}, "CDX-E-MANIFEST-REQUIRED-SIGNER-KIND-AMBIGUOUS") for signer in (
+        None, "did:key:zA", {}, {"kid": "did:key:zA"}, {"did": "did:key:zA", "jkt": "AAAA"}, {"did": "did:key:zA", "name": "Alice"})),
+    *(({"signaturePolicy": {"requiredSigners": [signer]}}, "CDX-E-MANIFEST-REQUIRED-SIGNER-ID-MALFORMED") for signer in (
+        {"did": None}, {"did": ""}, {"did": "did:example:a"}, {"did": "did:key:zA#key"}, {"jkt": "AAA"}, {"x5tS256": "AA=="}, {"jkt": 5})),
+    ({"signaturePolicy": {"requiredSigners": [{"jkt": "AAAA"}, {"did": "did:key:zA"}, {"jkt": "AAAA"}]}}, "CDX-E-MANIFEST-REQUIRED-SIGNER-DUPLICATE"),
+    ({"signaturePolicy": {"requiredSigners": [{"jkt": "AAAA"}, {"x5tS256": "AAAA"}, {"did": "did:web:example.com"}]}}, None),
+    *(({"signaturePolicy": {}, "extensions": [{"id": "cdx.security", "version": version, "required": False}]}, None) for version in ("9.0", "next")),
     *(({"security": {"accessControl": ref}}, "CDX-E-MANIFEST-REFERENCE-MALFORMED")
       for ref in ("a.json", [], {}, {"hash": _PROBE_HASH}, {"path": 5, "hash": _PROBE_HASH})),
     *(({"security": {"accessControl": {"path": "a.json", **hashed}}}, "CDX-E-MANIFEST-HASH-MALFORMED")
@@ -4108,7 +4240,8 @@ MANIFEST_REFERENCE_PROBES = (
     *(({"lineage": lineage}, None) for lineage in (
         None, {}, {"parent": None, "ancestors": []}, {"parent": _PROBE_HASH, "ancestors": [_PROBE_HASH], "mergedFrom": [_PROBE_HASH]})),
 )
-MANIFEST_REFERENCE_CODES = ("CDX-E-MANIFEST-REFERENCE-MALFORMED", "CDX-E-MANIFEST-HASH-MALFORMED", "CDX-E-MANIFEST-LINEAGE-MALFORMED")
+MANIFEST_REFERENCE_CODES = ("CDX-E-MANIFEST-REFERENCE-MALFORMED", "CDX-E-MANIFEST-HASH-MALFORMED", "CDX-E-MANIFEST-LINEAGE-MALFORMED",
+                            "CDX-E-MANIFEST-REFERENCE-HASH-CONFLICT", *DECLARATION_CODES.values(), *POLICY_CODES.values())
 MANIFEST_FIELD_CODES = ("CDX-E-MANIFEST-FIELD-MISSING", "CDX-E-MANIFEST-ID-MALFORMED", "CDX-E-MANIFEST-TIMESTAMP-MALFORMED")
 
 # (path in an asset index, whether Asset Embedding section 3.2 forbids it)
@@ -4371,6 +4504,7 @@ CASE_PROBES = (
 
 # (fixture, part edits, codes the case expects, disposition it expects, failure fragment or None)
 SIGNATURE_PROBES = (
+    ("reject-frozen-extension-duplicate", {}, ["CDX-E-BLOCK-TYPE-UNKNOWN-BARE"], {"atLeast": "REJECT", "atMost": "REJECT"}, "SIGNATURE-NONE-VALID"),
     ("positive-frozen-signed", {"security/signatures.json": _signature_entries(lambda s: [])},
      [], _PINNED, "SIGNATURE-NONE-VALID"),
     ("positive-published-signed", {"security/signatures.json": _signature_entries(lambda s: s[:1])},
@@ -4783,7 +4917,7 @@ def selftest():
         for members, expected in MANIFEST_REFERENCE_PROBES:
             data = _with_manifest_edit(lambda manifest: manifest.update(members))
             got = [code for code in MANIFEST_REFERENCE_CODES if CONFIRMERS[code](data, parse_cd(data))]
-            if got != ([] if expected is None else [expected]):
+            if got != ([expected] if isinstance(expected, str) else list(expected or ())):
                 failures.append(f"a manifest with {json.dumps(members)} gave {got}")
         for path, forbidden in ASSET_PATH_PROBES:
             for entry in ({"path": path}, {"path": "a.svg", "variants": [{"path": path}]}):

@@ -100,6 +100,13 @@
       "manifest": "{\"cdx\":\"0.1\",\"id\":\"sha256:1111111111111111111111111111111111111111111111111111111111111111\",\"state\":\"frozen\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:2222222222222222222222222222222222222222222222222222222222222222\"},\"presentation\":[{\"type\":\"paginated\",\"path\":\"presentation/paginated.json\",\"hash\":\"sha256:3333333333333333333333333333333333333333333333333333333333333333\",\"default\":true},{\"type\":\"precise\",\"path\":\"presentation/layouts/letter.json\",\"hash\":\"sha256:4444444444444444444444444444444444444444444444444444444444444444\"}]}",
       "expectedJcs": "{\"cdx\":\"0.1\",\"content\":{\"hash\":\"sha256:2222222222222222222222222222222222222222222222222222222222222222\",\"path\":\"content/document.json\"},\"presentation\":[{\"default\":true,\"hash\":\"sha256:3333333333333333333333333333333333333333333333333333333333333333\",\"path\":\"presentation/paginated.json\",\"type\":\"paginated\"},{\"hash\":\"sha256:4444444444444444444444444444444444444444444444444444444444444444\",\"path\":\"presentation/layouts/letter.json\",\"type\":\"precise\"}],\"state\":\"frozen\"}",
       "expectedSha256": "sha256:f04f9a36ff374bb092ad47e87bb150bcaf9a18c9f23a19495274eafcf4e430d9"
+    },
+    {
+      "name": "presentation-two-defaults",
+      "description": "Two presentation entries are marked default:true, and both carry the flag.",
+      "manifest": "{\"cdx\":\"0.1\",\"id\":\"sha256:1111111111111111111111111111111111111111111111111111111111111111\",\"state\":\"frozen\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:2222222222222222222222222222222222222222222222222222222222222222\"},\"presentation\":[{\"type\":\"responsive\",\"path\":\"presentation/responsive.json\",\"hash\":\"sha256:4444444444444444444444444444444444444444444444444444444444444444\",\"default\":true},{\"type\":\"paginated\",\"path\":\"presentation/paginated.json\",\"hash\":\"sha256:3333333333333333333333333333333333333333333333333333333333333333\",\"default\":true}]}",
+      "expectedJcs": "{\"cdx\":\"0.1\",\"content\":{\"hash\":\"sha256:2222222222222222222222222222222222222222222222222222222222222222\",\"path\":\"content/document.json\"},\"presentation\":[{\"default\":true,\"hash\":\"sha256:3333333333333333333333333333333333333333333333333333333333333333\",\"path\":\"presentation/paginated.json\",\"type\":\"paginated\"},{\"default\":true,\"hash\":\"sha256:4444444444444444444444444444444444444444444444444444444444444444\",\"path\":\"presentation/responsive.json\",\"type\":\"responsive\"}],\"state\":\"frozen\"}",
+      "expectedSha256": "sha256:150b37000d037fa04b4e794e1a7f17027fa8aa12a463e9345995facaeb59f8a0"
     }
   ]
 }

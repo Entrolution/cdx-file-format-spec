@@ -333,6 +333,17 @@ const ACCESS_CONTROL_PATH = 'security/access-control.json';
 /** `frozen`, with a reference to an access-control file. */
 const withPolicy = (reference: Json, overrides: Json = {}): Json =>
   frozen({ security: { signatures: SIGNATURES_PATH, accessControl: { path: ACCESS_CONTROL_PATH, ...reference } }, ...overrides });
+const BROCHURE = '{"version":"0.1","type":"brochure","defaults":{},"styles":{}}';
+const CONTINUOUS = '{"version":"0.1","type":"continuous","defaults":{},"styles":{}}';
+const TWO_DEFAULTS: Json[] = [
+  { ...PAGINATED, default: true }, { type: 'continuous', path: 'presentation/continuous.json', hash: hashOf(CONTINUOUS), default: true },
+];
+/** A frozen document without a signer policy, whose manifest got `later` after it was signed. */
+const signedBefore = (later: Json): Pick<SignedArchive, 'signed' | 'stored'> =>
+  ({ signed: frozen(NO_POLICY), stored: frozen({ ...NO_POLICY, ...later }) });
+/** A scope over the projection that a reader computes if it does not refuse `member`. */
+const projecting = (member: Json) => (scope: Json): Json => ({ ...scope, manifest: { ...(scope.manifest as Json), ...member } });
+const BROCHURE_LAYOUT: Json = { type: 'brochure', path: 'presentation/brochure.json', hash: hashOf(BROCHURE) };
 const PRESENTATION_DANGLING = presentation([{ blockId: 'gone', position: { x: '1in', y: '1in', width: '6in', height: 'auto' } }]);
 const semanticFiles: Json = {
   semantic: {
@@ -361,6 +372,13 @@ type DefectCase = [string, string, string, SignedArchive, string[], string[]?];
 
 /** Each of these is an integrity error, and in a draft or review document a warning (State Machine section 5.4.2). */
 const ESCALATING: DefectCase[] = [
+  ['frozen-presentation-type-unknown',
+    'The `type` of a layout in the manifest of a frozen document is `brochure`. A manifest with such a layout has no projection, so no signature covers it.',
+    'Manifest section 4.7; Security Extension section 9.7; State Machine section 5.4.2',
+    {
+      ...signedBefore({ presentation: [BROCHURE_LAYOUT] }), signatures: [{ signer: alice, scope: projecting({ presentation: [BROCHURE_LAYOUT] }) }],
+      extraParts: [{ name: 'presentation/brochure.json', text: BROCHURE }],
+    }, ['CDX-E-MANIFEST-PRESENTATION-TYPE-UNKNOWN', 'CDX-E-SIGNATURE-NONE-VALID']],
   ['frozen-metadata-part-missing',
     'The manifest of a frozen document names a Dublin Core file that is not in the archive. The document ID covers the metadata, so no signature is valid without it.',
     'Metadata section 3.3; Security Extension section 3.7; State Machine section 5.4.2',
@@ -512,6 +530,18 @@ const WARNING_IN_EVERY_STATE: DefectCase[] = [
   ['frozen-encryption-part-missing', 'The manifest of a frozen document names an encryption metadata file that is not in the archive.',
     'Security Extension section 9.8; State Machine section 5.4.2',
     { signed: frozen({ security: { signatures: SIGNATURES_PATH, encryption: 'security/encryption.json' } }) }, ['CDX-E-PART-MISSING-UNBOUND']],
+  ['frozen-presentation-default-twice', 'The manifest of a frozen document declares two layouts, and both are the default. The signature covers that manifest.',
+    'Manifest section 4.7; Security Extension section 9.7; State Machine section 5.4.2',
+    {
+      signed: frozen({ presentation: TWO_DEFAULTS }),
+      extraParts: [{ name: 'presentation/paginated.json', text: PRESENTATION }, { name: 'presentation/continuous.json', text: CONTINUOUS }],
+    }, ['CDX-E-MANIFEST-PRESENTATION-DEFAULT-AMBIGUOUS']],
+  ['frozen-config-reference-unbound', 'The configuration of the semantic extension in a frozen document names a glossary with its hash and a `compression`, so no signature covers that hash.',
+    'Security Extension section 9.7; State Machine section 5.4.2',
+    {
+      signed: frozen({ semantic: { glossary: { path: 'semantic/glossary.json', hash: hashOf(GLOSSARY), compression: 'none' } } }),
+      extraParts: [{ name: 'semantic/glossary.json', text: GLOSSARY }],
+    }, ['CDX-E-CONFIG-REFERENCE-UNBOUND']],
   ['frozen-lineage-parent-malformed', 'The `parent` in the lineage of a frozen document is `garbage`. The signature covers that lineage.',
     'Manifest section 4.13; State Machine section 5.4.2', { signed: frozen({ lineage: { parent: 'garbage' } }) }, ['CDX-E-MANIFEST-LINEAGE-MALFORMED']],
   ['frozen-custom-metadata-part-missing', 'The manifest of a frozen document names a custom metadata file that is not in the archive.',
@@ -879,14 +909,6 @@ export const SIGNED_FIXTURES: AuthoredCase[] = [
       signed: frozen({ ...NO_POLICY, extensions: [{ id: 'cdx.security', version: '0.9', required: true }] }), fileVersion: '0.9',
       signatures: [{ signer: alice, scope: withMember({ note: 'approved' }) }], states: ['invalid'],
     }, integrityError()),
-  signedCase('integrity-error-signer-policy-empty',
-    'The signer policy requires no signer. Such a manifest has no projection, so no signature covers it.',
-    'Security Extension section 9.7',
-    {
-      signed: frozen(NO_POLICY), stored: frozen(requiring()),
-      signatures: [{ signer: alice, scope: (scope) => ({ ...scope, manifest: { ...(scope.manifest as Json), ...requiring() } }) }],
-      states: ['invalid'],
-    }, integrityError()),
 
   // --- the document ID in a review document, and in the signatures file -----------------
   signedCase('warn-review-id-pending',
@@ -932,6 +954,17 @@ export const SIGNED_FIXTURES: AuthoredCase[] = [
       signed: frozen({ ...NO_POLICY, presentation: [PAGINATED] }), stored: frozen({ ...NO_POLICY, presentation: [{ ...PAGINATED, hash: 'garbage' }] }),
       extraParts: [{ name: 'presentation/paginated.json', text: PRESENTATION }],
     }, exactly('REJECT', 'CDX-E-MANIFEST-HASH-MALFORMED'), READER),
+  signedCase('reject-frozen-extension-duplicate',
+    'The manifest of a frozen document got a second entry for the security extension after it was signed.',
+    'Manifest section 4.10; State Machine section 5.4.2', signedBefore({ extensions: [SECURITY_EXTENSION, { ...SECURITY_EXTENSION, required: false }] }),
+    exactly('REJECT', 'CDX-E-MANIFEST-EXTENSION-DUPLICATE'), READER),
+  signedCase('reject-frozen-signer-policy-empty',
+    'The signer policy of a frozen document requires no signer. Such a manifest has no projection, so no signature covers it.',
+    'Security Extension sections 3.12, 9.7; State Machine section 5.4.2',
+    {
+      signed: frozen(NO_POLICY), stored: frozen(requiring()),
+      signatures: [{ signer: alice, scope: projecting(requiring()) }],
+    }, exactly('REJECT', 'CDX-E-MANIFEST-REQUIRED-SIGNER-SET-INVALID'), READER),
   signedCase('reject-frozen-asset-path-parent-segment',
     'The asset index of a frozen document gives the path `../../logo.svg`. The archive has that file, with the hash that the index declares, and the signature covers the index.',
     'Asset Embedding section 3.2; State Machine sections 5.4.2, 5.4.3',

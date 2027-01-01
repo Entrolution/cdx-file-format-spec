@@ -310,18 +310,26 @@ def _config_files(slot):
                 yield from _config_files(v)
 
 
-def required_signers(policy):
-    """The projected entries of a `signaturePolicy` (section 3.12)."""
-    signers = policy.get("requiredSigners") if isinstance(policy, dict) else None
+def policy_defect(policy):
+    """Why a `signaturePolicy` is not well-formed (section 3.12): the first of 'set', 'kind', 'identity' and 'repeat', or None."""
+    signers = policy["requiredSigners"] if isinstance(policy, dict) and list(policy) == ["requiredSigners"] else None
     if not isinstance(signers, list) or not signers:
-        raise Refused("a signature policy with no required signer")
+        return "set"
     for s in signers:
         kind, identity = next(iter(s.items())) if isinstance(s, dict) and len(s) == 1 else (None, None)
-        if kind not in _SIGNER_ID or not isinstance(identity, str) or not re.fullmatch(_SIGNER_ID[kind], identity):
-            raise Refused("a policy entry that does not name one signer")
-    if len({jcs(s) for s in signers}) != len(signers):
-        raise Refused("a required signer named twice")
-    return _sorted(signers)
+        if kind not in _SIGNER_ID:
+            return "kind"
+        if not isinstance(identity, str) or not re.fullmatch(_SIGNER_ID[kind], identity):
+            return "identity"
+    return "repeat" if len({jcs(s) for s in signers}) != len(signers) else None
+
+
+def required_signers(policy):
+    """The projected entries of a `signaturePolicy` (section 3.12)."""
+    defect = policy_defect(policy)
+    if defect is not None:
+        raise Refused(f"a signature policy with a defect in: {defect}")
+    return _sorted(policy["requiredSigners"])
 
 
 def project(manifest):
@@ -333,8 +341,11 @@ def project(manifest):
         raise Refused("unknown state")
     out = {"cdx": manifest["cdx"], "state": manifest["state"], "content": _reference(manifest.get("content"))}
 
+    for declared in ("presentation", "extensions"):
+        if not isinstance(manifest.get(declared, []), list):
+            raise Refused(f"`{declared}` is not a list")
     presentation = manifest.get("presentation")
-    if isinstance(presentation, list) and presentation:
+    if presentation:
         entries = []
         for e in presentation:
             projected = _reference(e)
@@ -344,12 +355,12 @@ def project(manifest):
             if e.get("default") is True:
                 projected["default"] = True
             entries.append(projected)
-        if len({jcs(e) for e in entries}) != len(entries):
+        if len({(e["type"], e["path"], e["hash"]) for e in entries}) != len(entries):
             raise Refused("a presentation declared twice")
         out["presentation"] = _sorted(entries)
 
     extensions = manifest.get("extensions")
-    if isinstance(extensions, list) and extensions:
+    if extensions:
         entries = []
         for e in extensions:
             if (not isinstance(e, dict) or not isinstance(e.get("id"), str) or not isinstance(e.get("version"), str)
@@ -366,7 +377,7 @@ def project(manifest):
         raise Refused("malformed lineage")
     if lineage:
         out["lineage"] = lineage
-    if manifest.get("signaturePolicy") is not None:
+    if "signaturePolicy" in manifest:
         out["signaturePolicy"] = {"requiredSigners": required_signers(manifest["signaturePolicy"])}
 
     config = _unique_by_path(r for slot in ("academic", "semantic", "legal", "collaboration")
@@ -496,14 +507,14 @@ def findings(manifest, file, id_holds, file_hash, trusted):
     if locked and any(not isinstance(e, dict) or not isinstance(e.get("scope"), dict) or "manifest" not in e["scope"]
                       for e in entries):
         out.add("projection-missing")
-    if manifest.get("signaturePolicy") is None:
+    if "signaturePolicy" not in manifest:
         if locked:
             out.add("policy-absent")
     else:
         try:
             required = required_signers(manifest["signaturePolicy"])
         except Refused:
-            required = []  # the projection's own defect
+            required = []  # State Machine section 5.4.2 has a row for a malformed policy.
         if any(r.get("did") not in signers for r in required):
             out.add("signer-unsatisfied" if locked else "signer-pending")
     ids = [e.get("id") if isinstance(e, dict) else None for e in entries]

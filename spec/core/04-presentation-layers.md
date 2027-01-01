@@ -108,10 +108,10 @@ presentation/
 
 A document MAY declare several presentations in `manifest.presentation[]` — reactive files (`paginated`, `continuous`, `responsive`) and one or more precise layouts — so a reader needs a deterministic rule for which to show by default:
 
-1. A reader first narrows to presentations appropriate to its output target: a screen/scroll reader SHOULD prefer a `continuous` or `responsive` presentation; a print or page-precise reader SHOULD prefer a `precise` layout whose `targetFormat` matches the requested page size (section 12.2), falling back to a `paginated` presentation.
-2. Among the reactive candidates for that target, if exactly one entry is marked `default: true`, it is used. A document SHOULD mark at most one entry `default: true`; a reader encountering more than one uses the first such entry in `manifest.presentation[]` array order.
-3. Where several precise layouts are eligible and none is singled out by `targetFormat`, the reader uses the first eligible entry in `manifest.presentation[]` array order.
-4. Absent any of the above signals, the reader uses the first entry in `manifest.presentation[]`.
+1. A reader first narrows to presentations of a type that it supports and that are appropriate to its output target: a screen/scroll reader SHOULD prefer a `continuous` or `responsive` presentation; a print or page-precise reader SHOULD prefer a `precise` layout whose `targetFormat` matches the requested page size (section 12.2), falling back to a `paginated` presentation.
+2. Among the reactive candidates for that target, the first entry, in `manifest.presentation[]` array order, that is marked `default: true` is used. At most one entry of `manifest.presentation[]` MAY be marked `default: true` (Manifest section 4.7).
+3. Where several precise layouts are eligible and none is singled out by `targetFormat`, the reader uses the first eligible entry, in `manifest.presentation[]` array order, that is marked `default: true`, or the first eligible entry if none is marked.
+4. Absent any of the above signals, the reader uses the first entry in `manifest.presentation[]` of a type that it supports.
 
 Only a declared entry is ever selected (section 12); an undeclared presentation file is never chosen as the default view.
 

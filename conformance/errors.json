@@ -1,7 +1,7 @@
 {
   "normative": false,
   "$comment": "NON-NORMATIVE. This vocabulary is a conformance-suite diagnostic aid, not part of the CDX specification. The specification mandates DISPOSITIONS (State Machine section 5.4) and lineage OUTCOMES (Provenance and Lineage section 3.3) \u2014 never error identifiers. A conforming implementation is free to use its own internal errors and map them to these codes in its conformance adapter; it is never required to adopt this vocabulary. A code sharpens a failure report and is never by itself the pass criterion for a MUST \u2014 the normative assertion is the `disposition` each entry records.",
-  "version": "0.27",
+  "version": "0.28",
   "specVersion": "0.1",
   "compatibilityPolicy": {
     "summary": "Codes are append-only and permanently stable once published.",
@@ -34,7 +34,7 @@
       "dispositionClause": "State Machine section 5.4.2 (a `content`, an entry of `presentation`, a category of `assets` or a non-null `security.accessControl` in the manifest)"
     },
     "CDX-E-MANIFEST-REFERENCE-MALFORMED": {
-      "summary": "A declared file reference is not a well-formed `{path, hash}` object (not an object, a missing/non-string path, or a missing/non-string `type` in an entry of `presentation`).",
+      "summary": "A declared file reference is not a well-formed `{path, hash}` object (not an object, a missing/non-string path, or a missing/non-string `type` in an entry of `presentation`), or `presentation` is not an array.",
       "clause": "Security Extension section 9.9",
       "disposition": "REJECT",
       "dispositionClause": "State Machine section 5.4.2 (a `content`, an entry of `presentation`, a category of `assets` or a non-null `security.accessControl` in the manifest)",
@@ -81,49 +81,68 @@
       "dispositionClause": "State Machine section 5.4.2 (A `state` value outside the defined lifecycle enum)."
     },
     "CDX-E-MANIFEST-EXTENSION-DUPLICATE": {
-      "summary": "Two `manifest.extensions[]` entries share an id, making the projection ambiguous.",
-      "clause": "Security Extension section 9.7",
-      "disposition": null,
-      "dispositionClause": "State Machine section 5.4.2 assigns NO row to this defect class. The projection fails closed on it (the projected bytes would otherwise be ambiguous), but the specification does not state a load-time disposition and none is inferred here \u2014 notably the generic \"missing or mistyping a required field\" row does not reach it, since section 5.4.2 gives the `state` enum its own dedicated row rather than relying on that one. Tracked as a specification gap."
+      "summary": "Two `manifest.extensions[]` entries have the same `id`.",
+      "clause": "Manifest section 4.10; Security Extension section 9.7",
+      "disposition": "REJECT",
+      "dispositionClause": "State Machine section 5.4.2 (Two entries of `extensions` in the manifest with the same `id`, or two entries of `presentation` with the same `type`, `path` and `hash`)"
+    },
+    "CDX-E-MANIFEST-EXTENSION-MALFORMED": {
+      "summary": "`manifest.extensions` is not an array, or an entry of it is not an object with a string `id`, a string `version` and a boolean `required`.",
+      "clause": "Manifest section 4.10; Security Extension section 9.7",
+      "disposition": "REJECT",
+      "dispositionClause": "State Machine section 5.4.2 (An `extensions` in the manifest that is not an array)"
     },
     "CDX-E-MANIFEST-PRESENTATION-TYPE-UNKNOWN": {
       "summary": "A `manifest.presentation[]` entry declares a type outside the enum.",
-      "clause": "Security Extension section 9.7",
-      "disposition": null,
-      "dispositionClause": "State Machine section 5.4.2 assigns NO row to this defect class. The projection fails closed on it (the projected bytes would otherwise be ambiguous), but the specification does not state a load-time disposition and none is inferred here \u2014 notably the generic \"missing or mistyping a required field\" row does not reach it, since section 5.4.2 gives the `state` enum its own dedicated row rather than relying on that one. Tracked as a specification gap."
+      "clause": "Manifest section 4.7; Presentation Layers section 13.3; Security Extension section 9.7",
+      "disposition": "WARNING",
+      "frozenDisposition": "INTEGRITY-ERROR",
+      "dispositionClause": "State Machine section 5.4.2 (An entry of `presentation` in the manifest with a string `type` that Manifest section 4.7 does not list)"
+    },
+    "CDX-E-MANIFEST-PRESENTATION-DUPLICATE": {
+      "summary": "Two `manifest.presentation[]` entries have the same `type`, `path` and `hash`.",
+      "clause": "Manifest section 4.7; Security Extension section 9.7",
+      "disposition": "REJECT",
+      "dispositionClause": "State Machine section 5.4.2 (Two entries of `extensions` in the manifest with the same `id`, or two entries of `presentation` with the same `type`, `path` and `hash`)"
+    },
+    "CDX-E-MANIFEST-PRESENTATION-DEFAULT-AMBIGUOUS": {
+      "summary": "More than one `manifest.presentation[]` entry sets `default: true`.",
+      "clause": "Manifest section 4.7; Presentation Layers section 4.3",
+      "disposition": "WARNING",
+      "dispositionClause": "State Machine section 5.4.2 (More than one entry of `presentation` in the manifest with `default: true`)"
     },
     "CDX-E-MANIFEST-REFERENCE-HASH-CONFLICT": {
-      "summary": "The same declared path appears twice with conflicting hashes.",
+      "summary": "The manifest declares one path with two different `hash` values, of one algorithm or of two.",
       "clause": "Security Extension section 9.7",
-      "disposition": null,
-      "dispositionClause": "State Machine section 5.4.2 assigns NO row to this defect class. The projection fails closed on it (the projected bytes would otherwise be ambiguous), but the specification does not state a load-time disposition and none is inferred here \u2014 notably the generic \"missing or mistyping a required field\" row does not reach it, since section 5.4.2 gives the `state` enum its own dedicated row rather than relying on that one. Tracked as a specification gap.",
-      "note": "Emitted for the config-file references and the asset-index references."
+      "disposition": "REJECT",
+      "dispositionClause": "State Machine section 5.4.2 (One path that the manifest declares with two different `hash` values)",
+      "note": "Covers `content`, `presentation`, `assets`, `security.accessControl` and the `{path, hash}` references in the extension config slots."
     },
     "CDX-E-MANIFEST-REQUIRED-SIGNER-SET-INVALID": {
-      "summary": "`signaturePolicy.requiredSigners` is absent, is not an array, or is empty.",
+      "summary": "`signaturePolicy` is not an object, has a member other than `requiredSigners`, or its `requiredSigners` is absent, is not an array, or is empty.",
       "clause": "Security Extension sections 3.12, 9.7",
-      "disposition": null,
-      "dispositionClause": "State Machine section 5.4.2 assigns NO row to this defect class. The projection fails closed on it (the projected bytes would otherwise be ambiguous), but the specification does not state a load-time disposition and none is inferred here \u2014 notably the generic \"missing or mistyping a required field\" row does not reach it, since section 5.4.2 gives the `state` enum its own dedicated row rather than relying on that one. Tracked as a specification gap.",
+      "disposition": "REJECT",
+      "dispositionClause": "State Machine section 5.4.2 (A `signaturePolicy` in the manifest that is not well-formed)",
       "note": "An empty set is forbidden so an absent policy and an empty policy are not both expressible."
     },
     "CDX-E-MANIFEST-REQUIRED-SIGNER-DUPLICATE": {
       "summary": "Two `requiredSigners` entries declare the same identity.",
       "clause": "Security Extension sections 3.12, 9.7",
-      "disposition": null,
-      "dispositionClause": "State Machine section 5.4.2 assigns NO row to this defect class. The projection fails closed on it (the projected bytes would otherwise be ambiguous), but the specification does not state a load-time disposition and none is inferred here \u2014 notably the generic \"missing or mistyping a required field\" row does not reach it, since section 5.4.2 gives the `state` enum its own dedicated row rather than relying on that one. Tracked as a specification gap."
+      "disposition": "REJECT",
+      "dispositionClause": "State Machine section 5.4.2 (A `signaturePolicy` in the manifest that is not well-formed)"
     },
     "CDX-E-MANIFEST-REQUIRED-SIGNER-KIND-AMBIGUOUS": {
-      "summary": "A `requiredSigners` entry carries zero, or more than one, identity kind.",
+      "summary": "A `requiredSigners` entry is not an object, or its members are not exactly one identity kind.",
       "clause": "Security Extension section 3.12",
-      "disposition": null,
-      "dispositionClause": "State Machine section 5.4.2 assigns NO row to this defect class. The projection fails closed on it (the projected bytes would otherwise be ambiguous), but the specification does not state a load-time disposition and none is inferred here \u2014 notably the generic \"missing or mistyping a required field\" row does not reach it, since section 5.4.2 gives the `state` enum its own dedicated row rather than relying on that one. Tracked as a specification gap.",
-      "note": "Spans both the zero-kind and multiple-kind cases: section 3.12 requires exactly one identity kind, and this implementation fails closed on either violation at a single guard."
+      "disposition": "REJECT",
+      "dispositionClause": "State Machine section 5.4.2 (A `signaturePolicy` in the manifest that is not well-formed)",
+      "note": "Covers an entry with no identity kind, with more than one, and with a member that is not an identity kind."
     },
     "CDX-E-MANIFEST-REQUIRED-SIGNER-ID-MALFORMED": {
       "summary": "A `requiredSigners` identity value is malformed for its declared kind.",
       "clause": "Security Extension section 3.12",
-      "disposition": null,
-      "dispositionClause": "State Machine section 5.4.2 assigns NO row to this defect class. The projection fails closed on it (the projected bytes would otherwise be ambiguous), but the specification does not state a load-time disposition and none is inferred here \u2014 notably the generic \"missing or mistyping a required field\" row does not reach it, since section 5.4.2 gives the `state` enum its own dedicated row rather than relying on that one. Tracked as a specification gap."
+      "disposition": "REJECT",
+      "dispositionClause": "State Machine section 5.4.2 (A `signaturePolicy` in the manifest that is not well-formed)"
     },
     "CDX-E-MANIFEST-ABSENT": {
       "summary": "The archive contains no `manifest.json` entry, so the document has no manifest to load.",
@@ -206,14 +225,14 @@
       "dispositionClause": "State Machine section 5.4.2 (Unsupported **minor** version)."
     },
     "CDX-E-EXTENSION-REQUIRED-UNSUPPORTED": {
-      "summary": "A manifest extension marked `required: true` names a namespace this reader does not support, or a later major version of one it does, so the document cannot be fully interpreted.",
+      "summary": "A manifest extension marked `required: true` names a namespace this reader does not support, or declares one it does with a later major version or with a `version` that has no major, so the document cannot be fully interpreted.",
       "clause": "Manifest section 4.10; State Machine section 5.4.2",
       "disposition": "REJECT",
       "dispositionClause": "State Machine section 5.4.2 (unsupported required extension)",
       "note": "An encrypted document declares cdx.security as required:true, so a reader without security-extension support rejects it through this row rather than misreading the archive (State Machine section 5.4.2 note 5)."
     },
     "CDX-E-EXTENSION-OPTIONAL-UNSUPPORTED": {
-      "summary": "A manifest extension marked `required: false` names a namespace this reader does not support, or a later major version of one it does; its data is skipped and the document degrades gracefully.",
+      "summary": "A manifest extension marked `required: false` names a namespace this reader does not support, or declares one it does with a later major version or with a `version` that has no major; its data is skipped and the document degrades gracefully.",
       "clause": "Manifest section 4.10; State Machine section 5.4.2",
       "disposition": "IGNORE",
       "dispositionClause": "State Machine section 5.4.2 (Unsupported **optional** extension)."
@@ -554,7 +573,7 @@
       "clause": "Container Format section 3.2; State Machine section 5.4.2 note 6",
       "disposition": null,
       "dispositionClause": "NOT a document defect, and deliberately not given a disposition. Container Format section 3.2 makes Deflate mandatory to implement and Zstandard only RECOMMENDED, so a reader lacking Zstandard is conformant and the document is unaffected \u2014 exactly the treatment State Machine section 5.4.2 gives an unverifiable timestamp (\"the timestamp is reported unverified; the document is unaffected\"). Raising the verdict would fail a conformant document over the READER's capability envelope.",
-      "note": "A null disposition here means \"reported, not counted\", never \"ignorable\": State Machine section 5.4.2 note 6 requires that such an entry MUST NOT be reported as verified and MUST NOT be silently treated as clean. The finding exists precisely so an unverified entry is visible \u2014 before it, a Zstandard entry read by a Deflate-only reader passed every check with its CRC-32 and every hash over its bytes silently unverified. The conformance suite models the capability with `compression:zstd`, so a fixture using method 93 is scoped out of a reader without it rather than failed. NOTE ON THE NULL: this vocabulary now uses `disposition: null` for two distinct situations, and this entry is the second kind. A documented SPECIFICATION GAP (CDX-E-MANIFEST-REFERENCE-HASH-CONFLICT, and the manifest-value codes beside it) means the specification assigns no disposition and one is deliberately not inferred. This entry is a DELIBERATE NON-DEFECT: the specification does address it (State Machine section 5.4.2 note 6) and the answer is that the document is not at fault, so no disposition is the correct outcome rather than a missing one. Both are reported and neither raises the verdict; only this kind is a statement about the READER rather than the document."
+      "note": "A null disposition here means \"reported, not counted\", never \"ignorable\": State Machine section 5.4.2 note 6 requires that such an entry MUST NOT be reported as verified and MUST NOT be silently treated as clean. The finding exists precisely so an unverified entry is visible \u2014 before it, a Zstandard entry read by a Deflate-only reader passed every check with its CRC-32 and every hash over its bytes silently unverified. The conformance suite models the capability with `compression:zstd`, so a fixture using method 93 is scoped out of a reader without it rather than failed. The null is not a gap in the specification: State Machine section 5.4.2 note 6 addresses such an entry, and the document is not at fault."
     },
     "CDX-E-ARCHIVE-ENTRY-UNDECODABLE": {
       "summary": "An archive entry's data could not be decoded under its declared compression method, which the reader does implement \u2014 the bytes are corrupt or truncated.",
@@ -576,8 +595,8 @@
       "clause": "Asset Embedding sections 3.1, 3.2; Document Hashing section 4.3.1 item 2; State Machine section 5.4.2",
       "disposition": "WARNING",
       "frozenDisposition": "INTEGRITY-ERROR",
-      "dispositionClause": "State Machine section 5.4.2 (Missing or unparseable referenced part bound by the document hash or manifest projection), read as covering a hash-bound part that is present but unusable. Asset Embedding section 3.1 requires each declared category to HAVE an index file; a file that cannot yield the category's assets does not provide one, so the same row governs and the same disposition follows.",
-      "note": "THE CLASSIFICATION IS A READING, recorded here rather than assumed silently: the erratum widened that row to \"missing or unparseable\", which transcribes this code's does-not-parse arm, but section 5.4.2 still has no row for an index that PARSES and yields no usable assets. For an entry with no usable `path` or `hash`, Asset Embedding section 3.2 says that the index is reported as an unparseable part. The alternative — `disposition: null`, this vocabulary's convention for a defect the specification assigns no row (see CDX-E-MANIFEST-REFERENCE-HASH-CONFLICT) — is not the conservative choice here but the wrong one: a null disposition does not raise the document verdict, so a document whose asset category cannot be resolved at all would load indistinguishably from a clean one, which section 5.4.2's integrity-binding axis contradicts for material the manifest projection binds. The row \"Missing or unparseable referenced part bound by the document hash or manifest projection\" is the closest analogue and Asset Embedding section 3.1 makes having a usable index a MUST, so that row is taken and a dedicated one is raised as a specification question. (That citation formerly named the row by number, which rotted as soon as a row was inserted above it; the append-only policy now requires quoting a row's text instead.) Every cause listed makes the category INDETERMINATE: the document-ID recompute is skipped for it and its asset references are neither confirmed nor reported dangling, exactly as an unloadable Dublin Core part suspends the id check rather than recomputing over an empty basis."
+      "dispositionClause": "State Machine section 5.4.2 (Missing or unparseable referenced part bound by the document hash or manifest projection). Asset Embedding section 3.2 has a reader report an unusable index as an unparseable part.",
+      "note": "Every cause listed makes the category INDETERMINATE: its asset references are neither confirmed nor reported dangling. Asset Embedding section 3.2 says which of its assets still count in the document ID."
     },
     "CDX-E-ASSET-INDEX-HASH-MISMATCH": {
       "summary": "An asset category's index file does not match the hash the manifest declares for it in `manifest.assets.<category>.hash`.",
@@ -688,8 +707,8 @@
     "CDX-E-CONFIG-REFERENCE-UNBOUND": {
       "summary": "A member of an extension config slot declares a `hash` but forms no `{path, hash}` reference, so the hash binds nothing: a missing or non-string path, a hash that is not a well-formed `algorithm:hexdigest`, or a member beyond `path` and `hash`.",
       "clause": "Security Extension section 9.7",
-      "disposition": null,
-      "dispositionClause": "State Machine section 5.4.2 assigns NO row to this defect class. Security Extension section 9.7 binds a config-slot reference by its `{path, hash}` shape and states only that configuration of any other shape is not bound, where it states that a malformed asset-category or `accessControl` reference is rejected; no disposition is inferred here. Tracked as a specification gap.",
+      "disposition": "WARNING",
+      "dispositionClause": "State Machine section 5.4.2 (An object in an extension config slot of the manifest with a `hash` that binds nothing)",
       "note": "Keyed on the presence of `hash`, not of `path`: section 9.7 names a path-only declaration as legitimate advisory configuration, so a path without a hash is not a defect. A consequence is that a misspelled `hash` key is indistinguishable from advisory configuration and is not reported. Distinct from CDX-E-MANIFEST-HASH-MALFORMED and CDX-E-MANIFEST-REFERENCE-MALFORMED, which carry REJECT, and from CDX-E-MANIFEST-PATH-TRAVERSAL, which covers a well-formed reference whose path is not a valid archive-relative path."
     },
     "CDX-E-CITATION-REFERENCE-DANGLING": {

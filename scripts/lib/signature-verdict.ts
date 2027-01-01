@@ -195,7 +195,7 @@ export function signatureVerdict(doc: SignedDocument): SignatureVerdict {
   const named = signatures.flatMap((signature) => signature.id ?? []);
   if (new Set(named).size < named.length) codes.add(SIGNATURE_CODE.ID_DUPLICATE);
 
-  if (signaturePolicy === undefined || signaturePolicy === null) {
+  if (signaturePolicy === undefined) {
     if (locked) codes.add(SIGNATURE_CODE.POLICY_ABSENT);
   } else {
     const policy = reported(() => projectSignaturePolicy(signaturePolicy));

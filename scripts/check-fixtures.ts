@@ -36,7 +36,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { execFileSync } from 'child_process';
 import { isValidContentHash, algorithmOf, hashBytes, jcsOf, CanonicalizationError } from './lib/canonicalize.js';
-import { isFileReference } from './lib/manifest-projection.js';
+import { isFileReference, scanConfigFileReferences } from './lib/manifest-projection.js';
 import { createAjv } from './lib/ajv-utils.js';
 import { FIXTURE_CORPUS, caseJson } from './lib/fixture-corpus.js';
 import { buildZip, entryBytes } from './lib/zip-writer.js';
@@ -199,16 +199,20 @@ console.log('\nFixture hash coherence:');
     const expected = new Set(c.expect.findings.map((f) => f.code));
     let comparableHere = 0;
     const disagreed = new Set<string>();
+    // No digest is compared for a hash that binds nothing, so the case has to name the defect.
+    for (const { at } of isObj(manifest) ? scanConfigFileReferences(manifest).defects.filter(({ kind }) => kind === 'unbound') : []) {
+      if (!expected.has(DOC_CODE.CONFIG_REFERENCE_UNBOUND)) {
+        fail(`${c.name}: the hash in ${at} binds nothing, but the case does not expect ${DOC_CODE.CONFIG_REFERENCE_UNBOUND}`);
+        coherent = false;
+      }
+      malformed++;
+      comparableHere++;
+    }
 
     for (const ref of refsOf(manifest)) {
+      if (ref.code === DOC_CODE.CONFIG_FILE_HASH_MISMATCH && !ref.bindable) continue;
       if (ref.path === '') {
         // Treated exactly as a mistyped `hash` is: without a path, the reference binds nothing.
-        //
-        // EXCEPT for a config slot, declined below for the reason given there.
-        if (ref.code === DOC_CODE.CONFIG_FILE_HASH_MISMATCH) {
-          declined.push(`${c.name}:${ref.where} (mistyped path on a config-slot reference)`);
-          continue;
-        }
         if (!expected.has(ASSET_CODE.MANIFEST_REFERENCE_MALFORMED) && !expected.has(ASSET_CODE.MANIFEST_HASH_MALFORMED)) {
           fail(`${c.name}: ${ref.where} has no path that is a string, but the case expects neither ${ASSET_CODE.MANIFEST_REFERENCE_MALFORMED} nor ${ASSET_CODE.MANIFEST_HASH_MALFORMED} — the hash binds nothing and nothing says so`);
           coherent = false;
@@ -226,12 +230,6 @@ console.log('\nFixture hash coherence:');
       // adding one cannot silently start comparing a digest against bytes the recipe altered.
       if (entry.truncateStoredBytes !== undefined || entry.methodCodeOverride !== undefined) {
         declined.push(`${c.name}:${ref.where} (stored bytes manipulated)`);
-        continue;
-      }
-      if (ref.code === DOC_CODE.CONFIG_FILE_HASH_MISMATCH && !ref.bindable) {
-        // Its code has a null disposition, which a case cannot expect; demanding another
-        // here would make the fixture unauthorable.
-        declined.push(`${c.name}:${ref.where} (unbound config-slot reference)`);
         continue;
       }
       if (typeof ref.hash !== 'string') {

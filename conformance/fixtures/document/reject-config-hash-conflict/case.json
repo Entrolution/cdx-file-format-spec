@@ -1,0 +1,47 @@
+{
+  "description": "Two references in the configuration of the semantic extension name one file, with the hashes of two other files.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document"
+  ],
+  "clause": "Security Extension section 9.7; State Machine section 5.4.2",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:5d69e5acc01e8b76df35531f9199eda7f594a972eec7d5718071842062fb39cc\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"semantic\":{\"notes\":{\"path\":\"semantic/notes.json\",\"hash\":\"sha256:5e4b290994cf5f627a090cba526b828a33a5bafcef029d375a6ef2d5aacf2ce8\"},\"remarks\":{\"path\":\"semantic/notes.json\",\"hash\":\"sha256:7a09021f4d906b447a661bf965f4a37efb8b57a01a4214073359f4083fab7266\"}}}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Signed Document\",\"creator\":\"A. Author\"}}"
+      },
+      {
+        "name": "semantic/notes.json",
+        "text": "{\"notes\":[]}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "REJECT",
+      "atMost": "REJECT"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-MANIFEST-REFERENCE-HASH-CONFLICT",
+        "atLeast": "REJECT",
+        "atMost": "REJECT"
+      },
+      {
+        "code": "CDX-E-CONFIG-FILE-HASH-MISMATCH",
+        "atLeast": "WARNING",
+        "atMost": "WARNING"
+      }
+    ]
+  }
+}
