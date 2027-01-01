@@ -155,7 +155,8 @@ const ERROR_LOCALS: Record<string, { messageIncludes: string; site?: string }> =
     site: "projectManifest:extensions-array"
   },
   "extension-required-missing": {
-    messageIncludes: "each manifest.extensions[] entry"
+    messageIncludes: "each manifest.extensions[] entry",
+    site: "projectManifest:extension-entry"
   },
   "presentation-missing-hash": {
     messageIncludes: "manifest.presentation[",
@@ -184,6 +185,50 @@ const ERROR_LOCALS: Record<string, { messageIncludes: string; site?: string }> =
   "required-signer-extra-member": {
     messageIncludes: "exactly one of",
     site: "projectRequiredSigner:exactly-one-kind"
+  },
+  "assets-null": {
+    messageIncludes: "is not an object",
+    site: "projectManifest:section"
+  },
+  "academic-null": {
+    messageIncludes: "is not an object",
+    site: "projectManifest:section"
+  },
+  "semantic-not-an-object": {
+    messageIncludes: "is not an object",
+    site: "projectManifest:section"
+  },
+  "legal-not-an-object": {
+    messageIncludes: "is not an object",
+    site: "projectManifest:section"
+  },
+  "collaboration-not-an-object": {
+    messageIncludes: "is not an object",
+    site: "projectManifest:section"
+  },
+  "security-not-an-object": {
+    messageIncludes: "is not an object",
+    site: "projectManifest:section"
+  },
+  "extension-config-not-an-object": {
+    messageIncludes: "each manifest.extensions[] entry",
+    site: "projectManifest:extension-entry"
+  },
+  "extension-config-null-optional": {
+    messageIncludes: "each manifest.extensions[] entry",
+    site: "projectManifest:extension-entry"
+  },
+  "config-file-traversal-path": {
+    messageIncludes: "config file path \""
+  },
+  "asset-index-conflicting-hash": {
+    messageIncludes: "asset index \""
+  },
+  "lineage-not-an-object": {
+    messageIncludes: "manifest.lineage must be an object"
+  },
+  "manifest-not-an-object": {
+    messageIncludes: "manifest is not a JSON object"
   }
 };
 

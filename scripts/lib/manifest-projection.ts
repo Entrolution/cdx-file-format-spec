@@ -67,7 +67,6 @@ import {
   MAX_CANONICALIZATION_DEPTH,
   isPlainObject,
   isValidContentHash,
-  normalizePath,
   CanonicalizationError,
 } from './canonicalize.js';
 import { CONFIG_SLOTS } from './config-slots.js';
@@ -163,12 +162,8 @@ export function isFileReference(v: unknown): v is { path: string; hash: string }
 
 const memberOf = (v: unknown, key: string): unknown => (isPlainObject(v) ? v[key] : undefined);
 
-/**
- * The manifest paths State Machine §5.4.2's unsafe-path row names, except `content` and the
- * config-slot references, which `validateManifestCore` and `scanConfigFileReferences` check.
- * `check-enumeration-coverage.ts` pins the list to the schemas.
- */
-export function manifestPaths(manifest: Record<string, unknown>): string[] {
+/** What the manifest gives for each path of `manifestPaths`, of whatever type. */
+function pathValues(manifest: Record<string, unknown>): unknown[] {
   const presentation = Array.isArray(manifest.presentation) ? manifest.presentation : [];
   return [
     memberOf(manifest.metadata, 'dublinCore'),
@@ -177,14 +172,32 @@ export function manifestPaths(manifest: Record<string, unknown>): string[] {
     memberOf(manifest.collaboration, 'comments'),
     memberOf(manifest.collaboration, 'changes'),
     memberOf(manifest.phantoms, 'clusters'),
-    memberOf(manifest.security, 'signatures'),
-    memberOf(manifest.security, 'encryption'),
+    // `null` counts as absent (Manifest §4.9).
+    memberOf(manifest.security, 'signatures') ?? undefined,
+    memberOf(manifest.security, 'encryption') ?? undefined,
     memberOf(memberOf(manifest.security, 'accessControl'), 'path'),
     memberOf(memberOf(manifest.semantic, 'bibliography'), 'path'),
     memberOf(memberOf(manifest.semantic, 'glossary'), 'path'),
     memberOf(memberOf(manifest.academic, 'numbering'), 'path'),
     ...presentation.map((entry) => memberOf(entry, 'path')),
-  ].filter((ref): ref is string => typeof ref === 'string');
+  ];
+}
+
+/**
+ * The manifest paths State Machine §5.4.2's unsafe-path row names, except `content` and the
+ * config-slot references, which `validateManifestCore` and `scanConfigFileReferences` check.
+ * `check-enumeration-coverage.ts` pins the list to the schemas.
+ */
+export function manifestPaths(manifest: Record<string, unknown>): string[] {
+  return pathValues(manifest).filter((ref) => typeof ref === 'string');
+}
+
+/** The first of these sections of the manifest that is not an object (State Machine §5.4.2). */
+function malformedSection(manifest: Record<string, unknown>, sections: readonly string[]): string | undefined {
+  return sections.find((name) => {
+    const section = name === 'security' ? manifest.security ?? undefined : manifest[name]; // Manifest §4.9 allows `null`.
+    return section !== undefined && !isPlainObject(section);
+  });
 }
 
 /** A kind of reference with a `hash`: the member that holds its path, and the other strings that it must have. */
@@ -221,7 +234,10 @@ function boundReference(at: string, ref: unknown, kind: ReferenceKind): { path: 
 const listOf = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const hasRepeat = (values: string[]): boolean => new Set(values).size < values.length;
 
-/** The defects of `presentation`, of its entries and of `security.accessControl` (State Machine §5.4.2). */
+/**
+ * The defects of the members that State Machine §5.4.2 rejects for their type, except `content`, `assets`, `extensions` and
+ * `signaturePolicy`.
+ */
 export function malformedReferences(manifest: Record<string, unknown>): string[] {
   const { presentation } = manifest;
   const accessControl = memberOf(manifest.security, 'accessControl') ?? undefined;
@@ -230,12 +246,23 @@ export function malformedReferences(manifest: Record<string, unknown>): string[]
     defects.push({ code: 'CDX-E-MANIFEST-REFERENCE-MALFORMED', detail: 'manifest.presentation is not an array' });
   }
   if (accessControl !== undefined) defects.push(referenceDefect('manifest.security.accessControl', accessControl, FILE));
+  const custom = memberOf(manifest.metadata, 'custom');
+  const objects = [custom, memberOf(manifest.semantic, 'bibliography'), memberOf(manifest.semantic, 'glossary'), memberOf(manifest.academic, 'numbering')];
+  const paths = [...pathValues(manifest), ...(isPlainObject(custom) ? Object.values(custom) : [])];
+  if (
+    malformedSection(manifest, [...Object.keys(CONFIG_SLOTS), 'security', 'phantoms']) !== undefined ||
+    objects.some((value) => value !== undefined && !isPlainObject(value)) ||
+    paths.some((path) => path !== undefined && typeof path !== 'string')
+  ) {
+    defects.push({ code: 'CDX-E-MANIFEST-REFERENCE-MALFORMED', detail: 'a member is not an object, or a path is not a string' });
+  }
   return defects.flatMap((defect) => (defect === undefined ? [] : [defect.code]));
 }
 
-interface ExtensionDeclaration { id: string; version: string; required: boolean; config?: unknown }
+interface ExtensionDeclaration { id: string; version: string; required: boolean; config?: Record<string, unknown> }
 const isExtensionDeclaration = (v: unknown): v is ExtensionDeclaration =>
-  isPlainObject(v) && typeof v.id === 'string' && typeof v.version === 'string' && typeof v.required === 'boolean';
+  isPlainObject(v) && typeof v.id === 'string' && typeof v.version === 'string' && typeof v.required === 'boolean' &&
+  (v.config === undefined || isPlainObject(v.config));
 const layoutKey = (entry: unknown): string => JSON.stringify(['type', 'path', 'hash'].map((member) => memberOf(entry, member)));
 
 /** The defects of `extensions`, and those of `presentation` that `malformedReferences` leaves out (State Machine §5.4.2). */
@@ -259,18 +286,12 @@ function hasUnknownType(entry: unknown): boolean {
   return typeof type === 'string' && !PRESENTATION_TYPES.has(type);
 }
 
-/**
- * Whether the manifest declares one path with two different hashes, given the config-slot references in it (State Machine §5.4.2).
- * A category's `index` counts as the normalized path, because Asset Embedding §3.1 compares it in that form.
- */
+/** Whether the manifest declares one path with two different hashes, given the config-slot references in it (State Machine §5.4.2). */
 export function hasHashConflict(manifest: Record<string, unknown>, config: ConfigReferenceScan['byPath']): boolean {
   const assets = isPlainObject(manifest.assets) ? Object.values(manifest.assets) : [];
   const references = [
     ...[manifest.content, ...listOf(manifest.presentation), memberOf(manifest.security, 'accessControl')].map((ref) => [memberOf(ref, FILE.path), ref]),
-    ...assets.map((category) => {
-      const index = memberOf(category, ASSET_CATEGORY.path);
-      return [typeof index === 'string' ? normalizePath(index) : undefined, category];
-    }),
+    ...assets.map((category) => [memberOf(category, ASSET_CATEGORY.path), category]),
   ];
   const declared = new Map([...config].map(([path, hashes]) => [path, new Set(hashes)]));
   for (const [path, ref] of references) {
@@ -382,17 +403,12 @@ export function collectConfigFileReferences(manifest: Record<string, unknown>): 
  * transitively attests the whole category (fonts, image variants included). The
  * advisory `count`/`totalSize` are subordinate to the index and are not bound.
  *
- * Fails closed: a present-but-malformed `assets` block, or a category missing a
- * well-formed index path and hash, throws rather than letting that category escape
- * the binding. Two categories declaring the same index path with conflicting
- * hashes is ambiguous and rejected.
+ * Fails closed: a category missing a well-formed index path and hash throws rather
+ * than letting that category escape the binding. Two categories declaring the same
+ * index path with conflicting hashes is ambiguous and rejected.
  */
 function collectAssetIndexReferences(manifest: Record<string, unknown>): Array<{ path: string; hash: string }> {
-  const assets = manifest.assets;
-  if (assets === undefined || assets === null) return [];
-  if (!isPlainObject(assets)) {
-    throw new CanonicalizationError('manifest.assets must be an object', 'CDX-E-MANIFEST-REFERENCE-MALFORMED');
-  }
+  const assets = isPlainObject(manifest.assets) ? manifest.assets : {};
   const byPath = new Map<string, string>();
   for (const category of Object.keys(assets)) {
     const { path, hash } = boundReference(`manifest.assets["${category}"]`, assets[category], ASSET_CATEGORY);
@@ -448,7 +464,7 @@ export function validateManifestCore(manifest: Record<string, unknown>): Manifes
 export function projectManifest(manifestText: string): Record<string, unknown> {
   const manifest = parseStrictJson(manifestText);
   if (!isPlainObject(manifest)) {
-    throw new CanonicalizationError('manifest is not a JSON object');
+    throw new CanonicalizationError('manifest is not a JSON object', 'CDX-E-MANIFEST-UNPARSEABLE');
   }
 
   // A projection is only defined once the document identity is fixed. A draft
@@ -469,6 +485,11 @@ export function projectManifest(manifestText: string): Record<string, unknown> {
   // Validated + extracted by the shared core validator (also used by the document
   // mapper, which applies these same REJECTs to a pending-id draft).
   const core = validateManifestCore(manifest);
+  // A section of another type could hide what the projection binds.
+  const section = malformedSection(manifest, ['assets', ...Object.keys(CONFIG_SLOTS), 'security']);
+  if (section !== undefined) {
+    throw new CanonicalizationError(`manifest.${section} is not an object`, 'CDX-E-MANIFEST-REFERENCE-MALFORMED');
+  }
   projection.cdx = core.cdx;
   projection.state = core.state;
   projection.content = core.content;
@@ -516,7 +537,7 @@ export function projectManifest(manifestText: string): Record<string, unknown> {
     const seen = new Set<string>();
     const items = extensions.map((entry: unknown) => {
       if (!isExtensionDeclaration(entry)) {
-        throw new CanonicalizationError('each manifest.extensions[] entry must have a string id, string version and boolean required', 'CDX-E-MANIFEST-EXTENSION-MALFORMED');
+        throw new CanonicalizationError('each manifest.extensions[] entry must have a string id, string version and boolean required, and its config, if it has one, must be an object', 'CDX-E-MANIFEST-EXTENSION-MALFORMED');
       }
       if (seen.has(entry.id)) {
         throw new CanonicalizationError(`duplicate extension id "${entry.id}"`, 'CDX-E-MANIFEST-EXTENSION-DUPLICATE');
@@ -539,7 +560,7 @@ export function projectManifest(manifestText: string): Record<string, unknown> {
   // lineage is omitted (absent ≠ a present lineage with null fields).
   if (manifest.lineage !== undefined && manifest.lineage !== null) {
     if (!isPlainObject(manifest.lineage)) {
-      throw new CanonicalizationError('manifest.lineage must be an object');
+      throw new CanonicalizationError('manifest.lineage must be an object', 'CDX-E-MANIFEST-LINEAGE-MALFORMED');
     }
     // An empty lineage object is omitted like any absent optional field (§9.7);
     // otherwise a `lineage: {}` would bind different signed bytes than an absent one.

@@ -107,7 +107,8 @@ const extensionConfigs: Record<string, ExtensionConfig> = {
           pageSize: { width: '8.5in', height: '11in' },
           margins: { top: '1in', right: '1in', bottom: '1in', left: '1in' }
         },
-        styles: {}
+        styles: {},
+        pages: []
       }
     }
   },

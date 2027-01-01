@@ -80,8 +80,7 @@
  *   - anchor POSITION validity (03a §2.2/§3/§7.3) on the same walk that already resolves
  *     Content Anchor URIs, plus the ContentAnchor objects of the out-of-hash annotation
  *     layers.
- * Still deferred: the manifest/file presentation `type` agreement (04 §13.3, no row), and 04
- * §13.5's precise-layout coverage gap.
+ * Still deferred: 04 §13.5's precise-layout coverage gap.
  * WARN above is the draft and review disposition.
  * The disposition VALUES are authoritative in errors.json, never invented here.
  */
@@ -153,6 +152,7 @@ export const CODE = {
   PART_MISSING_BOUND: 'CDX-E-PART-MISSING-BOUND',
   PRESENTATION_HASH_MISMATCH: 'CDX-E-PRESENTATION-HASH-MISMATCH',
   PRESENTATION_UNDECLARED: 'CDX-E-PRESENTATION-UNDECLARED',
+  PRESENTATION_TYPE_MISMATCH: 'CDX-E-PRESENTATION-TYPE-MISMATCH',
   ACCESS_CONTROL_HASH_MISMATCH: 'CDX-E-ACCESS-CONTROL-HASH-MISMATCH',
   MANIFEST_LINEAGE_MALFORMED: 'CDX-E-MANIFEST-LINEAGE-MALFORMED',
   CONFIG_PART_MISSING: 'CDX-E-CONFIG-PART-MISSING',
@@ -253,6 +253,16 @@ export interface ReaderSupport {
 function majorVersion(version: unknown): number | null {
   const major = typeof version === 'string' ? /^(\d+)(?:\.|$)/.exec(version) : null;
   return major === null ? null : Number(major[1]);
+}
+
+/** The array that holds the layout in a file of each reactive type (Presentation Layers §13.3). */
+const LAYOUT_ARRAY = { paginated: 'pages', continuous: 'sections', responsive: 'breakpoints' };
+
+/** Whether a layout file has the given type and the structure of that type (Presentation Layers §13.3). */
+function isLayoutOfType(file: unknown, type: string): boolean {
+  if (!isPlainObject(file)) return false;
+  if (type === 'precise') return file.presentationType === type && Array.isArray(file.pages) && file.pages.length > 0;
+  return file.type === type && Object.entries(LAYOUT_ARRAY).every(([owner, member]) => (owner === type ? Array.isArray(file[member]) : file[member] === undefined));
 }
 
 /**
@@ -356,13 +366,14 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
     add(CODE.VERSION_MINOR_UNSUPPORTED);
   }
 
-  // --- The other required fields: `id`, `created`, `modified` (§5.4.2) -------
+  // --- The other required fields: `id`, `created`, `modified`, `phantoms.clusters` (§5.4.2) ---
   for (const field of ['id', 'created', 'modified']) {
     const value = manifest[field];
     if (value === undefined) add(CODE.MANIFEST_FIELD_MISSING);
     else if (field === 'id' && value !== 'pending' && !isValidContentHash(value)) add(CODE.MANIFEST_ID_MALFORMED);
     else if (typeof value !== 'string') add(CODE.MANIFEST_TIMESTAMP_MALFORMED);
   }
+  if (isPlainObject(manifest.phantoms) && manifest.phantoms.clusters === undefined) add(CODE.MANIFEST_FIELD_MISSING);
 
   // --- An ID still pending after draft (§5.4.2; Document Hashing §7.2) -------
   if (manifest.id === 'pending' && core.state !== 'draft') add(CODE.DOCUMENT_ID_MISMATCH);
@@ -525,16 +536,17 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
   // `metadata.custom` is an open map of path references (manifest schema: "Custom
   // metadata references"), so its values are path-only references like the named ones.
   const customMetadata = isPlainObject(metadata) && isPlainObject(metadata.custom) ? Object.values(metadata.custom) : [];
-  const unboundRefs = [
+  const isSafePath = (ref: unknown): ref is string => typeof ref === 'string' && !unsafePaths.has(ref);
+  const refsBesideSignatures = [
     manifest.provenance,
     isPlainObject(metadata) ? metadata.jsonld : undefined,
     ...customMetadata,
     collaboration?.comments,
     collaboration?.changes,
     phantoms?.clusters,
-    security?.signatures,
     security?.encryption,
-  ].filter((ref): ref is string => typeof ref === 'string' && !unsafePaths.has(ref));
+  ].filter(isSafePath);
+  const unboundRefs = [...refsBesideSignatures, security?.signatures].filter(isSafePath);
   for (const ref of unboundRefs) {
     if (!hasEntry(archive.entries, ref)) add(CODE.PART_MISSING_UNBOUND);
   }
@@ -862,6 +874,9 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
           if (!(err instanceof CanonicalizationError)) throw err;
         }
       }
+      if (typeof entry.type === 'string' && PRESENTATION_TYPES.has(entry.type) && !isLayoutOfType(part.value, entry.type)) {
+        add(CODE.PRESENTATION_TYPE_MISMATCH);
+      }
       if (contentIds !== null) {
         for (const f of resolvePresentationReferences(part.value, contentIds, entry.path)) add(f.code);
       }
@@ -924,12 +939,13 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
   // outside its conventional directory. (The projection-BOUND side files — a semantic
   // bibliography or glossary, academic numbering — are a different row and arrive in
   // B1b-3b-2 with the rest of the hash-bound part handling.)
-  for (const ref of unboundRefs) outOfHashPaths.add(ref);
+  // A reader without the security extension does not judge the signatures file as such (§5.4.2 note 1).
+  if (!supported.has('cdx.security') && typeof security?.signatures === 'string') outOfHashPaths.delete(security.signatures);
+  for (const ref of supported.has('cdx.security') ? unboundRefs : refsBesideSignatures) outOfHashPaths.add(ref);
   // The manifest and content parts have their own rows; sweeping them here would
   // double-report one defect under two codes.
   outOfHashPaths.delete('manifest.json');
   outOfHashPaths.delete(core.content.path);
-  if (!supported.has('cdx.security') && typeof security?.signatures === 'string') outOfHashPaths.delete(security.signatures); // §5.4.2 note 1
 
   // ANCHOR resolution is scoped more tightly than the unparseable check. The unparseable
   // row applies to any out-of-hash data part, but only an ANNOTATION layer anchors into

@@ -1173,6 +1173,30 @@ This document records key design decisions made during the CDX format specificat
 
 ---
 
+## DD-054: Members of the Manifest With the Wrong Type
+
+**Decision**: A reader rejects a manifest in which a member that holds references is not an object, a file path is not a string, or the `config` of an extension is not an object. State Machine section 5.4.2 names these members and paths. It also rejects a `phantoms` without `clusters`. A file that is not of the type that its `presentation` entry says is a warning, and an integrity error in a frozen or published document. So is an asset index with an asset whose `variants` is not an array. A `size` that is missing or is not a number is a warning in every state. A reader need not check the members that Manifest section 5.1 exempts, such as `count` in an asset category and `profile`.
+
+**The problem**: Manifest section 5.1 says that field types match the specification, and the table in State Machine section 5.4.2 gave most of these defects no row. A reader could load a document and use less of it than the manifest declares, without a report.
+
+**Alternatives Considered**:
+1. Treat a member of the wrong type as absent
+2. Report each as a warning
+3. Reject a document for each of them
+4. Give each the disposition of the nearest defect that the table already has (chosen)
+
+**Rationale**:
+- **Such a member or path is a reference that nobody can follow**, like a `content` without a path. That one is already a rejection, and a member read as absent can hide a hash that a signature should cover.
+- **A layout of the wrong type and an unusable `variants` are defects of a file that a hash binds.** The manifest and the other files are sound, so the result is the one for a file with the wrong hash.
+- **A `size` is not what proves a file intact.** The hash does that, and a wrong `size` was already a warning in every state.
+- **The members that a reader need not check do not point to a file.** `count` and `totalSize` repeat what the asset index says, a `default` that is not `true` is no default, and the algorithm of a document ID is in its prefix.
+
+**`null`**: `"security": null`, and `null` for a member of `security`, count as absent. So does `"lineage": null` (Manifest section 4.13). In the other members and paths that the rule covers, `null` is a value of the wrong type.
+
+**The path of an asset index**: It has one correct spelling (Asset Embedding section 3.1). A comparison after normalization accepted a path that the manifest projection refuses, so a document could load and have no valid signature.
+
+---
+
 ## Open Questions
 
 ### OQ-001: Binary Variant

@@ -98,8 +98,8 @@ a new code, provided both entries record the move. It is never re-pointed. A
 `note` may be rewritten at any time.
 
 **Below 1.0, a `summary` may be widened** to cover a further defect of the same
-section 5.4.2 row, which leaves every disposition unchanged. From 1.0 a further
-defect class takes a new code.
+section 5.4.2 row, or of another row with the same dispositions, which leaves every
+disposition unchanged. From 1.0 a further defect class takes a new code.
 
 **Rows are cited by quoting them, never by number.** Section 5.4.2's numbering
 shifts whenever a row is inserted, so a numeric citation rots silently — one did.

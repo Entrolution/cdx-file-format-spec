@@ -1,6 +1,6 @@
 /**
  * Conformance fixtures for malformed and contradictory members of the manifest, the access-control and encryption
- * files, an entry of an asset index that a reader refuses, and a file that is not UTF-8.
+ * files, a layout file of the wrong type, a malformed entry of an asset index, and a file that is not UTF-8.
  *
  * An expected verdict is transcribed from the section that its case cites, not read back from the
  * reader.
@@ -92,7 +92,22 @@ const layout = (entry: Json): Archive => ({
   manifest: { presentation: [{ type: 'paginated', path: 'presentation/paginated.json', hash: hashOf(PRESENTATION), ...entry }] },
   files: { 'presentation/paginated.json': PRESENTATION },
 });
-const CONTINUOUS = '{"version":"0.1","type":"continuous","defaults":{},"styles":{}}';
+const CONTINUOUS = '{"version":"0.1","type":"continuous","defaults":{},"styles":{},"sections":[]}';
+const RESPONSIVE = '{"version":"0.1","type":"responsive","defaults":{},"styles":{},"breakpoints":[]}';
+const PRECISE = JSON.stringify({
+  version: '0.1', presentationType: 'precise', targetFormat: 'letter', pageSize: { width: '8.5in', height: '11in' },
+  contentHash: hashOf(CONTENT), generatedAt: '2025-01-10T08:00:00Z', pages: [{ number: 1, elements: [] }],
+});
+/** A draft that declares `file` as a layout of the given type, with the hash of that file. */
+const layoutFile = (type: string, file: string): Archive => {
+  const path = `presentation/${type}.json`;
+  return { manifest: { presentation: [{ type, path, hash: hashOf(file) }] }, files: { [path]: file } };
+};
+/** `file` with other members. One that is `undefined` is left out. */
+const changed = (file: string, members: Json): string => JSON.stringify({ ...JSON.parse(file), ...members });
+const wrongKind = (name: string, description: string, type: string, file: string): AuthoredCase =>
+  malformed('WARNING', 'CDX-E-PRESENTATION-TYPE-MISMATCH')(
+    `warn-presentation-${name}`, description, 'Presentation Layers section 13.3; State Machine section 5.4.2', layoutFile(type, file));
 /** A draft with two presentation files, where the `hash` of the second one is `hash`. */
 const secondLayout = (hash: string): Archive => {
   const first = layout({});
@@ -156,6 +171,16 @@ const emptyIndexes = (categories: Record<string, Json>): Archive => ({
   },
   files: Object.fromEntries(Object.keys(categories).map((category) => [`assets/${category}/index.json`, EMPTY_INDEX])),
 });
+const badSize = (name: string, description: string, entry: Json, files: Record<string, string> = {}): AuthoredCase =>
+  malformed('WARNING', 'CDX-E-ASSET-SIZE-MISMATCH')(
+    `warn-asset-${name}`, description, 'Asset Embedding sections 3.2, 4.3, 11.1; State Machine section 5.4.2', image(entry, { 'assets/images/logo.svg': LOGO, ...files }));
+/** A draft that names its one asset index as `index`. */
+const indexPath = (name: string, description: string, index: string): AuthoredCase =>
+  malformed('REJECT', 'CDX-E-ASSET-INDEX-PATH-DIVERGENT')(`reject-asset-index-path-${name}`, description, ASSET_INDEX_CLAUSE, emptyIndexes({ images: { index } }));
+/** For a manifest whose only defects are ones that a reader need not check. */
+const UNCHECKED: AuthoredCase['expect'] = { documentDisposition: { atLeast: 'IGNORE', atMost: 'WARNING' }, findings: [] };
+const badSection = (name: string, section: number, description: string, manifest: Json, files?: Record<string, string>): AuthoredCase =>
+  badReference(`reject-manifest-${name}`, description, `Manifest section 4.${section}; State Machine section 5.4.2`, { manifest, files });
 const oneDigitShort = (file: string): string => hashOf(file).slice(0, -1);
 const ASSET_INDEX_CLAUSE = 'Asset Embedding section 3.1; State Machine section 5.4.2';
 const LAYOUT_CLAUSE = 'Manifest section 4.7; State Machine section 5.4.2';
@@ -201,6 +226,70 @@ export const MALFORMED_FIXTURES: AuthoredCase[] = [
   badId('reject-manifest-id-algorithm-unlisted', 'The `id` of a draft that declares version 0.2 uses `sha3-384`, which is not in the list of hash algorithms.',
     'Manifest section 4.2; Document Hashing section 3.2; State Machine section 5.4.2', { manifest: { cdx: '0.2', id: `sha3-384:${'a'.repeat(96)}` } }),
 
+  // --- sections of the manifest, and its paths without a hash -------------------------
+  badSection('assets-null', 8, 'The `assets` in the manifest of a draft is `null`.', { assets: null }),
+  badSection('security-not-an-object', 9, 'The `security` in the manifest of a draft is a path, not an object.', { security: 'security/access-control.json' }),
+  badSection('phantoms-not-an-object', 12, 'The `phantoms` in the manifest of a draft is a path, not an object.', { phantoms: 'phantoms/clusters.json' }),
+  badSection('phantoms-null', 12, 'The `phantoms` in the manifest of a draft is `null`.', { phantoms: null }),
+  badSection('academic-null', 17, 'The `academic` in the manifest of a draft is `null`.', { academic: null }),
+  badSection('semantic-not-an-object', 17, 'The `semantic` in the manifest of a draft is an array of references, not an object.', { semantic: [notes(hashOf(NOTES))] }, { [NOTES_PATH]: NOTES }),
+  badSection('semantic-null', 17, 'The `semantic` in the manifest of a draft is `null`.', { semantic: null }),
+  badSection('legal-not-an-object', 17, 'The `legal` in the manifest of a draft is `true`.', { legal: true }),
+  badSection('legal-null', 17, 'The `legal` in the manifest of a draft is `null`.', { legal: null }),
+  badSection('collaboration-not-an-object', 17, 'The `collaboration` in the manifest of a draft is a path, not an object.', { collaboration: 'collaboration/comments.json' }),
+  badSection('collaboration-null', 17, 'The `collaboration` in the manifest of a draft is `null`.', { collaboration: null }),
+  badSection('custom-null', 11, 'The `metadata.custom` in the manifest of a draft is `null`.', { metadata: { dublinCore: 'metadata/dublin-core.json', custom: null } }),
+  badSection('custom-not-an-object', 11, 'The `metadata.custom` in the manifest of a draft is an array of paths, not an object.',
+    { metadata: { dublinCore: 'metadata/dublin-core.json', custom: ['metadata/notes.json'] } }),
+  badSection('custom-path-mistyped', 11, 'One of the two custom metadata files in the manifest of a draft is an object, not a path.',
+    { metadata: { dublinCore: 'metadata/dublin-core.json', custom: { summary: 'metadata/dublin-core.json', notes: { path: 'metadata/notes.json' } } } }),
+  badSection('custom-path-null', 11, 'One of the two custom metadata files in the manifest of a draft is `null`.',
+    { metadata: { dublinCore: 'metadata/dublin-core.json', custom: { summary: 'metadata/dublin-core.json', notes: null } } }),
+  badSection('jsonld-path-mistyped', 11, 'The `metadata.jsonld` in the manifest of a draft is an object, not a path.',
+    { metadata: { dublinCore: 'metadata/dublin-core.json', jsonld: { path: 'metadata/jsonld.json' } } }),
+  badSection('provenance-path-mistyped', 15, 'The `provenance` in the manifest of a draft is an object, not a path.', { provenance: { path: 'provenance/record.json' } }),
+  badSection('provenance-path-null', 15, 'The `provenance` in the manifest of a draft is `null`.', { provenance: null }),
+  missing('reject-manifest-phantoms-clusters-missing', 'The `phantoms` in the manifest of a draft is an empty object.', 'Manifest section 4.12; State Machine section 5.4.2', { manifest: { phantoms: {} } }),
+  badSection('clusters-path-null', 12, 'The `phantoms.clusters` in the manifest of a draft is `null`.', { phantoms: { clusters: null } }),
+  badSection('comments-path-mistyped', 17, 'The `collaboration.comments` in the manifest of a draft is an array of paths.', { collaboration: { comments: ['collaboration/comments.json'] } }),
+  badSection('changes-path-null', 17, 'The `collaboration.changes` in the manifest of a draft is `null`.', { collaboration: { changes: null } }),
+  badSection('signatures-path-mistyped', 9, 'The `security.signatures` in the manifest of a draft is an object, not a path.', { security: { signatures: { path: 'security/signatures.json' } } }),
+  badSection('encryption-path-mistyped', 9, 'The `security.encryption` in the manifest of a draft is `false`.', { security: { encryption: false } }),
+  badSection('bibliography-not-an-object', 17, 'The `semantic.bibliography` in the manifest of a draft is the path of a file in the archive, not an object.',
+    { semantic: { bibliography: NOTES_PATH } }, { [NOTES_PATH]: NOTES }),
+  badSection('glossary-null', 17, 'The `semantic.glossary` in the manifest of a draft is `null`.', { semantic: { glossary: null } }),
+  badSection('numbering-not-an-object', 17, 'The `academic.numbering` in the manifest of a draft is an array of references, not an object.', { academic: { numbering: [notes(hashOf(NOTES))] } },
+    { [NOTES_PATH]: NOTES }),
+  badSection('numbering-path-mistyped', 17, 'The `path` of the `academic.numbering` in the manifest of a draft is a number.', { academic: { numbering: { path: 7 } } }),
+  badSection('bibliography-path-null', 17, 'The `path` of the `semantic.bibliography` in the manifest of a draft is `null`.', { semantic: { bibliography: { path: null } } }),
+  badSection('glossary-path-mistyped', 17, 'The `path` of the `semantic.glossary` in the manifest of a draft is an array.', { semantic: { glossary: { path: ['semantic/glossary.json'] } } }),
+  clean('positive-manifest-security-null', 'The `security` in the manifest of a draft is `null`.', 'Manifest section 4.9', { manifest: { security: null } }),
+  clean('positive-manifest-security-members-null', 'The `signatures`, the `encryption` and the `accessControl` in the `security` of a draft are `null`.',
+    'Manifest section 4.9; State Machine section 5.4.2', { manifest: { security: { signatures: null, encryption: null, accessControl: null } } }),
+  {
+    ...clean('positive-manifest-unchecked-members',
+      'The manifest of a draft declares two layouts, each with the string `yes` as its `default` and numbers as its `contentHash` and `generated`, and an asset category with a wrong `count` and a string as its `totalSize`.',
+      'Manifest sections 4.7, 4.8, 5.1', {
+        manifest: {
+          presentation: (twoDefaults().manifest?.presentation as Json[]).map((entry) => ({ ...entry, default: 'yes', contentHash: 7, generated: 7 })),
+          ...emptyIndexes({ images: { count: 3, totalSize: '0' } }).manifest,
+        },
+        files: { ...twoDefaults().files, ...emptyIndexes({ images: {} }).files },
+      }),
+    expect: UNCHECKED,
+  },
+  {
+    ...clean('positive-manifest-unchecked-advisory-members',
+      'In the manifest of a draft, `hashAlgorithm` and `profile` are numbers, and so are the `compression`, `merkleRoot` and `construction` of `content` and the `branch` and `note` of `lineage`. The `blockCount` of `content` and the `version` and `depth` of `lineage` are strings.',
+      'Manifest section 5.1', {
+        manifest: {
+          hashAlgorithm: 7, profile: 7, content: { path: 'content/document.json', hash: hashOf(CONTENT), compression: 7, merkleRoot: 7, construction: 7, blockCount: 'one' },
+          lineage: { parent: PARENT, version: 'two', depth: 'two', branch: 7, note: 7 },
+        },
+      }),
+    expect: UNCHECKED,
+  },
+
   // --- references with a hash, and the files that they name ---------------------------
   badHash('reject-content-hash-missing', 'The `content` in the manifest of a draft has no `hash`.', 'Manifest section 4.6; State Machine section 5.4.2',
     { manifest: { content: { path: 'content/document.json' } } }),
@@ -208,6 +297,11 @@ export const MALFORMED_FIXTURES: AuthoredCase[] = [
     { manifest: { content: { path: 'content/document.json', hash: oneDigitShort(CONTENT) } } }),
   badReference('reject-asset-index-path-missing', 'The manifest of a draft declares an asset category without its `index`, and the archive has the index of that category.',
     ASSET_INDEX_CLAUSE, emptyIndexes({ images: { index: undefined } })),
+  indexPath('current-segment', 'The manifest of a draft gives the path of an asset index as `./assets/images/index.json`, and the archive has the index of that category.', './assets/images/index.json'),
+  indexPath('empty-segment', 'The manifest of a draft gives the path of an asset index as `assets//images/index.json`, and the archive has the index of that category.', 'assets//images/index.json'),
+  indexPath('parent-segment', 'The manifest of a draft gives the path of an asset index as `assets/fonts/../images/index.json`, and the archive has the index of that category.',
+    'assets/fonts/../images/index.json'),
+  indexPath('case', 'The manifest of a draft gives the path of an asset index as `assets/Images/index.json`, and the archive has the index of that category in `assets/images/`.', 'assets/Images/index.json'),
   badHash('reject-asset-index-hash-missing', 'The manifest of a draft declares an asset index without its `hash`, and the archive has that index.', ASSET_INDEX_CLAUSE,
     emptyIndexes({ images: { hash: undefined } })),
   badHash('reject-asset-index-hash-truncated', 'The `hash` of an asset index in the manifest of a draft is one digit short.', ASSET_INDEX_CLAUSE,
@@ -261,6 +355,36 @@ export const MALFORMED_FIXTURES: AuthoredCase[] = [
     { manifest: layout({ type: 'brochure', hash: hashOf(BROCHURE) }).manifest, files: { 'presentation/paginated.json': BROCHURE } }),
   malformed('WARNING', 'CDX-E-MANIFEST-PRESENTATION-DEFAULT-AMBIGUOUS')('warn-presentation-default-twice',
     'The manifest of a draft declares two layouts, and both are the default.', LAYOUT_CLAUSE, twoDefaults()),
+  clean('positive-presentation-every-type', 'The manifest of a draft declares a layout of each type, and each file has the structure of its type. The `sections` and the `breakpoints` are empty.',
+    'Presentation Layers section 13.3', {
+      manifest: { presentation: [['paginated', PRESENTATION], ['continuous', CONTINUOUS], ['responsive', RESPONSIVE], ['precise', PRECISE]]
+        .flatMap(([type, file]) => layoutFile(type, file).manifest?.presentation as Json[]) },
+      files: { 'presentation/paginated.json': PRESENTATION, 'presentation/continuous.json': CONTINUOUS, 'presentation/responsive.json': RESPONSIVE, 'presentation/precise.json': PRECISE },
+    }),
+  clean('positive-presentation-pages-empty', 'The file of a paginated layout of a draft has an empty `pages`.', 'Presentation Layers section 13.3',
+    layoutFile('paginated', changed(PRESENTATION, { pages: [] }))),
+  malformed('WARNING', 'CDX-E-PRESENTATION-TYPE-MISMATCH')('warn-presentation-type-differs-in-second-entry',
+    'The manifest of a draft declares a paginated layout, which is the default, and then a continuous one. The file of the second is a paginated layout.',
+    'Presentation Layers section 13.3; State Machine section 5.4.2', {
+      manifest: { presentation: [...layout({ default: true }).manifest?.presentation as Json[], ...layoutFile('continuous', PRESENTATION).manifest?.presentation as Json[]] },
+      files: { ...layout({}).files, ...layoutFile('continuous', PRESENTATION).files },
+    }),
+  wrongKind('type-differs', 'The manifest of a draft declares a continuous layout, and the file is a paginated one.', 'continuous', PRESENTATION),
+  wrongKind('type-missing', 'The file of a continuous layout of a draft has no `type`.', 'continuous', changed(CONTINUOUS, { type: undefined })),
+  wrongKind('precise-without-presentation-type', 'The file of a precise layout of a draft has the `type` `precise` and no `presentationType`.', 'precise',
+    changed(PRECISE, { presentationType: undefined, type: 'precise' })),
+  wrongKind('precise-as-paginated', 'The manifest of a draft declares a paginated layout, and the file is a precise one.', 'paginated', PRECISE),
+  wrongKind('paginated-as-precise', 'The manifest of a draft declares a precise layout, and the file is a paginated one.', 'precise', PRESENTATION),
+  wrongKind('pages-missing', 'The file of a paginated layout of a draft has no `pages`.', 'paginated', changed(PRESENTATION, { pages: undefined })),
+  wrongKind('sections-missing', 'The file of a continuous layout of a draft has no `sections`.', 'continuous', changed(CONTINUOUS, { sections: undefined })),
+  wrongKind('breakpoints-not-an-array', 'The `breakpoints` in the file of a responsive layout of a draft is an object, not an array.', 'responsive', changed(RESPONSIVE, { breakpoints: {} })),
+  wrongKind('precise-pages-missing', 'The file of a precise layout of a draft has no `pages`.', 'precise', changed(PRECISE, { pages: undefined })),
+  wrongKind('precise-pages-empty', 'The `pages` in the file of a precise layout of a draft is an empty array.', 'precise', changed(PRECISE, { pages: [] })),
+  wrongKind('array-of-another-type', 'The file of a continuous layout of a draft has `pages` beside its `sections`.', 'continuous', changed(CONTINUOUS, { pages: [] })),
+  wrongKind('not-an-object', 'The file of a paginated layout of a draft is an array of pages, not an object.', 'paginated', '[{"number":1,"elements":[]}]'),
+  alsoFinding('CDX-E-PRESENTATION-HASH-MISMATCH', 'WARNING', malformed('WARNING', 'CDX-E-PRESENTATION-TYPE-MISMATCH')('warn-presentation-type-and-hash-differ',
+    'The manifest of a draft declares a continuous layout with its hash, and the file is a paginated one.', 'Presentation Layers sections 12, 13.3; State Machine section 5.4.2',
+    { ...layoutFile('continuous', CONTINUOUS), files: { 'presentation/continuous.json': PRESENTATION } })),
   clean('positive-config-file-named-twice', 'Two references in the configuration of the semantic extension name one file, both with its hash.', 'Security Extension section 9.7',
     configured({ notes: notes(hashOf(NOTES)), remarks: notes(hashOf(NOTES)) })),
   unboundHash('path-missing', 'The configuration of the semantic extension has the hash of a file without its `path`.', { hash: hashOf(NOTES) }),
@@ -276,6 +400,11 @@ export const MALFORMED_FIXTURES: AuthoredCase[] = [
   badExtension('reject-extension-required-missing', 'An extension in the manifest of a draft has no `required`.', EXTENSION_CLAUSE, declaring({ ...SEMANTIC_EXTENSION, required: undefined })),
   badExtension('reject-extension-required-mistyped', 'The `required` of an extension in the manifest of a draft is the string `false`.', EXTENSION_CLAUSE,
     declaring({ ...SEMANTIC_EXTENSION, required: 'false' })),
+  badExtension('reject-extension-config-not-an-object', 'The `config` of an optional extension in the manifest of a draft is a path, not an object.', EXTENSION_CLAUSE,
+    declaring({ ...SEMANTIC_EXTENSION, config: NOTES_PATH })),
+  badExtension('reject-extension-config-null', 'The `config` of an optional extension in the manifest of a draft is `null`.', EXTENSION_CLAUSE, declaring({ ...SEMANTIC_EXTENSION, config: null })),
+  badExtension('reject-extension-config-array-required', 'The `config` of a required extension in the manifest of a draft is an array.', EXTENSION_CLAUSE,
+    declaring({ ...SEMANTIC_EXTENSION, required: true, config: [] })),
   extensionTwice('reject-extension-duplicate', 'The manifest of a draft declares one extension twice, as optional and as required.', EXTENSION_CLAUSE,
     declaring(SEMANTIC_EXTENSION, { ...SEMANTIC_EXTENSION, required: true })),
   extensionTwice('reject-extension-duplicate-equal', 'The manifest of a draft declares one extension twice, in two equal entries.', EXTENSION_CLAUSE,
@@ -345,9 +474,15 @@ export const MALFORMED_FIXTURES: AuthoredCase[] = [
     'The encryption metadata file of a draft is not JSON.', 'Security Extension section 9.8; State Machine section 5.4.2',
     { manifest: { security: { encryption: ENCRYPTION_PATH } }, files: { [ENCRYPTION_PATH]: '{"version":"0.1","algorithm":' } }),
 
+  malformed('WARNING', 'CDX-E-EXTENSION-DATA-PART-UNPARSEABLE')('warn-encryption-unparseable-named-twice',
+    'The manifest of a draft names one file as its encryption metadata and as its signatures, and that file is not JSON. A reader without the security extension still checks it as the encryption metadata.',
+    'Security Extension section 9.8; State Machine section 5.4.2',
+    { manifest: { security: { encryption: ENCRYPTION_PATH, signatures: ENCRYPTION_PATH } }, files: { [ENCRYPTION_PATH]: '{"version":"0.1","algorithm":' } }),
+
   // --- lineage ------------------------------------------------------------------------
   clean('positive-lineage-merged', 'The lineage of a draft has a parent, two ancestors and a second merge parent, each a well-formed hash.', 'Manifest section 4.13',
     { manifest: { lineage: { parent: PARENT, ancestors: [PARENT, `sha256:${'c'.repeat(64)}`], version: 3, depth: 2, mergedFrom: [`sha256:${'d'.repeat(64)}`] } } }),
+  clean('positive-lineage-null', 'The `lineage` of a draft is `null`.', 'Manifest section 4.13', { manifest: { lineage: null } }),
   badLineage('not-an-object', 'The `lineage` of a draft is the ID of its parent, not an object.', PARENT),
   badLineage('ancestors-not-an-array', 'The `ancestors` in the lineage of a draft is one ID, not an array.', { parent: PARENT, ancestors: PARENT }),
   badLineage('parent-truncated', 'The `parent` in the lineage of a draft is one digit short.', { parent: PARENT.slice(0, -1) }),
@@ -391,6 +526,15 @@ export const MALFORMED_FIXTURES: AuthoredCase[] = [
     { variants: [{ path: 5, width: 8, size: LOGO.length, hash: hashOf(LOGO) }] }),
   unusable('variant-hash-malformed', 'The `hash` of an image variant in the index of a draft is `garbage`.',
     { variants: [{ path: 'logo.svg', width: 8, size: LOGO.length, hash: 'garbage' }] }),
+  unusable('variants-not-an-array', 'The `variants` of an image in the index of a draft is one variant, not an array.',
+    { variants: { path: 'logo.svg', width: 8, size: LOGO.length, hash: hashOf(LOGO) } }),
+  unusable('variants-null', 'The `variants` of an image in the index of a draft is `null`.', { variants: null }),
+
+  // --- sizes in an asset index --------------------------------------------------------
+  badSize('size-missing', 'An image in the index of a draft has no `size`.', { size: undefined }),
+  badSize('size-mistyped', 'The `size` of an image in the index of a draft is a string with the right number.', { size: String(LOGO.length) }),
+  badSize('variant-size-missing', 'A variant of an image in the index of a draft has no `size`.',
+    { variants: [{ path: 'logo-4.svg', width: 4, hash: hashOf(LOGO) }] }, { 'assets/images/logo-4.svg': LOGO }),
 
   // --- text that is not UTF-8 ---------------------------------------------------------
   malformed('REJECT', 'CDX-E-MANIFEST-UNPARSEABLE')('reject-manifest-not-utf8',

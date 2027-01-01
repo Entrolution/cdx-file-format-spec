@@ -304,8 +304,8 @@ const P1: Json = { type: 'paragraph', id: 'p1', children: [{ type: 'text', value
 const using = (...ids: string[]): Json =>
   ({ extensions: [SECURITY_EXTENSION, ...ids.map((id) => ({ id, version: '0.1', required: false }))] });
 
-const withImages = (index: string): Json =>
-  ({ assets: { images: { count: 1, totalSize: FIGURE.length, index: 'assets/images/index.json', hash: hashOf(index) } } });
+const withImages = (index: string, path = 'assets/images/index.json'): Json =>
+  ({ assets: { images: { count: 1, totalSize: FIGURE.length, index: path, hash: hashOf(index) } } });
 const imageParts = (index: string): ZipEntryRecipe[] =>
   [{ name: 'assets/images/index.json', text: index }, { name: 'assets/images/fig1.svg', text: FIGURE }];
 const listing = (fields: Json): string => {
@@ -326,6 +326,10 @@ const FIGURE_AS_PNG = listing({ type: 'image/png' });
 const UNSAFE_INDEX = listing({ path: '../../logo.svg' });
 const FIGURE_WITH_VARIANT = listing({ variants: [{ path: 'fig1-4.svg', width: 4, size: FIGURE.length, hash: hashOf(FIGURE) }] });
 const VARIANT_WITHOUT_HASH = listing({ variants: [{ path: 'fig1-4.svg', width: 4, size: FIGURE.length }] });
+const VARIANTS_AS_OBJECT = listing({ variants: { path: 'fig1-4.svg', width: 4, size: FIGURE.length, hash: hashOf(FIGURE) } });
+const FIGURE_WITHOUT_SIZE = listing({ size: undefined });
+const VARIANT_WITHOUT_SIZE = listing({ variants: [{ path: 'fig1-4.svg', width: 4, hash: hashOf(FIGURE) }] });
+const LAYOUT_TYPE_CLAUSE = 'Presentation Layers section 13.3; State Machine section 5.4.2';
 const CATEGORY_CLAUSE = 'Asset Embedding section 3.1; State Machine section 5.4.2';
 
 const PAGINATED = { type: 'paginated', path: 'presentation/paginated.json', hash: hashOf(PRESENTATION) };
@@ -334,7 +338,12 @@ const ACCESS_CONTROL_PATH = 'security/access-control.json';
 const withPolicy = (reference: Json, overrides: Json = {}): Json =>
   frozen({ security: { signatures: SIGNATURES_PATH, accessControl: { path: ACCESS_CONTROL_PATH, ...reference } }, ...overrides });
 const BROCHURE = '{"version":"0.1","type":"brochure","defaults":{},"styles":{}}';
-const CONTINUOUS = '{"version":"0.1","type":"continuous","defaults":{},"styles":{}}';
+const CONTINUOUS = '{"version":"0.1","type":"continuous","defaults":{},"styles":{},"sections":[]}';
+/** A document whose manifest declares `file` as a continuous layout, with the hash of that file. */
+const declaredContinuous = (file: string, members: Json = {}): SignedArchive => ({
+  signed: frozen({ ...members, presentation: [{ type: 'continuous', path: 'presentation/continuous.json', hash: hashOf(file) }] }),
+  extraParts: [{ name: 'presentation/continuous.json', text: file }],
+});
 const TWO_DEFAULTS: Json[] = [
   { ...PAGINATED, default: true }, { type: 'continuous', path: 'presentation/continuous.json', hash: hashOf(CONTINUOUS), default: true },
 ];
@@ -456,6 +465,11 @@ const ESCALATING: DefectCase[] = [
     'Asset Embedding sections 3.2, 4.3; Document Hashing section 4.3.1 item 2; State Machine section 5.4.2',
     withImageInContent(VARIANT_WITHOUT_HASH, { name: 'assets/images/fig1-4.svg', text: FIGURE }),
     ['CDX-E-ASSET-INDEX-UNUSABLE']],
+  ['frozen-asset-variants-not-an-array',
+    'The content of a frozen document has an image, and the `variants` of that image in the asset index is one variant, not an array. The image still counts in the document ID, so the signature is valid.',
+    'Asset Embedding section 3.2; Document Hashing section 4.3.1 item 2; State Machine section 5.4.2',
+    withImageInContent(VARIANTS_AS_OBJECT, { name: 'assets/images/fig1-4.svg', text: FIGURE }),
+    ['CDX-E-ASSET-INDEX-UNUSABLE']],
   ['frozen-asset-index-hash-mismatch', 'The index of the images of a frozen document does not have the hash that the manifest declares.',
     'Asset Embedding sections 3.1, 8.1; State Machine section 5.4.2',
     { signed: frozen(withImages(IMAGES)), extraParts: imageParts(listing({ id: 'figure-1' })) }, ['CDX-E-ASSET-INDEX-HASH-MISMATCH']],
@@ -483,6 +497,18 @@ const ESCALATING: DefectCase[] = [
       signed: frozen({ presentation: [PAGINATED] }),
       extraParts: [{ name: 'presentation/paginated.json', text: PRESENTATION.replace('"number":1', '"number":2') }],
     }, ['CDX-E-PRESENTATION-HASH-MISMATCH']],
+  ['frozen-presentation-type-differs', 'The manifest of a frozen document declares a continuous layout, and the file is a paginated one. The signature covers that manifest, with the hash of the file.',
+    LAYOUT_TYPE_CLAUSE, declaredContinuous(PRESENTATION), ['CDX-E-PRESENTATION-TYPE-MISMATCH']],
+  ['published-presentation-type-differs', 'The manifest of a published document declares a continuous layout, and the file is a paginated one. The signature covers that manifest, with the hash of the file.',
+    LAYOUT_TYPE_CLAUSE, declaredContinuous(PRESENTATION, PUBLISHED), ['CDX-E-PRESENTATION-TYPE-MISMATCH']],
+  ['frozen-presentation-type-differs-in-second-entry',
+    'The manifest of a frozen document declares a paginated layout, which is the default, and then a continuous one. The file of the second is a paginated layout.',
+    LAYOUT_TYPE_CLAUSE, {
+      signed: frozen({ presentation: [{ ...PAGINATED, default: true }, { type: 'continuous', path: 'presentation/continuous.json', hash: hashOf(PRESENTATION) }] }),
+      extraParts: [{ name: PAGINATED.path, text: PRESENTATION }, { name: 'presentation/continuous.json', text: PRESENTATION }],
+    }, ['CDX-E-PRESENTATION-TYPE-MISMATCH']],
+  ['frozen-presentation-sections-missing', 'The file of a continuous layout of a frozen document has no `sections`.',
+    LAYOUT_TYPE_CLAUSE, declaredContinuous(CONTINUOUS.replace(',"sections":[]', '')), ['CDX-E-PRESENTATION-TYPE-MISMATCH']],
   ['frozen-presentation-undeclared', 'The archive of a frozen document has a layout file that the manifest does not declare.',
     'Presentation Layers sections 12, 12.1; State Machine section 5.4.2',
     { extraParts: [{ name: LAYOUT_PATH, text: LAYOUT }] }, ['CDX-E-PRESENTATION-UNDECLARED']],
@@ -633,6 +659,13 @@ const WARNING_IN_EVERY_STATE: DefectCase[] = [
   ['frozen-asset-size-mismatch', 'An image of a frozen document is one byte smaller than the index declares. It has the declared hash.',
     'Asset Embedding section 11.1; State Machine section 5.4.2',
     { signed: frozen(withImages(LONGER_FIGURE)), extraParts: imageParts(LONGER_FIGURE) }, ['CDX-E-ASSET-SIZE-MISMATCH']],
+  ['frozen-asset-size-missing', 'An image in the index of a frozen document has no `size`.',
+    'Asset Embedding sections 3.2, 11.1; State Machine section 5.4.2',
+    { signed: frozen(withImages(FIGURE_WITHOUT_SIZE)), extraParts: imageParts(FIGURE_WITHOUT_SIZE) }, ['CDX-E-ASSET-SIZE-MISMATCH']],
+  ['frozen-asset-variant-size-missing', 'A variant of an image in the index of a frozen document has no `size`.',
+    'Asset Embedding sections 4.3, 11.1; State Machine section 5.4.2',
+    { signed: frozen(withImages(VARIANT_WITHOUT_SIZE)), extraParts: [...imageParts(VARIANT_WITHOUT_SIZE), { name: 'assets/images/fig1-4.svg', text: FIGURE }] },
+    ['CDX-E-ASSET-SIZE-MISMATCH']],
   ['frozen-asset-type-mismatch', 'The index of a frozen document declares an SVG image as a PNG image.',
     'Asset Embedding section 11.3; State Machine section 5.4.2',
     { signed: frozen(withImages(FIGURE_AS_PNG)), extraParts: imageParts(FIGURE_AS_PNG) }, ['CDX-E-ASSET-TYPE-MISMATCH']],
@@ -983,6 +1016,20 @@ export const SIGNED_FIXTURES: AuthoredCase[] = [
     'The manifest of a frozen document got a second entry for the security extension after it was signed.',
     'Manifest section 4.10; State Machine section 5.4.2', signedBefore({ extensions: [SECURITY_EXTENSION, { ...SECURITY_EXTENSION, required: false }] }),
     exactly('REJECT', 'CDX-E-MANIFEST-EXTENSION-DUPLICATE'), READER),
+  ...([
+    ['semantic-null', 'The `semantic` in the manifest of a frozen document was changed to `null` after it was signed.', 'Manifest section 4.17', { semantic: null }, 'CDX-E-MANIFEST-REFERENCE-MALFORMED'],
+    ['provenance-path-mistyped', 'The manifest of a frozen document got a number as its `provenance` after it was signed. No signature covers that member.',
+      'Manifest section 4.15; Security Extension section 9.7', { provenance: 7 }, 'CDX-E-MANIFEST-REFERENCE-MALFORMED'],
+    ['extension-config-not-an-object', 'The security extension in the manifest of a frozen document got a string as its `config` after the document was signed.',
+      'Manifest section 4.10', { extensions: [{ ...SECURITY_EXTENSION, config: 'strict' }] }, 'CDX-E-MANIFEST-EXTENSION-MALFORMED'],
+  ] as Array<[string, string, string, Json, string]>).map(([name, description, clause, members, code]) =>
+    signedCase(`reject-frozen-${name}`, description, `${clause}; State Machine section 5.4.2`, signedBefore(members), exactly('REJECT', code), READER)),
+  signedCase('reject-frozen-asset-index-path-current-segment',
+    'The manifest of a frozen document gives the path of its asset index as `./assets/images/index.json`, and was signed with the path `assets/images/index.json`.',
+    CATEGORY_CLAUSE, {
+      signed: frozen({ ...NO_POLICY, ...withImages(IMAGES) }), stored: frozen({ ...NO_POLICY, ...withImages(IMAGES, './assets/images/index.json') }),
+      extraParts: imageParts(IMAGES),
+    }, exactly('REJECT', 'CDX-E-ASSET-INDEX-PATH-DIVERGENT'), READER),
   signedCase('reject-frozen-signer-policy-empty',
     'The signer policy of a frozen document requires no signer. Such a manifest has no projection, so no signature covers it.',
     'Security Extension sections 3.12, 9.7; State Machine section 5.4.2',

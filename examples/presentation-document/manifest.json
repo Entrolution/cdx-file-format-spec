@@ -12,7 +12,7 @@
     {
       "type": "paginated",
       "path": "presentation/paginated.json",
-      "hash": "sha256:8e226eff3953676f23ed06c630cc6fe7ad6d96e305f1913bc688699685d86b3e",
+      "hash": "sha256:d8fbd97276ed5f7797da574e89e7c5d1fee2aa2053e1ae0148af882767d61c3d",
       "default": true
     },
     {

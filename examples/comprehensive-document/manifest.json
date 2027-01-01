@@ -15,7 +15,7 @@
     {
       "type": "continuous",
       "path": "presentation/continuous.json",
-      "hash": "sha256:357bb5b7b8540542ec95da8eb07e152111cea24080e8146b69475649150b925f",
+      "hash": "sha256:d384b761a0bbf754bdbbf6a6a288037fc4d85d6189a22603e1c6b2c56eb46fd2",
       "default": true
     }
   ],

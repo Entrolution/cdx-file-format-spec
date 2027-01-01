@@ -233,6 +233,102 @@
       "expect": {
         "code": "CDX-E-MANIFEST-REQUIRED-SIGNER-SET-INVALID"
       }
+    },
+    {
+      "name": "assets-null",
+      "description": "The `assets` of the manifest is `null`.",
+      "manifest": "{\"cdx\":\"0.1\",\"id\":\"sha256:1111111111111111111111111111111111111111111111111111111111111111\",\"state\":\"frozen\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:2222222222222222222222222222222222222222222222222222222222222222\"},\"assets\":null}",
+      "expect": {
+        "code": "CDX-E-MANIFEST-REFERENCE-MALFORMED"
+      }
+    },
+    {
+      "name": "academic-null",
+      "description": "The `academic` of the manifest is `null`.",
+      "manifest": "{\"cdx\":\"0.1\",\"id\":\"sha256:1111111111111111111111111111111111111111111111111111111111111111\",\"state\":\"frozen\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:2222222222222222222222222222222222222222222222222222222222222222\"},\"academic\":null}",
+      "expect": {
+        "code": "CDX-E-MANIFEST-REFERENCE-MALFORMED"
+      }
+    },
+    {
+      "name": "semantic-not-an-object",
+      "description": "The `semantic` of the manifest is an array of references, not an object.",
+      "manifest": "{\"cdx\":\"0.1\",\"id\":\"sha256:1111111111111111111111111111111111111111111111111111111111111111\",\"state\":\"frozen\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:2222222222222222222222222222222222222222222222222222222222222222\"},\"semantic\":[{\"path\":\"semantic/glossary.json\",\"hash\":\"sha256:3333333333333333333333333333333333333333333333333333333333333333\"}]}",
+      "expect": {
+        "code": "CDX-E-MANIFEST-REFERENCE-MALFORMED"
+      }
+    },
+    {
+      "name": "legal-not-an-object",
+      "description": "The `legal` of the manifest is a string.",
+      "manifest": "{\"cdx\":\"0.1\",\"id\":\"sha256:1111111111111111111111111111111111111111111111111111111111111111\",\"state\":\"frozen\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:2222222222222222222222222222222222222222222222222222222222222222\"},\"legal\":\"legal/authorities.json\"}",
+      "expect": {
+        "code": "CDX-E-MANIFEST-REFERENCE-MALFORMED"
+      }
+    },
+    {
+      "name": "collaboration-not-an-object",
+      "description": "The `collaboration` of the manifest is a string.",
+      "manifest": "{\"cdx\":\"0.1\",\"id\":\"sha256:1111111111111111111111111111111111111111111111111111111111111111\",\"state\":\"frozen\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:2222222222222222222222222222222222222222222222222222222222222222\"},\"collaboration\":\"collaboration/comments.json\"}",
+      "expect": {
+        "code": "CDX-E-MANIFEST-REFERENCE-MALFORMED"
+      }
+    },
+    {
+      "name": "security-not-an-object",
+      "description": "The `security` of the manifest is an array, not an object.",
+      "manifest": "{\"cdx\":\"0.1\",\"id\":\"sha256:1111111111111111111111111111111111111111111111111111111111111111\",\"state\":\"frozen\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:2222222222222222222222222222222222222222222222222222222222222222\"},\"security\":[{\"accessControl\":{\"path\":\"security/access-control.json\",\"hash\":\"sha256:3333333333333333333333333333333333333333333333333333333333333333\"}}]}",
+      "expect": {
+        "code": "CDX-E-MANIFEST-REFERENCE-MALFORMED"
+      }
+    },
+    {
+      "name": "extension-config-not-an-object",
+      "description": "The `config` of a required extension is a string.",
+      "manifest": "{\"cdx\":\"0.1\",\"id\":\"sha256:1111111111111111111111111111111111111111111111111111111111111111\",\"state\":\"frozen\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:2222222222222222222222222222222222222222222222222222222222222222\"},\"extensions\":[{\"id\":\"cdx.semantic\",\"version\":\"0.1\",\"required\":true,\"config\":\"strict\"}]}",
+      "expect": {
+        "code": "CDX-E-MANIFEST-EXTENSION-MALFORMED"
+      }
+    },
+    {
+      "name": "extension-config-null-optional",
+      "description": "The `config` of an optional extension is `null`. The projection does not carry the `config` of an optional extension, but the entry is malformed.",
+      "manifest": "{\"cdx\":\"0.1\",\"id\":\"sha256:1111111111111111111111111111111111111111111111111111111111111111\",\"state\":\"frozen\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:2222222222222222222222222222222222222222222222222222222222222222\"},\"extensions\":[{\"id\":\"cdx.semantic\",\"version\":\"0.1\",\"required\":false,\"config\":null}]}",
+      "expect": {
+        "code": "CDX-E-MANIFEST-EXTENSION-MALFORMED"
+      }
+    },
+    {
+      "name": "config-file-traversal-path",
+      "description": "A file in the configuration of an extension has a path that leaves the archive.",
+      "manifest": "{\"cdx\":\"0.1\",\"id\":\"sha256:1111111111111111111111111111111111111111111111111111111111111111\",\"state\":\"frozen\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:2222222222222222222222222222222222222222222222222222222222222222\"},\"semantic\":{\"glossary\":{\"path\":\"../glossary.json\",\"hash\":\"sha256:3333333333333333333333333333333333333333333333333333333333333333\"}}}",
+      "expect": {
+        "code": "CDX-E-MANIFEST-PATH-TRAVERSAL"
+      }
+    },
+    {
+      "name": "asset-index-conflicting-hash",
+      "description": "Two asset categories declare the same `index` with two hashes.",
+      "manifest": "{\"cdx\":\"0.1\",\"id\":\"sha256:1111111111111111111111111111111111111111111111111111111111111111\",\"state\":\"frozen\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:2222222222222222222222222222222222222222222222222222222222222222\"},\"assets\":{\"images\":{\"count\":0,\"totalSize\":0,\"index\":\"assets/images/index.json\",\"hash\":\"sha256:3333333333333333333333333333333333333333333333333333333333333333\"},\"embeds\":{\"count\":0,\"totalSize\":0,\"index\":\"assets/images/index.json\",\"hash\":\"sha256:4444444444444444444444444444444444444444444444444444444444444444\"}}}",
+      "expect": {
+        "code": "CDX-E-MANIFEST-REFERENCE-HASH-CONFLICT"
+      }
+    },
+    {
+      "name": "lineage-not-an-object",
+      "description": "The `lineage` of the manifest is the ID of its parent, not an object.",
+      "manifest": "{\"cdx\":\"0.1\",\"id\":\"sha256:1111111111111111111111111111111111111111111111111111111111111111\",\"state\":\"frozen\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:2222222222222222222222222222222222222222222222222222222222222222\"},\"lineage\":\"sha256:3333333333333333333333333333333333333333333333333333333333333333\"}",
+      "expect": {
+        "code": "CDX-E-MANIFEST-LINEAGE-MALFORMED"
+      }
+    },
+    {
+      "name": "manifest-not-an-object",
+      "description": "The manifest is an array that has the manifest as its one member.",
+      "manifest": "[{\"cdx\":\"0.1\",\"id\":\"sha256:1111111111111111111111111111111111111111111111111111111111111111\",\"state\":\"frozen\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:2222222222222222222222222222222222222222222222222222222222222222\"}}]",
+      "expect": {
+        "code": "CDX-E-MANIFEST-UNPARSEABLE"
+      }
     }
   ]
 }

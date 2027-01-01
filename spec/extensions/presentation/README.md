@@ -681,6 +681,7 @@ The endnote `numbering` style is one of `1`, `a`, `A`, `i`, or `I`. Unlike footn
   },
   "styles": {
     "body": { "fontFamily": "Georgia, serif", "fontSize": "11pt", "lineHeight": 1.4 }
-  }
+  },
+  "pages": []
 }
 ```

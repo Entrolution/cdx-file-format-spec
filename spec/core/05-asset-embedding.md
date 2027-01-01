@@ -40,7 +40,7 @@ assets/
 
 ### 3.1 Index File
 
-Each asset category declared in the manifest MUST have its own index file located at `assets/<category>/index.json`, where `<category>` is the corresponding key in the manifest's `assets` object. The manifest's `assets.<category>.index` path MUST equal this derived location. A reader MUST verify that a declared `index` equals this derived location, comparing after path normalization (no `.` or `..` segments; case-sensitive), and MUST reject the document otherwise (State Machine section 5.4.2); it then loads the index from that path. Document Hashing section 4.3.1 builds every asset archive path from the category key, never from the `index` field, so the two cannot both be authoritative: a divergent `index` would leave the manifest projection binding the hash of one file (Security Extension section 9.7) while the document ID inherits the asset hashes listed in the file at the derived path, so a signature would attest a file that identity does not depend on, and two readers could resolve the same category differently. Rejecting the divergence removes the ambiguity — for every loadable document the declared and derived paths name one file. Asset `path` values within an index are resolved relative to that category directory. The index catalogs all assets in the category:
+Each asset category declared in the manifest MUST have its own index file located at `assets/<category>/index.json`, where `<category>` is the corresponding key in the manifest's `assets` object. The manifest's `assets.<category>.index` path MUST equal this derived location, character for character. A reader MUST verify that a declared `index` equals it and MUST reject the document otherwise (State Machine section 5.4.2); it then loads the index from that path. Document Hashing section 4.3.1 builds every asset archive path from the category key, never from the `index` field, so the two cannot both be authoritative: a divergent `index` would leave the manifest projection binding the hash of one file (Security Extension section 9.7) while the document ID inherits the asset hashes listed in the file at the derived path, so a signature would attest a file that identity does not depend on, and two readers could resolve the same category differently. Rejecting the divergence removes the ambiguity — for every loadable document the declared and derived paths name one file. Asset `path` values within an index are resolved relative to that category directory. The index catalogs all assets in the category:
 
 ```json
 {
@@ -76,7 +76,7 @@ Each asset category declared in the manifest MUST have its own index file locate
 **Unusable indexes.** An index is unusable in each of these cases:
 
 1. It is not an object with an `assets` array.
-2. It has an asset, or an image variant, whose `path` is missing or is not a string, or whose `hash` is missing or is not a hash that Document Hashing sections 3.1 and 3.2 allow.
+2. It has an asset, or an image variant, whose `path` is missing or is not a string, or whose `hash` is missing or is not a hash that Document Hashing sections 3.1 and 3.2 allow, or it has an asset whose `variants` is not an array.
 3. Two of its assets have the same `path` and different hashes.
 4. The key of its category in `manifest.assets` is empty, is `.` or `..`, or contains `/`.
 
@@ -167,7 +167,7 @@ For responsive images, multiple resolutions can be provided:
 
 **Variant integrity**: Each variant carries its own `hash`, computed with the parent asset's hash algorithm. A renderer selects a variant by display size (below), so the variant — not the parent — is what a viewer sees; without its own binding a swapped variant would substitute displayed content while the parent hash, the document ID, and any signature all still verify. Implementations MUST verify a variant's bytes against its `hash` before displaying it, applying the same state-keyed disposition as any asset hash (section 8.1): a mismatch is a WARNING in `draft`/`review` and an INTEGRITY-ERROR in `frozen`/`published`. Variant hashes ride in the asset index, which is itself hash-pinned by the manifest and bound into a manifest-covering signature (section 3.1), so a variant is tamper-evident on a signed document.
 
-**Variant type**: A variant MUST be of the same type as its asset (section 11.3).
+**Variant type and size**: A variant MUST be of the same type as its asset (section 11.3). It MUST have a `size`, as an asset does (section 3.2).
 
 **Variant selection**: Renderers SHOULD select the variant closest to the display size. If displaying at 800px width, the 640px variant would be used (or the 1280px variant if the renderer prefers to scale down rather than up). If no variant is a good match, fall back to the full-resolution image.
 
@@ -458,7 +458,7 @@ Identical assets (same hash) SHOULD be stored only once:
 1. All referenced assets exist in archive
 2. MIME types match file contents (section 11.3)
 3. Hashes verify correctly
-4. Sizes match actual file sizes
+4. Each asset and image variant has a `size`, and it is the actual size of the file
 
 ### 11.2 Optional Validation
 

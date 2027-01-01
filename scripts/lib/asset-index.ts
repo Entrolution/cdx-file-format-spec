@@ -168,17 +168,7 @@ export function verifyAssetIndexes(
     // 05 §3.1: the declared `index` MUST equal the derived path, and a divergence is a
     // REJECT (07 §5.4.2). It is reported, never obeyed — §4.3.1 builds asset paths from
     // the category key alone, so the read below stays on the derived path.
-    // Compared after normalization, as 05 §3.1 and the §5.4.2 row require: `.` and `..`
-    // segments are not a divergence, and REJECT is too severe a disposition to hang on a
-    // spelling the specification treats as equal. Case-sensitive, per the same clause.
-    // `normalizePath` also collapses EMPTY segments, which the cited rule does not mention;
-    // that is unreachable for a schema-valid declaration (`relativePath` forbids them) and
-    // errs toward not rejecting, which is the safe direction for the harshest disposition.
-    if (
-      isPlainObject(declared) &&
-      typeof declared.index === 'string' &&
-      normalizePath(declared.index) !== indexPath
-    ) {
+    if (isPlainObject(declared) && typeof declared.index === 'string' && declared.index !== indexPath) {
       findings.push({
         code: ASSET_CODE.ASSET_INDEX_PATH_DIVERGENT,
         where: category,
@@ -267,11 +257,11 @@ export function verifyAssetIndexes(
     // The document ID still counts the usable assets of an index with another that is not (05 §3.2).
     const usable = index.value.assets.filter(locatesFile);
     indexTexts[category] = JSON.stringify({ assets: usable });
-    if (usable.length < index.value.assets.length || usable.some(({ variants }) => Array.isArray(variants) && !variants.every(locatesFile))) {
+    if (usable.length < index.value.assets.length || usable.some(({ variants = [] }) => !Array.isArray(variants) || !variants.every(locatesFile))) {
       findings.push({
         code: ASSET_CODE.ASSET_INDEX_UNUSABLE,
         where: indexPath,
-        detail: `asset category "${category}" has an index with an entry that has no string \`path\` or no well-formed \`hash\``,
+        detail: `asset category "${category}" has an index with an entry that has no string \`path\` or no well-formed \`hash\`, or whose \`variants\` is not an array`,
       });
       unresolvable.add(category);
     }
@@ -379,7 +369,17 @@ function listFiles(
     });
     return true;
   };
+  // A `size` that is a number is compared where the file is read.
+  const checkHasSize = (declared: Record<string, unknown>, of: string): void => {
+    if (typeof declared.size === 'number') return;
+    findings.push({
+      code: ASSET_CODE.ASSET_SIZE_MISMATCH,
+      where: `assets/${category}/`,
+      detail: `${of} in category "${category}" has no \`size\` that is a number`,
+    });
+  };
 
+  checkHasSize(asset, `asset "${label}"`);
   if (typeof asset.path === 'string' && !unsafe(asset.path)) {
     const archivePath = assetArchivePath(category, asset.path);
     if (!hasEntry(entries, archivePath)) {
@@ -407,7 +407,9 @@ function listFiles(
 
   if (!Array.isArray(asset.variants)) return;
   for (const variant of asset.variants) {
-    if (!isPlainObject(variant) || typeof variant.path !== 'string' || unsafe(variant.path)) continue;
+    if (!isPlainObject(variant)) continue;
+    checkHasSize(variant, `a variant of asset "${label}"`);
+    if (typeof variant.path !== 'string' || unsafe(variant.path)) continue;
     const variantPath = assetArchivePath(category, variant.path);
     if (!hasEntry(entries, variantPath)) {
       // 05 §4.3: "If a variant file is missing from the archive, implementations MUST fall
