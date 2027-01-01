@@ -1369,6 +1369,146 @@
       "expectedId": "sha256:d5849d844a3e6270367917be84ba0fece6a7ba1cac47ba14f09060e15432f278"
     },
     {
+      "name": "extension-data-marks-sorted",
+      "description": "Text in an extension block's own `data` has its `marks` out of order. They are sorted (§4.3.1 item 3).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"vendor:chart\",\"data\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[\"italic\",\"bold\"]}]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"data\":[{\"marks\":[\"bold\",\"italic\"],\"type\":\"text\",\"value\":\"x\"}],\"type\":\"vendor:chart\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:1a1f9e02db0e6e6cacba6ba09c49434c58957dab2d4338d985c342bdd97a16ef"
+    },
+    {
+      "name": "extension-data-marks-deduplicated",
+      "description": "Text in an extension block's own `data` has one mark twice. The second is removed (§4.3.1 item 3).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"vendor:chart\",\"data\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[\"bold\",\"bold\"]}]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"data\":[{\"marks\":[\"bold\"],\"type\":\"text\",\"value\":\"x\"}],\"type\":\"vendor:chart\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:4d0ee587a91ac9b275ccfada9717242e2a9d52d3014ccc73277d0acb26c96442"
+    },
+    {
+      "name": "extension-data-empty-marks-omitted",
+      "description": "Text in an extension block's own `data` has an empty `marks`. The key is removed (§4.3.1 item 3).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"vendor:chart\",\"data\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[]}]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"data\":[{\"type\":\"text\",\"value\":\"x\"}],\"type\":\"vendor:chart\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:99f7d4909888ceef8470ff251b3e2c6fd1645ae03e05bb1ce56be3450a4b3f64"
+    },
+    {
+      "name": "extension-data-text-not-merged",
+      "description": "Two adjacent texts in an extension block's own `data` have no marks. That array is not block content, so they are not merged (§4.3.1 item 4).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"vendor:chart\",\"data\":[{\"type\":\"text\",\"value\":\"a\"},{\"type\":\"text\",\"value\":\"b\"}]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"data\":[{\"type\":\"text\",\"value\":\"a\"},{\"type\":\"text\",\"value\":\"b\"}],\"type\":\"vendor:chart\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:626d434847029fdf8166c224d32a227b53aabef395e5c1bb0f2573ff65b25342"
+    },
+    {
+      "name": "extension-data-is-not-a-run",
+      "description": "A combining sequence split across two texts in an extension block's own `data`. That array is not block content, so the two are not a run and the content is accepted (§4.3.2 item 2).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"vendor:chart\",\"data\":[{\"type\":\"text\",\"value\":\"cafe\"},{\"type\":\"text\",\"value\":\"\\u0301\"}]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"data\":[{\"type\":\"text\",\"value\":\"cafe\"},{\"type\":\"text\",\"value\":\"́\"}],\"type\":\"vendor:chart\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:2debef3a48d99fbcf821fc022b9dd3c47695f40a1088cb5d95c953df6fc20456"
+    },
+    {
+      "name": "extension-data-asset-resolved",
+      "description": "An image in an extension block's own `data` names a registered asset. The path is replaced by the asset's hash (§4.3.1 item 2).",
+      "parts": {
+        "manifest": "{\"assets\":{\"images\":{\"count\":1,\"totalSize\":1,\"index\":\"assets/images/index.json\"}}}",
+        "assetIndexes": {
+          "images": "{\"version\":\"0.1\",\"assets\":[{\"id\":\"fig\",\"path\":\"figure1.avif\",\"type\":\"image/avif\",\"size\":1,\"hash\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]}"
+        },
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"vendor:chart\",\"data\":[{\"type\":\"image\",\"src\":\"assets/images/figure1.avif\",\"alt\":\"x\"}]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"data\":[{\"alt\":\"x\",\"src\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"type\":\"image\"}],\"type\":\"vendor:chart\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:76e1e4daa1e39d56e803bc28eb1e63c2dc71767a597ac6a673d70c49c4316483"
+    },
+    {
+      "name": "extension-data-links-rewritten-and-sorted",
+      "description": "Text in an extension block's own `data` has links to two blocks. Each is rewritten to the block's canonical name, and the new names reverse the order of the two marks (§4.3.1 items 3 and 5).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"vendor:chart\",\"data\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"link\",\"href\":\"#a\"},{\"type\":\"link\",\"href\":\"#z\"}]}]},{\"type\":\"paragraph\",\"id\":\"z\",\"children\":[]},{\"type\":\"paragraph\",\"id\":\"a\",\"children\":[]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"data\":[{\"marks\":[{\"href\":\"#b0\",\"type\":\"link\"},{\"href\":\"#b1\",\"type\":\"link\"}],\"type\":\"text\",\"value\":\"x\"}],\"type\":\"vendor:chart\"},{\"children\":[],\"id\":\"b0\",\"type\":\"paragraph\"},{\"children\":[],\"id\":\"b1\",\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:ccfcb9e95973336ffdefe90a2276c18272e28646d5a4a631b3c78e1a856bf537"
+    },
+    {
+      "name": "extension-data-asset-link-resolved",
+      "description": "Text in an extension block's own `data` links to a registered asset. The `href` is replaced by the asset's hash (§4.3.1 item 2).",
+      "parts": {
+        "manifest": "{\"assets\":{\"images\":{\"count\":1,\"totalSize\":1,\"index\":\"assets/images/index.json\"}}}",
+        "assetIndexes": {
+          "images": "{\"version\":\"0.1\",\"assets\":[{\"id\":\"fig\",\"path\":\"figure1.avif\",\"type\":\"image/avif\",\"size\":1,\"hash\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]}"
+        },
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"vendor:chart\",\"data\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"link\",\"href\":\"assets/images/figure1.avif\"}]}]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"data\":[{\"marks\":[{\"href\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"type\":\"link\"}],\"type\":\"text\",\"value\":\"x\"}],\"type\":\"vendor:chart\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:d3676d2a258a84622eaa4baa15bd2902b099c18bc17903a86eec808cc577534d"
+    },
+    {
+      "name": "reject-unregistered-asset-in-extension-data",
+      "description": "An image in an extension block's own `data` names an asset that no index registers. The content is rejected (§4.3.1 item 2).",
+      "parts": {
+        "manifest": "{\"assets\":{\"images\":{\"count\":1,\"totalSize\":1,\"index\":\"assets/images/index.json\"}}}",
+        "assetIndexes": {
+          "images": "{\"version\":\"0.1\",\"assets\":[{\"id\":\"fig\",\"path\":\"figure1.avif\",\"type\":\"image/avif\",\"size\":1,\"hash\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}]}"
+        },
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"vendor:chart\",\"data\":[{\"type\":\"image\",\"src\":\"assets/images/other.avif\",\"alt\":\"x\"}]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectReject": true
+    },
+    {
+      "name": "extension-data-children-merged",
+      "description": "An object in an extension block's own `data` has two adjacent texts in `children`. That array is block content by its name, so they are merged (§4.3.1 item 4).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"vendor:chart\",\"data\":[{\"type\":\"vendor:row\",\"children\":[{\"type\":\"text\",\"value\":\"a\"},{\"type\":\"text\",\"value\":\"b\"}]}]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"data\":[{\"children\":[{\"type\":\"text\",\"value\":\"ab\"}],\"type\":\"vendor:row\"}],\"type\":\"vendor:chart\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:9829a622dae91e8b8c19d6973e0d95f6a382d5834ef1bc3976eab21982912bd8"
+    },
+    {
+      "name": "extension-data-array-derived-fields-stripped",
+      "description": "A typed object in an array in an extension block's own `data` loses its `crdt` (§4.3.1 item 1).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"vendor:chart\",\"data\":[{\"type\":\"vendor:row\",\"crdt\":{\"seq\":1},\"label\":\"x\"}]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"data\":[{\"label\":\"x\",\"type\":\"vendor:row\"}],\"type\":\"vendor:chart\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:46f2d0cef0db8435dffe5981559d8525bbc33ded61f35c86e74abc67bf5b69df"
+    },
+    {
+      "name": "extension-data-anchor-mark-relabeled",
+      "description": "Text in an extension block's own `data` has an `anchor` mark. Its `id` is relabeled like any other, before the blocks that follow, and so is the link to it (§4.3.1 item 5).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"vendor:chart\",\"data\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"anchor\",\"id\":\"q\"}]}]},{\"type\":\"paragraph\",\"id\":\"p\",\"children\":[{\"type\":\"text\",\"value\":\"t\",\"marks\":[{\"type\":\"link\",\"href\":\"#q\"}]}]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"data\":[{\"marks\":[{\"id\":\"b0\",\"type\":\"anchor\"}],\"type\":\"text\",\"value\":\"x\"}],\"type\":\"vendor:chart\"},{\"children\":[{\"marks\":[{\"href\":\"#b0\",\"type\":\"link\"}],\"type\":\"text\",\"value\":\"t\"}],\"id\":\"b1\",\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:5f58fbb96eb626cffefdf34a96f534c44ba79d6a029165a25f3828799b8a64fd"
+    },
+    {
       "name": "attributes-of-untyped-object-keeps-crdt",
       "description": "An object with no `type` in an extension block's `data` carries `attributes`. A `crdt` on a typed object beneath it is kept (§4.3.1 item 1).",
       "parts": {
