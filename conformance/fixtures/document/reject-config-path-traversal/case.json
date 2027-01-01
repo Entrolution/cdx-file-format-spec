@@ -1,5 +1,5 @@
 {
-  "description": "A `{path, hash}` reference in the `semantic` config slot declares `../glossary.json`, which escapes the archive root. The sibling `bibliography` reference is well-formed but its stored bytes do not match its declared hash, and that finding is expected too: a reader that abandons the whole slot set at the unsafe path loses the sibling's tamper-evidence.",
+  "description": "A `{path, hash}` reference in the `semantic` config slot declares `../glossary.json`, which escapes the archive root. The sibling `bibliography` reference is well-formed but its stored bytes do not match its declared hash, and a reader that checks it reports that too.",
   "layer": "document",
   "requires": [
     "container",

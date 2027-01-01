@@ -79,8 +79,7 @@
  *     state-invariant REJECT;
  *   - anchor POSITION validity (03a §2.2/§3/§7.3) on the same walk that already resolves
  *     Content Anchor URIs, plus the ContentAnchor objects of the out-of-hash annotation
- *     layers. Out-of-bounds WARNs; the structural arm carries no disposition, because
- *     §7.2's severity table does not tabulate it.
+ *     layers.
  * Still deferred: the manifest/file presentation `type` agreement (04 §13.3, no row), and 04
  * §13.5's precise-layout coverage gap.
  * WARN above is the draft and review disposition.
@@ -97,6 +96,7 @@ import {
   hashBytes,
   canonicalContent,
   jcsOf,
+  contentIdDefect,
   nestingExceeded,
   algorithmOf,
   isValidContentHash,
@@ -460,9 +460,7 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
     // disposition resolves once at the end, so a return here would buy nothing and would
     // silently switch off every later pass for this document — the block/mark classifier,
     // reference resolution, verifyAssetIndexes, the duplicate-key sweep and the file-hash
-    // and document-ID recompute. The suite would not notice: the only fixture reaching
-    // this arm asserts a single finding, and a subset comparator cannot see what stopped
-    // being reported. `{}` remains the correct id basis (§4.3.1 projects absent metadata
+    // and document-ID recompute. `{}` remains the correct id basis (§4.3.1 projects absent metadata
     // as empty), so `dcResolvable` stays true and the recompute below still runs.
     add(CODE.MANIFEST_FIELD_MISSING);
   } else if (unsafePaths.has(dcRef)) {
@@ -782,12 +780,12 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
       // be loaded, comparing against a substitute basis would manufacture a mismatch. An asset
       // enters the id only where the content refers to it, and a reference into a category that
       // is not given here stops the canonicalization.
+      let canonical: string | null = null;
       if (dcResolvable) {
         const loaded = JSON.stringify({ assets: Object.fromEntries(Object.keys(assetResult.indexTexts).map((category) => [category, {}])) });
         // Canonicalized whether or not there is a declared id to compare: content that cannot
         // be canonicalized has no document ID in any state. Only the first failure surfaces
-        // here; a defect that has its own scan above does not depend on this.
-        let canonical: string | null = null;
+        // here; a defect that has its own scan does not depend on this.
         try {
           canonical = jcsOf(canonicalContent({ manifest: loaded, content: c.text, dublinCore, assetIndexes: assetResult.indexTexts }));
         } catch (err) {
@@ -795,8 +793,7 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
           if (assetsResolvable || err.code !== RESOLVER_CODE.ASSET_REFERENCE_DANGLING) {
             add(err.code ?? CODE.DOCUMENT_ID_UNCOMPUTABLE);
           } else if (!hasNoId) {
-            const unobtainable = new Set([...assetResult.unresolvable].filter((category) => load(derivedIndexPath(category)).status === 'unobtainable'));
-            if (resolveAssetReferences(c.value, assetMap, unobtainable).length === 0) documentId = 'indeterminate';
+            documentId = 'indeterminate';
           }
         }
         if (canonical !== null && isValidContentHash(manifest.id)) {
@@ -811,6 +808,12 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
             documentId = 'indeterminate';
           }
         }
+      }
+      if (canonical === null) {
+        const defect = contentIdDefect(c.value, trustedAssetMap);
+        const unobtainable = new Set([...assetResult.unresolvable].filter((category) => load(derivedIndexPath(category)).status === 'unobtainable'));
+        if (defect !== undefined) add(defect);
+        if (defect !== undefined || resolveAssetReferences(c.value, assetMap, unobtainable).length > 0) documentId = 'mismatch';
       }
     }
   }

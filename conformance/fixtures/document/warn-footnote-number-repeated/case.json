@@ -1,0 +1,39 @@
+{
+  "description": "Two footnotes without an `id` have the number 1, and no footnote mark in the document has that number.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document",
+    "ext:semantic"
+  ],
+  "clause": "Semantic Extension section 4.5.2; State Machine section 5.4.2",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:59ad2889261d36b49b1ab11c9d34ca38bda75a6128bfd08b0fb9cd9257a477c7\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"}}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"a\"}]},{\"type\":\"semantic:footnote\",\"number\":1,\"content\":\"note\"},{\"type\":\"semantic:footnote\",\"number\":1,\"content\":\"note\"}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Content Rules\",\"creator\":\"A. Author\"}}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "WARNING",
+      "atMost": "WARNING"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-FOOTNOTE-KEY-DUPLICATE",
+        "atLeast": "WARNING",
+        "atMost": "WARNING"
+      }
+    ]
+  }
+}

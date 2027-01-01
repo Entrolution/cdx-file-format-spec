@@ -247,6 +247,7 @@ Reference resolution MUST be **byte-exact and case-sensitive**: a target id reso
 |-----------|--------------|------------------|
 | Target block/anchor ID does not exist | Warning | Error |
 | Offset/range exceeds target block text length | Warning | Error |
+| Position is invalid (section 7.3) | Warning | Error |
 | ID collides with another ID in the shared namespace | Error | Error |
 
 - **DRAFT/REVIEW**: Broken anchors produce a **warning** because content is fluid — targets may not yet exist or may have been recently removed.
@@ -255,7 +256,7 @@ Reference resolution MUST be **byte-exact and case-sensitive**: a target id reso
 
 These severities are the WARNING and INTEGRITY-ERROR dispositions of State Machine section 5.4.
 
-A missing target, or a position past the end of the target's text, is an error on a frozen or published document only for a core anchor reference. For an extension cross-reference, and for an anchor in an out-of-hash annotation layer, both are a warning in every state (State Machine section 5.4.2).
+A missing target, an invalid position, or a position past the end of the target's text, is an error on a frozen or published document only for a core anchor reference. For an extension cross-reference, and for an anchor in an out-of-hash annotation layer, each of these is a warning in every state (State Machine section 5.4.2).
 
 ### 7.3 Range Validation
 
@@ -263,6 +264,8 @@ A missing target, or a position past the end of the target's text, is an error o
 - `start` MUST be non-negative
 - `offset` MUST be non-negative
 - An `offset`, `start`, or `end` MUST NOT exceed the target block's text content length; a position past the end of the text carries the severity that section 7.2 gives it
+
+A position is **invalid** if its `start` is not less than its `end`, if its `offset` or `start` is negative, if it has none of the forms that sections 2.1 and 2.2 allow, or if its target is in the document and is not a text-bearing block (sections 2.2 and 3). An invalid position does not make the block or mark that carries it malformed (State Machine section 5.4.2).
 
 ## 8. Terminology Glossary
 

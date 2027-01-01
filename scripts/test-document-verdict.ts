@@ -718,8 +718,7 @@ test('a dangling asset href does not suppress the id-collision finding', () => {
 // --- footnote resolution: the properties a SUBSET check cannot express -------
 //
 // Semantic Extension §4.5.2 is mostly a rule about what a reader MUST NOT conclude, and the
-// fixture comparator asserts only that expected findings are present. Everything below is a
-// must-NOT-report property, which is why it lives here.
+// fixture comparator asserts only that expected findings are present.
 //
 // NOT tested here, deliberately: §4.5.2's "resolves to the first block in document order".
 // That is a RENDERER selection, and this layer performs no selection — it reports the
@@ -738,9 +737,11 @@ const fnMark = (mark: Record<string, unknown>, blocks: Record<string, unknown>[]
 const footnoteCodes = (content: string): Set<string> =>
   codesFor([{ name: 'manifest.json', text: manifest({}) }, ...body(content)]);
 
-test('footnote: an id match suppresses an otherwise-ambiguous marker (id match takes precedence)', () => {
+const footnoteFindings = (content: string): string[] => [...footnoteCodes(content)].filter((code) => code.startsWith('CDX-E-FOOTNOTE-'));
+
+test('footnote: an id match suppresses an otherwise-ambiguous marker', () => {
   // Two blocks share `number: 1`, so the MARKER is ambiguous — but the mark carries an `id`
-  // that identifies one block exactly, and §4.5.2 gives id match precedence. Reporting the
+  // that identifies one block exactly, and §4.5.2 resolves it by that alone. Reporting the
   // ambiguity here would warn about a reference the specification resolves unambiguously,
   // and would do it on the very shape §4.5.2 tells authors to use to disambiguate.
   const codes = footnoteCodes(fnMark({ number: 1, id: 'fn1' }, [{ id: 'fn1', number: 1 }, { number: 1 }]));
@@ -762,31 +763,47 @@ test('footnote: a dangling marker reports DANGLING and not AMBIGUOUS', () => {
   assert.ok(!codes.has('CDX-E-FOOTNOTE-REFERENCE-AMBIGUOUS'), 'nothing matched, so nothing is ambiguous');
 });
 
-test('footnote: duplicate markers with NO mark referencing them report nothing', () => {
-  // §4.5.2's uniqueness MUST is violated, but its reader rule is scoped to "a reader that
-  // finds a MARKER RESOLVING to more than one block". With no mark, no marker resolves, and
-  // §5.4.2 assigns the bare uniqueness violation no row — so reporting one would be inventing
-  // a disposition. Recorded in the code's `note` rather than guessed at.
-  const content = JSON.stringify({
-    version: '0.1',
-    blocks: [
-      { type: 'paragraph', id: 'p1', children: [{ type: 'text', value: 'a' }] },
-      { type: 'semantic:footnote', number: 1, content: 'x' },
-      { type: 'semantic:footnote', number: 1, content: 'y' },
-    ],
-  });
-  const codes = footnoteCodes(content);
-  assert.ok(!codes.has('CDX-E-FOOTNOTE-REFERENCE-AMBIGUOUS'), 'no mark, no ambiguity finding');
-  assert.ok(!codes.has('CDX-E-FOOTNOTE-REFERENCE-DANGLING'), 'no mark, no dangling finding');
+test('footnote: a marker of blocks that each have an id is ambiguous, and the blocks are in order', () => {
+  for (const marker of [{ number: 1 }, { symbol: 'dagger' }]) {
+    assert.deepEqual(footnoteFindings(fnMark(marker, [{ ...marker, id: 'a' }, { ...marker, id: 'b' }])), ['CDX-E-FOOTNOTE-REFERENCE-AMBIGUOUS'], JSON.stringify(marker));
+  }
 });
 
-test('footnote: a mark whose id matches nothing falls back to its marker', () => {
-  // The recorded reading (see CDX-E-FOOTNOTE-REFERENCE-DANGLING's note): the mark carries an
-  // `id` no block claims, but its `number` identifies one block exactly. This implementation
-  // resolves it; the strict reading of "by a single key" would report it dangling. Pinned so
-  // the choice cannot drift silently — not because the specification settles it.
-  const codes = footnoteCodes(fnMark({ number: 1, id: 'nosuch' }, [{ number: 1 }]));
-  assert.ok(!codes.has('CDX-E-FOOTNOTE-REFERENCE-DANGLING'), 'the marker resolves, so nothing is reported');
+test('footnote: a mark with an id resolves by it alone', () => {
+  for (const marker of [{ number: 1 }, { symbol: 'dagger' }]) {
+    for (const id of ['nosuch', 'p1']) {
+      assert.deepEqual(footnoteFindings(fnMark({ ...marker, id }, [marker])), ['CDX-E-FOOTNOTE-REFERENCE-DANGLING'], JSON.stringify({ ...marker, id }));
+    }
+  }
+  assert.deepEqual(footnoteFindings(fnMark({ number: 2, id: 'fn1' }, [{ number: 1, id: 'fn1' }])), [], 'its number is not read');
+});
+
+test('footnote: blocks that share a key they may not share are reported, used or not', () => {
+  const KEY = ['CDX-E-FOOTNOTE-KEY-DUPLICATE'];
+  const cases: Array<[string, Record<string, unknown>[], string[]]> = [
+    ['one number', [{ number: 1 }, { number: 1 }], KEY],
+    ['one symbol', [{ symbol: 'dagger' }, { symbol: 'dagger' }], KEY],
+    ['one number, the first with an id', [{ number: 1, id: 'a' }, { number: 1 }], KEY],
+    ['one symbol, the last with an id', [{ symbol: 'dagger' }, { symbol: 'dagger', id: 'a' }], KEY],
+    ['a third block without an id', [{ number: 1, id: 'a' }, { number: 1, id: 'b' }, { number: 1 }], KEY],
+    ['a malformed id', [{ number: 1, id: 7 }, { number: 1, id: 'a' }], KEY],
+    ['a number and a symbol', [{ number: 1 }, { symbol: '1' }], []],
+    ['an id and a symbol', [{ number: 1, id: 'dagger' }, { symbol: 'dagger' }], []],
+    ['each has an id', [{ number: 1, id: 'a' }, { number: 1, id: 'b' }], []],
+    ['two markers', [{ number: 1 }, { number: 2 }], []],
+  ];
+  for (const [label, blocks, expected] of cases) assert.deepEqual(footnoteFindings(fnMark({ number: 9 }, [...blocks, { number: 9 }])), expected, label);
+});
+
+test('footnote: a repeated id is reported where the shared namespace does not compare it', () => {
+  const note = (id: string, number: number): unknown => ({ type: 'semantic:footnote', id, number, content: 'note' });
+  const own = (...notes: unknown[]): unknown => ({ type: 'academic:theorem', variant: 'lemma', children: [], notes });
+  const found = (...blocks: unknown[]): string[] => [...codesFor(contentDoc({ version: '0.1', blocks }))].filter((code) => /FOOTNOTE|COLLISION/.test(code));
+  assert.deepEqual(found(own(note('a', 1), note('a', 2))), ['CDX-E-FOOTNOTE-KEY-DUPLICATE'], 'both outside it');
+  assert.deepEqual(found(note('a', 1), own(note('a', 2))), ['CDX-E-FOOTNOTE-KEY-DUPLICATE'], 'one outside it');
+  assert.deepEqual(found(note('a', 1), note('a', 2)), ['CDX-E-ID-COLLISION'], 'both inside it');
+  assert.deepEqual(found(own(note('a', 1), note('b', 2))), [], 'two ids');
+  assert.deepEqual(found({ type: 'vendor:x', notes: [note('a', 1), note('a', 2)] }), [], 'inside an unrecognized block');
 });
 
 test('footnote: a mark with NO resolution key is not reported as dangling', () => {
@@ -889,14 +906,10 @@ test('footnote: the raw walk erases what canon erases — a crdt-nested block is
 });
 
 
-// --- B1b-3c-1a: anchor POSITION validity ------------------------------------
+// --- anchor POSITION validity ------------------------------------------------
 //
-// These live here rather than in the fixture corpus because the comparator cannot
-// express them. CDX-E-ANCHOR-POSITION-INVALID carries `disposition: null` (§5.4.2
-// assigns it no row), and `compareFixtureVerdict` requires every expected finding to
-// carry a disposition interval — no fixture in the published corpus asserts any of the
-// null-disposition codes. The must-NOT-report properties below are unassertable there
-// for the separate reason that the findings check is a SUBSET check.
+// A property that a reader must NOT report is pinned here, because the findings check of the
+// fixture comparator is a SUBSET check.
 
 /** A one-block-plus-reference document whose content is `blocks`. */
 const anchorDoc = (blocks: unknown[]): ZipEntryRecipe[] => contentDoc({ version: '0.1', blocks });
@@ -999,7 +1012,7 @@ test('semantic references inside a block of an unsupported extension are not jud
     { type: 'semantic:footnote', number: 1, content: 'outer' },
     { type: 'academic:theorem', variant: 'lemma', children: inside },
   ]);
-  assert.equal(codesFor(doc).size, 4, 'three dangle and one is ambiguous where academic is supported');
+  assert.equal(codesFor(doc).size, 5, 'three dangle, one is ambiguous and the blocks share a marker where academic is supported');
   assert.deepEqual([...codesFor(doc, without('cdx.academic'))], ['CDX-E-BLOCK-TYPE-UNKNOWN-NAMESPACED']);
 });
 
@@ -1214,7 +1227,7 @@ test('a supported extension\'s fields are not judged beyond presence, type and a
   for (const [label, block] of quiet) {
     assert.deepEqual([...codesFor(anchorDoc([para('p', 'abc'), block]))], [], label);
   }
-  assert.deepEqual([...codesFor(anchorDoc([para('p', 'abc'), { type: 'academic:proof', of: '#p/x', children: [] }]))], ['CDX-E-ANCHOR-POSITION-INVALID']);
+  assert.deepEqual([...codesFor(anchorDoc([para('p', 'abc'), { type: 'academic:proof', of: '#p/x', children: [] }]))], ['CDX-E-BLOCK-REFERENCE-POSITION-INVALID']);
 });
 
 test('a defect in a nested block is reported for that block alone', () => {
@@ -1319,9 +1332,8 @@ test('an empty text-bearing block is length 0, not "no text content"', () => {
 
 test('a range whose bounds exceed 2^53 is ordered exactly, not by double', () => {
   // Two DISTINCT integers that round to the same double. Deciding `start < end` after
-  // conversion finds them equal and takes the structural arm, reporting a null-disposition
-  // finding in place of the WARNING §7.2 tabulates. Pinned here as well as by the fixture
-  // because only a unit test can assert the INVALID code is absent.
+  // conversion finds them equal. Pinned here as well as by the fixture because only a unit
+  // test can assert the INVALID code is absent.
   const codes = codesFor(anchorDoc([para('p1', 'short'), linkPara('#p1/9007199254740992-9007199254740993')]));
   assert.ok(codes.has('CDX-E-ANCHOR-POSITION-OUT-OF-RANGE'), 'the range is well-ordered and exceeds a 5-code-point block');
   assert.ok(!codes.has('CDX-E-ANCHOR-POSITION-INVALID'), 'start IS less than end; a double comparison is what makes them look equal');
@@ -1407,19 +1419,45 @@ for (const row of OUT_OF_RANGE_ROWS) {
   });
 }
 
-test('the STRUCTURAL position arm does not split by row', () => {
-  // CDX-E-ANCHOR-POSITION-INVALID's disposition is null in every row, so there is no
-  // frozen-column divergence to keep separable and nothing for a split to record. This
-  // pins the asymmetry with the out-of-range arm above: a future reader "completing" the
-  // split would publish three codes for one absence of a rule.
-  for (const field of [
-    { type: 'semantic:ref', target: '#p1/10-5' },
-    para(undefined, 'see', [{ type: 'academic:theorem-ref', target: '#p1/10-5' }]),
-  ]) {
-    const codes = codesFor(anchorDoc([para('p1', 'Hello, world!'), field]));
-    assert.ok(codes.has('CDX-E-ANCHOR-POSITION-INVALID'), 'every row shares the structural code');
-    for (const other of ALL_OUT_OF_RANGE_CODES) {
-      assert.ok(!codes.has(other), `an inverted range is invalid, not out of range (${other})`);
+test('a `marks` that is not an array holds no mark and no identifier', () => {
+  const text = (marks: unknown): unknown => ({ type: 'paragraph', children: [{ type: 'text', value: 'x', marks }] });
+  for (const marks of [{ type: 'anchor', id: 'p1' }, { type: 'link', href: '#gone' }, { type: 'footnote', number: 9 }]) {
+    assert.deepEqual([...codesFor(anchorDoc([para('p1', 'x'), text(marks)]))].sort(), ['CDX-E-BLOCK-MALFORMED', 'CDX-E-DOCUMENT-ID-UNCOMPUTABLE'], marks.type);
+  }
+  const data = { semantic: { '@type': 'Quotation', note: { type: 'text', value: 'x', marks: { type: 'anchor', id: 'q' } } } };
+  assert.deepEqual([...codesFor(anchorDoc([{ type: 'paragraph', attributes: data, children: [] }, linkPara('#q')]))], [], 'beneath `attributes` it is data, and its id can be a target');
+});
+
+test('marks that are equal stay equal where a `marks` in their content is not an array', () => {
+  const node = (marks: unknown): unknown => ({ type: 'text', value: 'x', marks });
+  for (const inner of [{ type: 'paragraph', id: 'a', children: [] }, { type: 'semantic:footnote', number: 1, content: 'n' }]) {
+    const mark = { type: 'presentation:footnote', number: 7, content: [{ type: 'paragraph', children: [node('bold')] }, inner] };
+    for (const [label, children] of [['one text node', [node([mark, mark])]], ['two text nodes', [node([mark]), node([mark])]]] as const) {
+      const codes = [...codesFor(anchorDoc([{ type: 'paragraph', children }]))].sort();
+      assert.deepEqual(codes, ['CDX-E-BLOCK-MALFORMED', 'CDX-E-DOCUMENT-ID-UNCOMPUTABLE'], `${inner.type}, ${label}`);
+    }
+  }
+  const noteWith = (...text: unknown[]): unknown => ({ type: 'presentation:footnote', number: 7, content: [...text, { type: 'paragraph', id: 'a', children: [] }] });
+  const plain = { type: 'text', value: 'x' };
+  const differing = { type: 'paragraph', children: [node([noteWith(node(null), plain), noteWith(node(null), node(null))])] };
+  assert.ok(codesFor(anchorDoc([differing])).has('CDX-E-ID-COLLISION'), 'null is not an absent `marks`, so the marks differ and the id is repeated');
+});
+
+test('the schema does not limit the number of required signers', () => {
+  const { signaturePolicy } = (loadSchema('anchor.schema.json') as { $defs: Record<string, { properties: Record<string, object> }> }).$defs;
+  assert.ok(!('maxItems' in signaturePolicy.properties.requiredSigners));
+});
+
+test('an invalid position has the code of its kind of reference', () => {
+  for (const suffix of ['10-5', '5-5', 'x', '1-2-3', '-1', '']) {
+    const target = `#p1/${suffix}`;
+    for (const [code, block] of [
+      ['CDX-E-ANCHOR-POSITION-INVALID', linkPara(target)],
+      ['CDX-E-BLOCK-REFERENCE-POSITION-INVALID', { type: 'semantic:ref', target }],
+      ['CDX-E-BLOCK-REFERENCE-POSITION-INVALID', { type: 'academic:proof', of: target, children: [] }],
+      ['CDX-E-CROSS-REFERENCE-POSITION-INVALID', para(undefined, 'see', [{ type: 'academic:theorem-ref', target }])],
+    ] as const) {
+      assert.deepEqual([...codesFor(anchorDoc([para('p1', 'Hello, world!'), block]))], [code], target);
     }
   }
 });
@@ -1744,8 +1782,7 @@ test('the derived text-bearing set contains every block §3 names, and no contai
   // The lower bound catches a derivation that drops a type: `codeBlock` reaches `textNode`
   // through an `allOf` that narrows it (§4: exactly one marks-free text node), so a derivation
   // following only direct references dropped it, reported a conformant anchor into source code
-  // as targeting a non-text-bearing block, and downgraded an out-of-bounds one to the
-  // null-disposition code.
+  // as targeting a non-text-bearing block.
   //
   // The upper bound catches the opposite error, which is what a widening fix risks: §3 is
   // explicit that "a container block whose children are other blocks (`list`, `listItem`,
@@ -1753,11 +1790,7 @@ test('the derived text-bearing set contains every block §3 names, and no contai
   // swept one in would accept a character offset against a block that has no text.
   //
   // Neither bound is redundant with the throw-on-empty guard, which a partial refactor passes
-  // with a non-empty WRONG set. MEASURED: dropping `figcaption` leaves the WHOLE corpus green —
-  // every conformance check and every oracle confirmation — because no fixture anchors into one
-  // and a wrong set only produces CDX-E-ANCHOR-POSITION-INVALID, whose null disposition is
-  // invisible in both comparator dimensions (the findings check is a subset, and nulls are
-  // filtered from the disposition MAX). Only this assertion fails.
+  // with a non-empty WRONG set.
   const derived = deriveContentVocabulary().textBearingTypes;
   for (const named of ['paragraph', 'heading', 'figcaption', 'definitionTerm', 'codeBlock']) {
     assert.ok(derived.has(named), `§3 names \`${named}\` text-bearing, so the derivation must include it`);
@@ -2029,8 +2062,22 @@ test('an unloadable input to the document ID is reported once, as itself', () =>
   assert.deepEqual(sorted(codesFor(withoutIndex(doc))), ['CDX-E-DOCUMENT-ID-MISMATCH', 'CDX-E-PART-MISSING-BOUND'], 'content that refers to no asset');
   const reserved = anchorDoc([{ type: 'paragraph', children: [{ type: 'text', value: 'x', id: 'b0' }] }]);
   assert.deepEqual(sorted(codesFor(withoutIndex(reserved))), ['CDX-E-DOCUMENT-ID-UNCOMPUTABLE', 'CDX-E-PART-MISSING-BOUND']);
-  const noMetadata = withManifest(doc, (m) => { m.id = FABRICATED_ID; }).filter((e) => e.name !== 'metadata/dublin-core.json');
+  const withoutMetadata = (entries: ZipEntryRecipe[]): ZipEntryRecipe[] => entries.filter((e) => e.name !== 'metadata/dublin-core.json');
+  const noMetadata = withoutMetadata(withManifest(doc, (m) => { m.id = FABRICATED_ID; }));
   assert.deepEqual(sorted(codesFor(noMetadata)), ['CDX-E-METADATA-PART-MISSING']);
+
+  const figure = { type: 'image', src: 'assets/images/a.png', alt: 'x' };
+  for (const [block, own] of [
+    [{ type: 'paragraph', children: [{ type: 'text', value: 'x', id: 'b0' }] }, []],
+    [{ type: 'paragraph', children: [{ type: 'text', value: 'x', marks: 'bold' }] }, ['CDX-E-BLOCK-MALFORMED']],
+  ] as const) {
+    const noId = [...own, 'CDX-E-DOCUMENT-ID-UNCOMPUTABLE'];
+    for (const blocks of [[figure, block], [block, figure]]) {
+      assert.deepEqual(sorted(codesFor(withoutIndex(anchorDoc(blocks)))), [...noId, 'CDX-E-PART-MISSING-BOUND'].sort(), 'no index');
+      assert.deepEqual(sorted(codesFor(anchorDoc(blocks))), [...noId, 'CDX-E-ASSET-REFERENCE-DANGLING'].sort(), 'no such asset');
+    }
+    assert.deepEqual(sorted(codesFor(withoutMetadata(anchorDoc([block])))), [...noId, 'CDX-E-METADATA-PART-MISSING'].sort(), 'no metadata');
+  }
 });
 
 test('a part past the depth bound is rejected, also when the document ID is not computed', () => {
@@ -2819,10 +2866,19 @@ test('a defect that leaves no document ID is told apart from a part that the rea
     const entries = signedWith('positive-frozen-manifest-projection', parts);
     return withoutZstandard(entries.map((e) => (e.name === part ? { ...e, methodCodeOverride: 93 } : e))).states;
   };
-  const reserved = '{"version":"0.1","blocks":[{"type":"paragraph","children":[{"type":"text","value":"x","id":"b0"}]}]}';
+  const figure = '{"type":"image","src":"assets/images/fig1.svg","alt":"x"}';
+  const contentOf = (...blocks: string[]): string => `{"version":"0.1","blocks":[${blocks.join()}]}`;
+  const reserved = '{"type":"paragraph","children":[{"type":"text","value":"x","id":"b0"}]}';
+  const badMarks = '{"type":"paragraph","children":[{"type":"text","value":"x","marks":"bold"}]}';
+  const named = '{"type":"paragraph","id":"a","children":[]}';
   assert.deepEqual(statesWithout(images, { [content]: image('assets/images/fig1.svg') }), ['unknown', 'unknown'], 'an asset of the category');
   const defects: Array<[string, string, Record<string, string | null>]> = [
-    ['a reserved name', images, { [content]: reserved }],
+    ['a reserved name', images, { [content]: contentOf(reserved) }],
+    ['a reserved name after an asset of the category', images, { [content]: contentOf(figure, reserved) }],
+    ['`marks` that is not an array after an asset of the category', images, { [content]: contentOf(figure, badMarks) }],
+    ['`marks` that is not an array, and metadata that cannot be read', metadata, { [content]: contentOf(badMarks) }],
+    ['a repeated id, and metadata that cannot be read', metadata, { [content]: contentOf(named, named) }],
+    ['an asset that its category does not have, and metadata that cannot be read', metadata, { [content]: image('assets/images/none.svg') }],
     ['an asset that another category does not have', images, { [content]: image('assets/embeds/none.svg') }],
     ['an asset of an undeclared category', images, { [content]: image('assets/other/none.svg') }],
     ['no metadata', images, { [metadata]: null }],

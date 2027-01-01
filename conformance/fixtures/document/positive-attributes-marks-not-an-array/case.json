@@ -1,0 +1,32 @@
+{
+  "description": "An object beneath `attributes` has the shape of a text node, and its `marks` is a string. It is data there, so nothing is wrong with the document.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document"
+  ],
+  "clause": "Content Blocks section 3.1; Document Hashing section 4.3.1 item 3",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:0e73797a63f65e1349809b2af525cc3927e83dbe0417ba0e1d77de5853814e6d\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"}}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"Hello, world!\"}],\"id\":\"p1\",\"attributes\":{\"semantic\":{\"@type\":\"Quotation\",\"note\":{\"type\":\"text\",\"value\":\"x\",\"marks\":\"bold\"}}}}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Content Rules\",\"creator\":\"A. Author\"}}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "IGNORE",
+      "atMost": "IGNORE"
+    },
+    "findings": []
+  }
+}

@@ -188,9 +188,7 @@ function collectStringEnums(node: unknown, out: string[][]): void {
  * "exactly one marks-free text node" is a text node PLUS a restriction, and that is how JSON
  * Schema spells a restriction. Matching only a direct `$ref` therefore dropped `codeBlock`
  * from the text-bearing set although Anchors & References §3 names it outright — so an anchor
- * into a code block was reported "not a text-bearing block" on conformant content, and an
- * out-of-bounds one was downgraded from the WARNING §7.2 tabulates to the null-disposition
- * structural code. A block type that constrains its text children is still text-bearing.
+ * into a code block was reported "not a text-bearing block" on conformant content. A block type that constrains its text children is still text-bearing.
  */
 function itemsRefs(items: unknown): string[] {
   if (typeof items !== 'object' || items === null) return [];
@@ -267,12 +265,8 @@ export function deriveContentVocabulary(schema = loadSchema('content.schema.json
   const markList = findMarkTypeEnum(schema);
   const stringList = findStringMarkEnum(schema);
   const textBearingList = findTextBearingTypes(schema);
-  // Throw on an empty text-bearing set for the same reason as its siblings, and the guard
-  // earns more here: an empty blockTypes REJECTs every block, which is unmissable, whereas
-  // an empty textBearingTypes makes every anchor position INVALID — a null-disposition
-  // code that moves no document verdict at all. The quiet failure needs the loud guard.
-  // It is not sufficient, though: a PARTIAL schema refactor yields a non-empty but wrong
-  // set, which no throw can catch, so test-document-verdict.ts pins the set itself.
+  // A PARTIAL schema refactor yields a non-empty but wrong set, which no throw can catch, so
+  // test-document-verdict.ts pins the text-bearing set itself.
   if (!blockList?.length || !markList?.length || !stringList?.length || !textBearingList.length) {
     throw new Error('content-classifier: could not derive the block/mark vocabulary from content.schema.json');
   }

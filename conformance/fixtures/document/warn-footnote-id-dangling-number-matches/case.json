@@ -1,0 +1,39 @@
+{
+  "description": "A footnote mark has an `id` that no footnote has. Its number is the number of a footnote, which a mark with an `id` does not resolve by.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document",
+    "ext:semantic"
+  ],
+  "clause": "Semantic Extension section 4.5.2; State Machine section 5.4.2",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:6d01f0f6e31a91e2ad6f57d59a0a9cc140afbe68ba7e20430f1fb1379dcba173\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"}}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"a\",\"marks\":[{\"type\":\"footnote\",\"number\":1,\"id\":\"gone\"}]}]},{\"type\":\"semantic:footnote\",\"id\":\"fn1\",\"number\":1,\"content\":\"note\"}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Content Rules\",\"creator\":\"A. Author\"}}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "WARNING",
+      "atMost": "WARNING"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-FOOTNOTE-REFERENCE-DANGLING",
+        "atLeast": "WARNING",
+        "atMost": "WARNING"
+      }
+    ]
+  }
+}

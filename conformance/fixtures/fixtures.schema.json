@@ -116,7 +116,7 @@
           "items": {
             "$ref": "#/$defs/finding"
           },
-          "description": "The intended findings, checked as a SUBSET of what the adapter reports: a correct implementation MAY report additional findings, but MUST report at least these, each within its interval."
+          "description": "The intended findings, checked as a SUBSET of what the adapter reports: a correct implementation MAY report additional findings, but MUST report at least these, each within its interval. Where a finding is listed at REJECT, a reader may leave out the findings listed below REJECT."
         },
         "signatures": {
           "type": "array",

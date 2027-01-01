@@ -182,6 +182,8 @@ function signatureProblem(expected: ExpectedSignature[], reported: unknown, refu
 // disposition lies within the case's expected interval — INTEGRITY-ERROR is a
 // floor with MAY-escalation (07 §5.4.1), so equality would be toothless — and that
 // each intended finding is reported, a SUBSET check: a correct reader MAY report more.
+// Where the case expects a finding at REJECT, a reader may leave out the lesser ones: it can
+// refuse the document before it reads the parts that they are in.
 const compareFixtureVerdict: Comparator = (v, r) => {
   const a = values(r);
   if (!a.ok) return a.comparison;
@@ -196,8 +198,10 @@ const compareFixtureVerdict: Comparator = (v, r) => {
   const reported = Array.isArray(a.v.findings) ? (a.v.findings as Array<{ code?: unknown; disposition?: unknown }>) : [];
   const byCode = new Map<string, unknown>();
   for (const f of reported) if (typeof f.code === 'string') byCode.set(f.code, f.disposition);
+  const refusedByCase = expect.findings.some((f) => f.atLeast === 'REJECT');
   for (const ef of expect.findings) {
     if (!byCode.has(ef.code)) {
+      if (refusedByCase && ef.atLeast !== 'REJECT') continue;
       return { pass: false, detail: `expected finding ${ef.code} not reported (got ${[...byCode.keys()].join(', ') || 'none'})` };
     }
     const d = byCode.get(ef.code);

@@ -1,5 +1,5 @@
 {
-  "description": "Two `semantic:footnote` blocks share `number: 1` and neither carries an `id`, which §4.5.2 forbids (\"and — absent `id`s — no two may share a `number` or a `symbol`\"), and a mark carries that marker. Distinct from the dangling case and given its own code: the mark DOES resolve — §4.5.2 sends the reader to the first block in document order — so the defect is the violated uniqueness MUST, not a missing target. That the FIRST block is the one chosen cannot be asserted here, the comparator being a subset check over reported findings; it is pinned in scripts/test-document-verdict.ts.",
+  "description": "Two `semantic:footnote` blocks share `number: 1` and neither carries an `id`, which §4.5.2 forbids, and a mark carries that marker. Distinct from the dangling case and given its own code: the mark DOES resolve — §4.5.2 sends the reader to the first block in document order — so the defect is the violated uniqueness MUST, not a missing target. The repeated number is a finding of its own.",
   "layer": "document",
   "requires": [
     "container",
@@ -31,6 +31,11 @@
     "findings": [
       {
         "code": "CDX-E-FOOTNOTE-REFERENCE-AMBIGUOUS",
+        "atLeast": "WARNING",
+        "atMost": "WARNING"
+      },
+      {
+        "code": "CDX-E-FOOTNOTE-KEY-DUPLICATE",
         "atLeast": "WARNING",
         "atMost": "WARNING"
       }

@@ -350,7 +350,7 @@ def walk_non_representable(v, at=None, blocked=False):
         return any(walk_non_representable(x, _element_at(at), blocked) for x in v)
     if isinstance(v, dict):
         return any(walk_non_representable(x, _member_at(v, k, at), blocked or k == CONTENT_BARRIER_KEY)
-                   for k, x in v.items() if not _is_deleted(v, k, at, blocked))
+                   for k, x in v.items() if not _is_stripped(v, k, at, blocked))
     return False
 
 
@@ -1349,7 +1349,7 @@ def _walk_text_violations(value, out, in_derived=False, at=None, key=None, block
             _walk_text_violations(
                 v,
                 out,
-                in_derived or _is_deleted(value, k, at, blocked),
+                in_derived or _is_stripped(value, k, at, blocked),
                 _member_at(value, k, at),
                 k,
                 blocked or k == CONTENT_BARRIER_KEY,
@@ -1655,9 +1655,9 @@ _CANONICAL_NAME = re.compile(r"b[0-9]+")
 
 
 def document_id_uncomputable(data, cd):
-    """An identifier or reference in the content spells a canonical name where section 4.3.1
-    item 5 forbids it: a text node's id, a type-preserved id, or a Content Anchor URI naming
-    no relabeled id."""
+    """The `marks` of a text node is not an array (section 4.3.1 item 3), or an identifier or
+    reference in the content spells a canonical name where item 5 forbids it: a text node's id,
+    a type-preserved id, or a Content Anchor URI naming no relabeled id."""
     content = _content_value(data, cd)
     if content is None:
         return False
@@ -1706,19 +1706,21 @@ def document_id_uncomputable(data, cd):
 
     _walk_content(content, refer, asset_map=amap)
 
-    def text_ids(value, key, at):
+    def text_nodes(value, key, at):
         if isinstance(value, list):
             for x in value:
                 if (at is None and key in BLOCK_CONTENT_KEYS and isinstance(x, dict)
                         and x.get("type") == "text" and reserved(x.get("id"))):
                     hits.append(x["id"])
-                text_ids(x, key, _element_at(at))
+                text_nodes(x, key, _element_at(at))
         elif isinstance(value, dict):
             for k, x in value.items():
+                if at is None and _has_no_marks_array(value, k):
+                    hits.append(k)
                 if not _is_deleted(value, k, at, False):
-                    text_ids(x, k, _member_at(value, k, at))
+                    text_nodes(x, k, _member_at(value, k, at))
 
-    text_ids(labels, None, None)
+    text_nodes(labels, None, None)
     return bool(hits)
 
 
@@ -1902,10 +1904,20 @@ def _is_derived_field(node, key):
     return False
 
 
-def _is_deleted(node, key, at, blocked):
+def _is_stripped(node, key, at, blocked):
     """_is_derived_field, where item 1 applies: not in a text node's marks outside their
     block-content arrays, and not beneath `attributes`."""
     return at is None and not blocked and _is_derived_field(node, key)
+
+
+def _is_deleted(node, key, at, blocked):
+    """Whether a walk over marks and ids leaves this member out. The `marks` of a text node that is
+    not an array holds neither (item 3)."""
+    return _is_stripped(node, key, at, blocked) or at is None and not blocked and _has_no_marks_array(node, key)
+
+
+def _has_no_marks_array(node, key):
+    return key == "marks" and node.get("type") == "text" and not isinstance(node[key], list)
 
 
 def _normalize_path(p):
@@ -2013,8 +2025,6 @@ def _merge_key(node, asset_map=None):
     """The key mergeAdjacentText compares, modelled IN CANON'S ORDER: canon recurses into a
     child (deleting its derived fields, normalizing a text node's marks) and merges the
     array only afterwards. None when the node is not merge-eligible, so it breaks the run.
-    `marks` is read verbatim when not a list — canon guards normalizeMarks on isArray and
-    marksEqual then compares that raw value.
 
     A packaged-asset link href resolves through `asset_map` exactly as normalizeMarks does,
     so hrefs naming the same bytes under different paths compare EQUAL (their nodes merge)
@@ -2024,12 +2034,8 @@ def _merge_key(node, asset_map=None):
     kept = [k for k in node if not _is_derived_field(node, k)]
     if any(k not in ("type", "value", "marks") for k in kept):
         return None
-    marks = node.get("marks")
-    if isinstance(marks, list):
-        normalized = _jcs(_comparable_marks(marks, asset_map))
-    else:
-        normalized = _jcs(marks if marks is not None else [])
-    return normalized
+    marks = node.get("marks", [])
+    return _jcs(_comparable_marks(marks, asset_map)) if isinstance(marks, list) else None
 
 
 def _drop_absorbed_text_nodes(arr, asset_map=None):
@@ -2323,11 +2329,9 @@ def _position_verdict(pos, target):
 def _anchor_position_findings(data, cd):
     """Anchor-position findings in the HASHED content, TAGGED BY KIND OF REFERENCE.
 
-    Yields 'invalid' and/or 'out-of-range:<kind>' for kind in {anchor, block, xref}, from
+    Yields 'invalid:<kind>' and/or 'out-of-range:<kind>' for kind in {anchor, block, xref}, from
     the two tables above. One undifferentiated 'out-of-range' would confirm any of the
     codes for any of the fields, and could not catch a reader that routed them wrongly.
-
-    The STRUCTURAL arm stays untagged, matching the single CDX-E-ANCHOR-POSITION-INVALID.
     """
     content = _content_value(data, cd)
     out = set()
@@ -2340,10 +2344,8 @@ def _anchor_position_findings(data, cd):
         if not isinstance(value, str) or not value.startswith("#"):
             return
         v = _position_verdict(_uri_position(value), targets.get(_anchor_target(value)))
-        if v == "out-of-range":
-            out.add(f"out-of-range:{row}")
-        elif v:
-            out.add(v)
+        if v:
+            out.add(f"{v}:{row}")
 
     def visit(node, in_marks, in_array, parent_key, blocked):
         t = node.get("type")
@@ -3193,112 +3195,60 @@ def legal_category_unlisted(data, cd):
 
 
 def _footnote_findings(data, cd):
-    """{'dangling', 'ambiguous'} for the footnote defects present (Semantic Extension 4.5.2).
+    """{'dangling', 'ambiguous', 'repeated'} for the footnote defects present (Semantic Extension 4.5.2).
 
-    Independent of the TypeScript resolver and of `_semantic_reference_findings` above: the
-    footnote namespace is not a flat id set. A mark resolves by `id` when both sides carry
-    one, otherwise by its `number` or `symbol` marker, and a marker matching more than one
-    block is ambiguous rather than dangling. Counting the blocks per marker is what tells
-    those two apart, so a set would collapse the distinction this pair of codes exists to
-    draw. No side file is consulted: 4.5.2 gives footnotes none, so unlike the citation and
-    glossary arms there is no indeterminate case.
-
-    MODELLING LIMIT, stated so it is not mistaken for agreement. Of the three canon transforms
-    that change which nodes exist (CollectOptions.rawInput in canonicalize.ts), this walk
-    models only DERIVED-FIELD DELETION. It does not model adjacent-text merging or mark dedup,
-    so a `semantic:footnote` carried on the marks of a text node canon ABSORBS into its
-    predecessor is counted here and not by the reader. Narrow, and no fixture reaches it, but
-    the direction is the harmful one: an over-collecting oracle can CONFIRM a clean case the
-    reader would report. Closing it means porting `mergeKeyOf`, which needs the asset map.
+    A mark with an `id` resolves by it alone, and any other mark by its `number` or `symbol`.
+    A marker that more than one block has is ambiguous rather than dangling. 4.5.2 gives
+    footnotes no side file, so there is no indeterminate case.
     """
     content = _content_value(data, cd)
     if content is None or "cdx.semantic" not in _supported_extensions(manifest_obj(data, cd)):
         return set()
-
-    ids = set()
-    numbers = {}
-    symbols = {}
-    uncounted = set()  # markers inside an unrecognized block or mark: they resolve, uncounted
-    marks = []
     unjudged = _unjudged(content, _unsupported_types(data, cd))
+    marks, blocks, uncounted = [], [], []
 
-    def marker(value):
-        """The marker key a JSON number contributes, or None.
+    def keys(node):
+        """Its `id`, `number` and `symbol`, each None where it has no usable one. 1 and 1.0 are one JSON value."""
+        i, n, s = (node.get(k) for k in ("id", "number", "symbol"))
+        return (i if isinstance(i, str) else None,
+                n if isinstance(n, (int, float)) and not isinstance(n, bool) else None,
+                s if isinstance(s, str) else None)
 
-        JSON has ONE number type, so ANY number is a marker — this must not key on the
-        Python type. `json.loads` yields `int` for `1` and `float` for `1.0`, but they are
-        the same JSON value and 4.3.1's JCS renders both as `1`; Python dicts unify them
-        for free, since `1 == 1.0` and their hashes are equal. Rejecting non-integers here
-        instead (an earlier version did) makes the oracle disagree with the FORMAT rather
-        than with the implementation: a schema-invalid `1.5` is not rejected by either side,
-        so the oracle would silently fail to model a mark the reader does resolve. `True` is
-        an `int` in Python but is not a JSON number, so it is excluded explicitly.
-        """
-        if isinstance(value, bool):
-            return None
-        if isinstance(value, (int, float)):
-            return value
-        return None
-
-    def walk(node, in_marks, at=None):
-        if isinstance(node, list):
-            for x in node:
-                walk(x, in_marks, _element_at(at))
+    def visit(node, in_marks, in_array, parent_key, blocked):
+        kind = node.get("type")
+        if blocked:
             return
-        if not isinstance(node, dict):
-            return
-        t = node.get("type")
-        if not in_marks and t == "semantic:footnote":
-            if isinstance(node.get("id"), str):
-                ids.add(node["id"])
-            n = marker(node.get("number"))
-            s = node.get("symbol")
-            if id(node) in unjudged:
-                if n is not None:
-                    uncounted.add(n)
-                if isinstance(s, str):
-                    uncounted.add(s)
-            else:
-                if n is not None:
-                    numbers[n] = numbers.get(n, 0) + 1
-                if isinstance(s, str):
-                    symbols[s] = symbols.get(s, 0) + 1
-        if in_marks and t == "footnote" and id(node) not in unjudged:
-            marks.append(node)
-        for key, child in node.items():
-            # 4.3.1 item 1 DELETES these before the canonical form exists, so a footnote block
-            # buried in one is not a resolution target. Modelled here because this oracle now
-            # guards clean cases: without it, a clean fixture the reference implementation
-            # correctly reports as dangling would be confirmed loadable.
-            #
-            # A derived field carried on a TEXT node's mark survives, so the erasure is keyed
-            # on `at` and not on `in_marks`, which also fires for a non-text node's `marks`.
-            if key == CONTENT_BARRIER_KEY or _is_deleted(node, key, at, False):
-                continue
-            walk(child, key == "marks" and isinstance(child, list), _member_at(node, key, at))
+        if in_marks and kind == "footnote" and id(node) not in unjudged:
+            marks.append(keys(node))
+        elif not in_marks and kind == "semantic:footnote":
+            compared = _defined_id(node, in_marks, in_array, parent_key, blocked) is not None
+            (uncounted if id(node) in unjudged else blocks).append((*keys(node), compared))
 
-    walk(content, False)
+    _walk_content(content, visit, asset_map=_complete_asset_map(data, cd))
 
-    out = set()
+    def clash(a, b):
+        """Whether two blocks share a key that must be unique. Item 5 of section 4.3.1 covers two ids that it compares."""
+        same = [x is not None and x == y for x, y in zip(a[:3], b[:3])]
+        return same[0] and not (a[3] and b[3]) or (same[1] or same[2]) and None in (a[0], b[0])
+
+    out = {"repeated"} if any(clash(a, b) for n, a in enumerate(blocks) for b in blocks[:n]) else set()
     for mark in marks:
-        if isinstance(mark.get("id"), str) and mark["id"] in ids:
-            continue  # id match takes precedence
-        n = marker(mark.get("number"))
-        has_key = isinstance(mark.get("id"), str) or n is not None or isinstance(mark.get("symbol"), str)
-        if not has_key:
-            # No resolution key at all: a structurally malformed mark (4.5.1 requires either
-            # `number` or `symbol`), not a reference whose target is absent. Reported by
-            # neither implementation — see resolveFootnoteMark.
+        if mark[0] is not None:
+            if all(b[0] != mark[0] for b in blocks + uncounted):
+                out.add("dangling")
             continue
-        count = None
-        if n is not None:
-            count = numbers.get(n, 0) or int(n in uncounted)
-        if (count is None or count == 0) and isinstance(mark.get("symbol"), str):
-            count = symbols.get(mark["symbol"], 0) or int(mark["symbol"] in uncounted)
-        if count is None or count == 0:
+        if mark[1] is None and mark[2] is None:
+            continue  # a malformed mark (4.5.1), which the classifier reports
+        for k in (1, 2):
+            if mark[k] is None:
+                continue
+            count = sum(b[k] == mark[k] for b in blocks)
+            if count > 1:
+                out.add("ambiguous")
+            if count or any(b[k] == mark[k] for b in uncounted):
+                break
+        else:
             out.add("dangling")
-        elif count > 1:
-            out.add("ambiguous")
     return out
 
 
@@ -3375,6 +3325,7 @@ CONFIRMERS = {
     **{code: (lambda data, cd, code=code: code in signature_codes(data, cd)) for code in SIGNATURE_CODES.values()},
     "CDX-E-FOOTNOTE-REFERENCE-DANGLING": lambda data, cd: "dangling" in _footnote_findings(data, cd),
     "CDX-E-FOOTNOTE-REFERENCE-AMBIGUOUS": lambda data, cd: "ambiguous" in _footnote_findings(data, cd),
+    "CDX-E-FOOTNOTE-KEY-DUPLICATE": lambda data, cd: "repeated" in _footnote_findings(data, cd),
     "CDX-E-CONTENT-ROOT-MALFORMED": content_root_malformed,
     "CDX-E-PART-STRING-NOT-NFC": lambda data, cd: "non-nfc" in stored_text_violations(data, cd),
     "CDX-E-PART-STRING-ILL-FORMED": lambda data, cd: "ill-formed" in stored_text_violations(data, cd),
@@ -3412,9 +3363,9 @@ CONFIRMERS = {
     "CDX-E-BLOCK-REFERENCE-DANGLING": lambda data, cd: "block" in _content_reference_findings(data, cd),
     "CDX-E-CROSS-REFERENCE-DANGLING": lambda data, cd: "xref" in _content_reference_findings(data, cd),
     "CDX-E-ID-COLLISION": lambda data, cd: "collision" in _content_reference_findings(data, cd),
-    "CDX-E-ANCHOR-POSITION-OUT-OF-RANGE": lambda data, cd: "out-of-range:anchor" in _anchor_position_findings(data, cd),
-    "CDX-E-BLOCK-REFERENCE-POSITION-OUT-OF-RANGE": lambda data, cd: "out-of-range:block" in _anchor_position_findings(data, cd),
-    "CDX-E-CROSS-REFERENCE-POSITION-OUT-OF-RANGE": lambda data, cd: "out-of-range:xref" in _anchor_position_findings(data, cd),
+    **{f"CDX-E-{name}-POSITION-{defect.upper()}": (lambda data, cd, found=f"{defect}:{kind}": found in _anchor_position_findings(data, cd))
+       for kind, name in (("anchor", "ANCHOR"), ("block", "BLOCK-REFERENCE"), ("xref", "CROSS-REFERENCE"))
+       for defect in ("invalid", "out-of-range")},
     "CDX-E-ANNOTATION-ANCHOR-POSITION-INVALID": annotation_anchor_position_invalid,
     **{code: (lambda data, cd, found=found: found in classify_content(data, cd))
        for found, code in CLASSIFIER_CODES.items()},
@@ -3560,7 +3511,7 @@ def confirm_clean(name, data, tolerated=frozenset()):
     if refs:
         return f"clean case content has reference finding(s): {sorted(refs)}"
     if document_id_uncomputable(data, cd):
-        return "clean case content has no document id: a reserved canonical name"
+        return "clean case content has no document id: a reserved canonical name, or `marks` that is not an array"
     # B1b-3b-2: a genuinely clean document's hash-bound material must all be present and
     # verified — every asset index, asset and variant; every declared presentation layer;
     # every config-slot side file — and every asset, presentation and cross-reference must
@@ -3997,7 +3948,7 @@ CLEAN_GUARD_CASES = (
      "a citation whose category no Table of Authorities lists"),
     ("warn-footnote-reference-dangling", "footnote resolution defect(s): ['dangling']",
      "a footnote mark resolving to no block"),
-    ("warn-footnote-reference-ambiguous", "footnote resolution defect(s): ['ambiguous']",
+    ("warn-footnote-reference-ambiguous", "footnote resolution defect(s): ['ambiguous', 'repeated']",
      "a footnote marker resolving to more than one block"),
     ("warn-file-and-id-mismatch", "content.hash does not match the stored content bytes",
      "a content.hash that does not match the stored bytes"),
@@ -4279,13 +4230,13 @@ def _term_seeing(target):
 CONTENT_PROBES = (
     (_marked(42), "classifier finding(s): ['mark_bare']", "a mark that is neither a string nor an object"),
     (_marked({"type": 42}), "classifier finding(s): ['mark_bare']", "a mark whose type is not a string"),
-    (_marked({"type": "link", "href": "#p1/x"}), "anchor-position finding(s): ['invalid']",
+    (_marked({"type": "link", "href": "#p1/x"}), "anchor-position finding(s): ['invalid:anchor']",
      "a malformed anchor position"),
-    (_marked({"type": "link", "href": "#p1/3-1"}), "anchor-position finding(s): ['invalid']",
+    (_marked({"type": "link", "href": "#p1/3-1"}), "anchor-position finding(s): ['invalid:anchor']",
      "a reversed anchor range"),
     (_marked({"type": "link", "href": "#q/0"})
      + [{"type": "blockquote", "id": "q", "children": [{"type": "paragraph", "children": []}]}],
-     "anchor-position finding(s): ['invalid']", "an anchor position in a block that holds no text"),
+     "anchor-position finding(s): ['invalid:anchor']", "an anchor position in a block that holds no text"),
     (_term_seeing("gone"), "dangling cross-reference(s): ['glossary']", "a dangling `see` on a term"),
 )
 
@@ -4605,6 +4556,7 @@ NUMBER_SCOPE_PROBES = (
     ({"type": "paragraph", "display": [2 ** 53]}, True),
     ({"type": "paragraph", "tokens": [2 ** 53]}, True),
     ({"type": "x:w", "data": {"crdt": [2 ** 53]}}, True),
+    ({"type": "text", "value": "x", "marks": {"n": 2 ** 53}}, True),
 )
 
 
@@ -4765,6 +4717,11 @@ def selftest():
                                  {"type": "vendor:x", "children": [{"type": "semantic:footnote", "symbol": symbol}]}])
             if "dangling" not in _footnote_findings(data, parse_cd(data)):
                 failures.append(f"a footnote whose symbol is {symbol!r} resolved a mark by number")
+        for second, repeated in (("fn1", True), ("fn2", False)):
+            data = _with_blocks([{"type": "academic:theorem", "notes": [
+                {"type": "semantic:footnote", "id": i, "number": n} for n, i in enumerate(("fn1", second))]}])
+            if ("repeated" in _footnote_findings(data, parse_cd(data))) != repeated:
+                failures.append(f"footnotes fn1 and {second} in a theorem's own array should {'not ' * (not repeated)}be reported as repeated")
         for blocks, reports, finding in UNREAD_REFERENCE_PROBES:
             data = _with_blocks(blocks)
             if reports(data, parse_cd(data)):
@@ -4826,7 +4783,7 @@ def selftest():
             expect, data = _load_case(name)
             if (not check_fixture(name, {**expect, "documentDisposition": document}, data, dispositions)[1]) != right:
                 failures.append(f"{name} as {document}: should be {'accepted' if right else 'refused'}")
-        without = {"documentDisposition": _IGNORED, "findings": [{"code": "CDX-E-ANCHOR-POSITION-INVALID", **_WARNING}]}
+        without = {"documentDisposition": _IGNORED, "findings": [{"code": "CDX-E-MANIFEST-ID-PENDING", **_WARNING}]}
         if not interval_problems("", without, "draft", dispositions):
             failures.append("a finding whose code has no disposition was accepted")
         for blocks, reason in UNMODELLED_PROBES:
@@ -4960,6 +4917,10 @@ def selftest():
         for block, expected in NUMBER_SCOPE_PROBES:
             if walk_non_representable({"blocks": [block]}) != expected:
                 failures.append(f"number scan of {json.dumps(block)} should be {expected}")
+        for string, violation in (("e\u0301", "non-nfc"), ("\ud800", "ill-formed")):
+            data = _with_blocks([{"type": "paragraph", "children": [{"type": "text", "value": "x", "marks": {"id": string}}]}])
+            if stored_text_violations(data, parse_cd(data)) != {violation}:
+                failures.append(f"a string in `marks` that is not an array should be {violation}")
     finally:
         sys.settrace(previous)
 
