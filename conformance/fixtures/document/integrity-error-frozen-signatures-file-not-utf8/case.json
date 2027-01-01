@@ -1,0 +1,46 @@
+{
+  "description": "The `signer` of the one signature of a frozen document has the octet FF, which is not UTF-8. The signature does not cover that member. A reader does not use a file that it cannot parse, so the document has no signature.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document",
+    "ext:security",
+    "did:key",
+    "trust:pins"
+  ],
+  "clause": "Security Extension sections 3.7, 3.8; State Machine sections 5.4.2, 6.2; Document Hashing section 4.3.2",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"sha256:c4e1d4fa08b3157bfcb5732b50c5e216d60251ec944a539a59fb26e3551f0702\",\"state\":\"frozen\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-15T10:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:5d69e5acc01e8b76df35531f9199eda7f594a972eec7d5718071842062fb39cc\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"security\":{\"signatures\":\"security/signatures.json\"},\"extensions\":[{\"id\":\"cdx.security\",\"version\":\"0.1\",\"required\":true}]}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Signed Document\",\"creator\":\"A. Author\"}}"
+      },
+      {
+        "name": "security/signatures.json",
+        "base64": "eyJ2ZXJzaW9uIjoiMC4xIiwiZG9jdW1lbnRJZCI6InNoYTI1NjpjNGUxZDRmYTA4YjMxNTdiZmNiNTczMmI1MGM1ZTIxNmQ2MDI1MWVjOTQ0YTUzOWE1OWZiMjZlMzU1MWYwNzAyIiwic2lnbmF0dXJlcyI6W3siaWQiOiJzaWctMSIsInByb3RlY3RlZCI6ImV5SmhiR2NpT2lKRlV6STFOaUlzSW1JMk5DSTZabUZzYzJVc0ltTnlhWFFpT2xzaVlqWTBJbDBzSW10cFpDSTZJbVJwWkRwclpYazZla1J1WVdWMVdXZERiM0JMVkdWa1owNW1jWFpGYzFWRGJqUlpUSFpDT0hKTVRVMXJZWFpXZUdrMVdYZGhVVE15VVNJc0luTnBaMVFpT2lJeU1ESTFMVEF4TFRFMVZERXdPakF3T2pBd1dpSjkiLCJzaWduYXR1cmUiOiJRZ0JjZm05NWcxdzltNnNYeWd4Z0U0VHRtSUczRVZLel94RXJ6M2hYTTNnZmhoLVhOQ0s2TU50YXM1X25QQjFISncwelZPQm1VZUhaMWp0UXVMYkgxQSIsInNjb3BlIjp7ImRvY3VtZW50SWQiOiJzaGEyNTY6YzRlMWQ0ZmEwOGIzMTU3YmZjYjU3MzJiNTBjNWUyMTZkNjAyNTFlYzk0NGE1MzlhNTlmYjI2ZTM1NTFmMDcwMiIsIm1hbmlmZXN0Ijp7ImNkeCI6IjAuMSIsImNvbnRlbnQiOnsiaGFzaCI6InNoYTI1Njo1ZDY5ZTVhY2MwMWU4Yjc2ZGYzNTUzMWY5MTk5ZWRhN2Y1OTRhOTcyZWVjN2Q1NzE4MDcxODQyMDYyZmIzOWNjIiwicGF0aCI6ImNvbnRlbnQvZG9jdW1lbnQuanNvbiJ9LCJleHRlbnNpb25zIjpbeyJpZCI6ImNkeC5zZWN1cml0eSIsInJlcXVpcmVkIjp0cnVlLCJ2ZXJzaW9uIjoiMC4xIn1dLCJzdGF0ZSI6ImZyb3plbiJ9fSwic2lnbmVyIjp7Im5hbWUiOiL/In19XX0="
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "INTEGRITY-ERROR",
+      "atMost": "REJECT"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-SIGNATURE-NONE-VALID",
+        "atLeast": "INTEGRITY-ERROR",
+        "atMost": "REJECT"
+      }
+    ],
+    "signatures": []
+  }
+}

@@ -22,7 +22,7 @@
       },
       {
         "name": "security/annotations.json",
-        "text": "{\"version\":\"0.1\",\"annotations\":[{\"id\":\"a1\",\"type\":\"comment\",\"anchor\":{\"blockId\":\"p1\"},\"author\":{\"name\":\"A\"},\"created\":\"2025-01-10T08:00:00Z\",\"content\":\"ok\"}]}"
+        "text": "{\"version\":\"0.1\",\"annotations\":[{\"id\":\"a1\",\"type\":\"comment\",\"anchor\":{\"blockId\":\"p1\"},\"author\":\"A\",\"created\":\"2025-01-10T08:00:00Z\",\"content\":\"ok\"}]}"
       }
     ]
   },

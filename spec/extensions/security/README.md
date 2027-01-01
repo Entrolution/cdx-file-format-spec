@@ -106,9 +106,11 @@ This is a JWS profiled toward **JAdES** ([ETSI TS 119 182-1](https://www.etsi.or
 | `timestamp` | object | No | RFC 3161 trusted timestamp over this signature (see section 3.6) |
 | `ltv` | object | No | Unsigned long-term-validation material — stapled certificates and revocation (see section 7.5) |
 
+Two signatures in one file MUST NOT have the same `id`. If they do, a reader warns (State Machine section 5.4.2), and the state of each signature is unchanged.
+
 These fields describe the **JWS shape** (the X.509 and keyId credential paths). A WebAuthn signature instead carries a `webauthn` member (section 6) in place of `protected`/`signature`/`timestamp`/`ltv`; `id`, `scope`, and `signer` are common to both. Exactly one shape per signature.
 
-**Protected header.** The base64url-decoded `protected` member is a JSON object. It carries `alg`, `b64`, `crit` and `sigT` on every signature, plus **exactly one credential path** — an X.509 certificate chain (`x5c` + `x5t#S256`) **or** a keyId (`kid`, plus `jkt` for `did:web`; section 3.11). Carrying both, or neither, is invalid.
+**Protected header.** The base64url-decoded `protected` member is a JSON object in UTF-8. A verifier MUST NOT replace octets that are not valid UTF-8: such a header makes the signature `invalid`. The header carries `alg`, `b64`, `crit` and `sigT` on every signature, plus **exactly one credential path** — an X.509 certificate chain (`x5c` + `x5t#S256`) **or** a keyId (`kid`, plus `jkt` for `did:web`; section 3.11). Carrying both, or neither, is invalid.
 
 | Parameter | Required | Description |
 |-----------|----------|-------------|

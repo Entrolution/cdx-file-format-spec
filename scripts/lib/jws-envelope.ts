@@ -30,7 +30,7 @@
  * stored string via `jwsSigningInput`.
  */
 
-import { jcsOf, parseStrictJson } from './canonicalize.js';
+import { jcsOf, parseStrictJson, strictUtf8 } from './canonicalize.js';
 
 /** Thrown for a malformed JWS envelope or protected header. */
 export class JwsEnvelopeError extends Error {
@@ -119,7 +119,7 @@ export function decodeProtectedHeader(protectedB64url: string): Record<string, u
   try {
     // parseStrictJson (not JSON.parse) so a duplicate header key is rejected, matching
     // the canonicalizer's duplicate-key MUST rather than silently taking last-wins.
-    parsed = parseStrictJson(base64urlDecode(protectedB64url).toString('utf8'));
+    parsed = parseStrictJson(strictUtf8(base64urlDecode(protectedB64url)));
   } catch (err) {
     throw new JwsEnvelopeError(`protected header is not valid base64url JSON: ${err instanceof Error ? err.message : String(err)}`);
   }

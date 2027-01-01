@@ -232,11 +232,16 @@ def cd_map(cd):
 
 
 def part_text(data, cdm, name):
+    """The text of a stored part, or None if there is none. A part that is not UTF-8 gives the
+    empty string, which is not JSON either."""
     e = cdm.get(name)
     if e is None:
         return None
     b = store_bytes(data, e)
-    return None if b is None else b.decode("utf-8", "replace")
+    try:
+        return None if b is None else b.decode("utf-8")
+    except UnicodeDecodeError:
+        return ""
 
 
 def manifest_text(data, cd):
@@ -417,12 +422,10 @@ def manifest_unparseable(data, cd):
     try:
         val = _loads(text)
     except json.JSONDecodeError:
-        # A genuine JSON parse error => unparseable. (Narrowed from a bare `except`
-        # so an extraction/byte-read bug crashes the oracle loudly instead of
-        # false-confirming; part_text always returns a str via errors="replace", so
-        # no UnicodeDecodeError arises here.) A duplicate-key manifest does NOT reach
-        # this branch — Python's json.loads accepts duplicate keys — so it is
-        # reported under its own code (CDX-E-PART-DUPLICATE-KEYS), not this one.
+        # Only a JSON parse error, so that an extraction or byte-read bug crashes the oracle
+        # rather than false-confirming. A duplicate-key manifest does NOT reach this
+        # branch — Python's json.loads accepts duplicate keys — so it is reported under
+        # its own code (CDX-E-PART-DUPLICATE-KEYS), not this one.
         return True
     return not isinstance(val, dict)  # valid JSON but not a manifest object
 
@@ -1473,9 +1476,9 @@ def _project_metadata(dc):
     return out
 
 
-def _canonical_content(content):
+def _canonical_content(content, assets={}):
     """The canonical content (Document Hashing section 4.3.1), of content on which items 1 to 4 have
-    no effect. Raises OracleUnsupported for any other content."""
+    no effect, except for the `src` of an image that is a path in `assets`. Raises OracleUnsupported for any other content."""
     names, renamed = {}, {}
 
     def define(node, in_marks, in_array, parent_key, blocked):
@@ -1510,6 +1513,8 @@ def _canonical_content(content):
 
     def member(node, key, value, in_marks):
         _require_inert_string(key)
+        if key == "src" and node.get("type") == "image" and "external" not in node and isinstance(value, str) and value in assets:
+            return assets[value]
         if key in ("attributes", "crdt", "display", "image", "src", "tokens"):
             raise OracleUnsupported(f"content carries a `{key}`, which a transform can treat differently")
         kind = node.get("type")
@@ -1533,11 +1538,11 @@ def _jcs(obj):
     return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
-def _recompute_id(content, dc, algorithm):
+def _recompute_id(content, dc, algorithm, assets={}):
     """The INDEPENDENT canonical document id: build the {content, metadata} envelope (§4.2),
     JCS it, and digest. Raises OracleUnsupported if _canonical_content does not model the
     content or the algorithm is un-computable here."""
-    content = _canonical_content(content)
+    content = _canonical_content(content, assets)
     if algorithm not in HEX_LEN:
         raise OracleUnsupported(f"un-computable id algorithm {algorithm!r}")
     envelope = {"content": content, "metadata": _project_metadata(dc)}
@@ -1566,7 +1571,7 @@ def document_id_mismatch(data, cd):
     content = _content_value(data, cd)
     if content is None or _has_no_document_id(data, cd):
         return False
-    recomputed = _recompute_id(content, _dublin_core_value(data, cd), declared.split(":", 1)[0])
+    recomputed = _recompute_id(content, _dublin_core_value(data, cd), declared.split(":", 1)[0], _counted_assets(data, cd))
     return recomputed != declared
 
 
@@ -1721,9 +1726,19 @@ def metadata_part_missing(data, cd):
 
 
 def manifest_field_missing(data, cd):
-    # `metadata` is a required manifest field and `dublinCore` is required within it, so a
-    # manifest carrying neither is missing a required field — the manifest REJECT row.
-    return _dc_state(data, cd)[0] == "unreferenced"
+    # `metadata` is required, and so is `dublinCore` within it (Manifest section 4.11).
+    m = manifest_obj(data, cd)
+    return m is not None and (not {"id", "created", "modified"} <= m.keys() or _dc_state(data, cd)[0] == "unreferenced")
+
+
+def manifest_id_malformed(data, cd):
+    m = manifest_obj(data, cd) or {}
+    return "id" in m and m["id"] != "pending" and not is_valid_content_hash(m["id"])
+
+
+def manifest_timestamp_malformed(data, cd):
+    m = manifest_obj(data, cd) or {}
+    return any(not isinstance(m.get(field, ""), str) for field in ("created", "modified"))
 
 
 def metadata_part_unparseable(data, cd):
@@ -2447,15 +2462,28 @@ def _asset_entries(index):
     return [a for a in entries if isinstance(a, dict)] if isinstance(entries, list) else []
 
 
+def _locates_file(entry):
+    """Whether an index entry, or an image variant, has a string `path` and a well-formed `hash`
+    (Asset Embedding section 3.2)."""
+    return isinstance(entry, dict) and isinstance(entry.get("path"), str) and is_valid_content_hash(entry.get("hash"))
+
+
+def _index_is_usable(index):
+    """Whether a parsed index leads to every file that it lists (Asset Embedding section 3.2)."""
+    if index is None or not isinstance(index.get("assets"), list):
+        return False
+    for a in index["assets"]:
+        variants = a.get("variants") if isinstance(a, dict) else None
+        if not all(map(_locates_file, [a, *(variants if isinstance(variants, list) else [])])):
+            return False
+    return True
+
+
 def _unresolvable_categories(data, cd):
     """Categories whose index did not load: their references are indeterminate rather than
     dangling."""
-    out = set()
-    for category in _asset_categories(data, cd):
-        index = _asset_index(data, cd, category)
-        if index is None or not isinstance(index.get("assets"), list) or _index_repeats_a_key(data, cd, category):
-            out.add(category)
-    return out
+    return {category for category in _asset_categories(data, cd)
+            if not _index_is_usable(_asset_index(data, cd, category)) or _index_repeats_a_key(data, cd, category)}
 
 
 def _index_repeats_a_key(data, cd, category):
@@ -2464,8 +2492,8 @@ def _index_repeats_a_key(data, cd, category):
 
 def _asset_map(data, cd):
     """archive path -> declared hash, over the categories that loaded, or None when their
-    indexes cannot be used: a category key is not a path segment, an asset's hash is
-    malformed, or a path has two different hashes.
+    indexes cannot be used: a category key is not a path segment, or a path has two
+    different hashes.
 
     The join is NORMALIZED, here and at every other `assets/<category>/<path>` join below:
     Asset Embedding section 3.2 matches a reference "after path normalization", so an entry
@@ -2479,13 +2507,23 @@ def _asset_map(data, cd):
         if category in ("", ".", "..") or "/" in category:
             return None
         for a in _asset_entries(_asset_index(data, cd, category)):
-            path, declared = a.get("path"), a.get("hash")
-            if not (isinstance(path, str) and isinstance(declared, str)):
-                continue
-            if not is_valid_content_hash(declared):
+            if out.setdefault(_normalize_path(f"assets/{category}/{a['path']}"), a["hash"]) != a["hash"]:
                 return None
-            if out.setdefault(_normalize_path(f"assets/{category}/{path}"), declared) != declared:
-                return None
+    return out
+
+
+def _counted_assets(data, cd):
+    """archive path -> hash of the assets that count in the document ID: also those of an index
+    that another entry makes unusable (Asset Embedding section 3.2). Empty where a path has
+    two different hashes."""
+    out = {}
+    for category in _asset_categories(data, cd):
+        index = _asset_index(data, cd, category)
+        if index is None or not isinstance(index.get("assets"), list) or _index_repeats_a_key(data, cd, category):
+            continue
+        for a in filter(_locates_file, index["assets"]):
+            if out.setdefault(_normalize_path(f"assets/{category}/{a['path']}"), a["hash"]) != a["hash"]:
+                return {}
     return out
 
 
@@ -2517,16 +2555,15 @@ def _conflicting_asset_paths(category, index):
 
 
 def asset_index_unusable(data, cd):
-    """An index PRESENT but unusable: not JSON, not an object, no `assets` array, or refused
-    by `_asset_map`."""
+    """An index PRESENT but unusable: not JSON, not an object, no `assets` array, an entry that
+    does not lead to a file, or refused by `_asset_map`."""
     cdm = cd_map(cd)
     for category in _asset_categories(data, cd):
         if cdm.get(f"assets/{category}/index.json") is None:
             continue  # absent is CDX-E-PART-MISSING-BOUND
         if _index_repeats_a_key(data, cd, category):
             continue  # CDX-E-PART-DUPLICATE-KEYS
-        index = _asset_index(data, cd, category)
-        if index is None or not isinstance(index.get("assets"), list):
+        if not _index_is_usable(_asset_index(data, cd, category)):
             return True
     return _asset_map(data, cd) is None
 
@@ -2548,9 +2585,24 @@ def asset_index_hash_mismatch(data, cd):
     return False
 
 
+def asset_path_unsafe(data, cd):
+    for category in _asset_categories(data, cd):
+        for a in _asset_entries(_asset_index(data, cd, category)):
+            variants = a.get("variants") if isinstance(a.get("variants"), list) else []
+            for entry in [a] + [v for v in variants if isinstance(v, dict)]:
+                if isinstance(entry.get("path"), str) and _forbidden_asset_path(entry["path"]):
+                    return True
+    return False
+
+
+def _forbidden_asset_path(path):
+    """Whether Asset Embedding section 3.2 forbids the `path` of an asset or an image variant."""
+    return "\\" in path or not {"", ".", ".."}.isdisjoint(path.split("/"))
+
+
 def _listed_files(data, cd):
     """(index entry, its type, stored bytes, whether its path is listed under different hashes)
-    of each asset and variant an index lists. An absent file is a different row."""
+    of each asset and variant an index lists. An absent file and a forbidden path are other rows."""
     cdm = cd_map(cd)
     for category in _asset_categories(data, cd):
         index = _asset_index(data, cd, category)
@@ -2560,7 +2612,7 @@ def _listed_files(data, cd):
         for a in _asset_entries(index):
             variants = a.get("variants") if isinstance(a.get("variants"), list) else []
             for entry in [a] + [v for v in variants if isinstance(v, dict)]:
-                if not isinstance(entry.get("path"), str):
+                if not isinstance(entry.get("path"), str) or _forbidden_asset_path(entry["path"]):
                     continue
                 archive_path = _normalize_path(f"assets/{category}/{entry['path']}")
                 if archive_path not in cdm:
@@ -2663,7 +2715,8 @@ def asset_variant_missing(data, cd):
             continue
         for a in _asset_entries(index):
             for v in a.get("variants", []) if isinstance(a.get("variants"), list) else []:
-                if isinstance(v, dict) and isinstance(v.get("path"), str) and _normalize_path(f"assets/{category}/{v['path']}") not in cdm:
+                if (isinstance(v, dict) and isinstance(v.get("path"), str) and not _forbidden_asset_path(v["path"])
+                        and f"assets/{category}/{v['path']}" not in cdm):
                     return True
     return False
 
@@ -2728,7 +2781,7 @@ def part_missing_bound(data, cd):
         if index is None:
             continue
         for a in _asset_entries(index):
-            if isinstance(a.get("path"), str) and _normalize_path(f"assets/{category}/{a['path']}") not in cdm:
+            if isinstance(a.get("path"), str) and not _forbidden_asset_path(a["path"]) and f"assets/{category}/{a['path']}" not in cdm:
                 return True
     for entry in _presentation_entries(data, cd):
         path = entry.get("path")
@@ -2773,7 +2826,9 @@ def presentation_undeclared(data, cd):
     no hash binds it (Presentation Layers section 12). Membership is decided by the file's own
     discriminator (section 13.3) — `presentationType` for a precise layout, `type` for a
     reactive one — not by location alone: an unrelated file parked under the directory is an
-    unrecognized file, which State Machine section 5.4.2 IGNOREs."""
+    unrecognized file, which State Machine section 5.4.2 IGNOREs. A `.json` file that the
+    manifest does not name and that cannot be parsed counts as a layout."""
+    named = _declared_part_paths(data, cd)
     declared = {e["path"] for e in _presentation_entries(data, cd) if isinstance(e.get("path"), str)}
     cdm = cd_map(cd)
     for e in cd:
@@ -2785,12 +2840,13 @@ def presentation_undeclared(data, cd):
             continue
         try:
             part = _loads(text)
-        except Exception:  # noqa: BLE001
+        except json.JSONDecodeError:
+            if name.endswith(".json") and name not in named:
+                return True
             continue
         if not isinstance(part, dict):
             continue
-        discriminator = part.get("presentationType", part.get("type"))
-        if isinstance(discriminator, str) and discriminator in _PRESENTATION_TYPES:
+        if any(isinstance(part.get(k), str) and part[k] in _PRESENTATION_TYPES for k in ("presentationType", "type")):
             return True
     return False
 
@@ -3190,6 +3246,9 @@ def _signatures(data, cd):
         m, file, lambda: _document_id_holds(data, cd), file_hash, signature_oracle.trusted_dids())
     if isinstance(file, dict) and "documentId" in file and is_valid_content_hash(m.get("id")) and file["documentId"] != m["id"]:
         found = found | {"id-copy"}
+    ids = [i for i, _ in states if isinstance(i, str)]
+    if len(ids) != len(set(ids)):
+        found = found | {"id-duplicate"}
     return found, states
 
 
@@ -3200,6 +3259,7 @@ SIGNATURE_CODES = {
     "signer-unsatisfied": "CDX-E-REQUIRED-SIGNER-UNSATISFIED",
     "signer-pending": "CDX-E-REQUIRED-SIGNER-PENDING",
     "id-copy": "CDX-E-SIGNATURES-DOCUMENT-ID-MISMATCH",
+    "id-duplicate": "CDX-E-SIGNATURE-ID-DUPLICATE",
 }
 
 
@@ -3233,6 +3293,9 @@ CONFIRMERS = {
     "CDX-E-CITATION-REFERENCE-DANGLING": lambda data, cd: "citation" in _semantic_reference_findings(data, cd),
     "CDX-E-GLOSSARY-REFERENCE-DANGLING": lambda data, cd: "glossary" in _semantic_reference_findings(data, cd),
     "CDX-E-MANIFEST-FIELD-MISSING": manifest_field_missing,
+    "CDX-E-MANIFEST-ID-MALFORMED": manifest_id_malformed,
+    "CDX-E-MANIFEST-TIMESTAMP-MALFORMED": manifest_timestamp_malformed,
+    "CDX-E-ASSET-PATH-TRAVERSAL": asset_path_unsafe,
     "CDX-E-METADATA-PART-MISSING": metadata_part_missing,
     "CDX-E-METADATA-PART-UNPARSEABLE": metadata_part_unparseable,
     "CDX-E-METADATA-TERM-MISSING": metadata_term_missing,
@@ -3299,6 +3362,12 @@ def confirm_clean(name, data, tolerated=frozenset()):
         return "clean case manifest does not reference an existing content part"
     if manifest_path_unsafe(data, cd):
         return "clean case manifest declares an unsafe path"
+    if manifest_field_missing(data, cd):
+        return "clean case manifest is missing a required field"
+    if manifest_id_malformed(data, cd):
+        return "clean case manifest has a malformed id"
+    if manifest_timestamp_malformed(data, cd):
+        return "clean case manifest has a timestamp that is not a string"
     ctext = part_text(data, cdm, path)
     if ctext is None or has_duplicate_key(ctext):
         return "clean case content part is missing or has a duplicate key"
@@ -3375,6 +3444,8 @@ def confirm_clean(name, data, tolerated=frozenset()):
     # every config-slot side file — and every asset, presentation and cross-reference must
     # resolve. Without these arms a reader that skipped the whole asset chain would still
     # pass positive-asset-resolved.
+    if asset_path_unsafe(data, cd):
+        return "clean case has an asset index with an unsafe path"
     if part_missing_bound(data, cd):
         return "clean case is missing a hash-bound part (asset index, listed asset, or presentation layer)"
     if asset_index_unusable(data, cd):
@@ -3429,7 +3500,7 @@ def confirm_clean(name, data, tolerated=frozenset()):
         return "clean case id is still pending after draft"
     if isinstance(declared_id, str) and is_valid_content_hash(declared_id):
         try:
-            recomputed = _recompute_id(_loads(ctext), _dublin_core_value(data, cd), declared_id.split(":", 1)[0])
+            recomputed = _recompute_id(_loads(ctext), _dublin_core_value(data, cd), declared_id.split(":", 1)[0], _counted_assets(data, cd))
             if recomputed != declared_id:
                 return "clean case recomputed document id does not match manifest.id"
         except OracleUnsupported as exc:
@@ -3439,8 +3510,7 @@ def confirm_clean(name, data, tolerated=frozenset()):
 
 
 # Clean fixtures whose content _canonical_content does not model.
-ID_NOT_RECOMPUTED = {"positive-aliased-assets-merge", "positive-asset-resolved", "positive-asset-variant-resolved",
-                     "positive-semantic-references-resolved"}
+ID_NOT_RECOMPUTED = {"positive-aliased-assets-merge", "positive-semantic-references-resolved"}
 
 # Finding code -> the classifier class it reports, for the types a reader ignores.
 IGNORED_TYPE_CLASSES = {
@@ -3500,7 +3570,7 @@ def signature_problem(codes, disposition, data):
         only = found <= {SIGNATURE_CODES["policy-absent"]}
         return "expects a failure and names no finding, and no signature defect is present" if only else None
     tolerated = set() if passes else {SIGNATURE_CODES["policy-absent"]}
-    if SIGNATURE_CODES["signer-unsatisfied"] in codes:
+    if {SIGNATURE_CODES["signer-unsatisfied"], "CDX-E-MANIFEST-ID-MALFORMED"} & set(codes):
         tolerated.add(SIGNATURE_CODES["none-valid"])
     extra = sorted(found - set(codes) - tolerated)
     return f"has a signature defect that the case does not expect: {extra}" if extra else None
@@ -3655,6 +3725,12 @@ CLEAN_GUARD_CASES = (
      "a content reference naming a part the archive omits"),
     ("reject-provenance-path-traversal", "manifest declares an unsafe path",
      "a path-only reference that escapes the archive root"),
+    ("reject-manifest-created-missing", "manifest is missing a required field",
+     "a manifest without `created`"),
+    ("reject-manifest-id-malformed", "manifest has a malformed id",
+     "a manifest whose `id` is not a hash"),
+    ("reject-manifest-modified-mistyped", "manifest has a timestamp that is not a string",
+     "a manifest whose `modified` is null"),
     ("reject-duplicate-json-keys", "content part is missing or has a duplicate key",
      "a duplicate key in the content part"),
     ("reject-content-unparseable", "content part is not valid JSON",
@@ -3740,6 +3816,8 @@ CLEAN_GUARD_CASES = (
      "a text node id spelling a canonical name"),
 
     # --- B1b-3b-2: hash-bound assets, presentation layers and config slots ---
+    ("reject-asset-path-inner-parent-segment", "asset index with an unsafe path",
+     "an asset index with a path that has a `..` segment"),
     ("warn-asset-index-missing", "missing a hash-bound part",
      "a hash-bound part the archive omits"),
     ("warn-asset-index-unusable", "asset index that cannot be used to resolve the category",
@@ -3929,6 +4007,40 @@ MANIFEST_PATH_PROBES = (
     (lambda p: {"semantic": {"glossary": {"path": p}}}, True),
     (lambda p: {"metadata": {"custom": {"notes": p}}}, False),
     (lambda p: {"assets": {"images": {"index": p, "hash": _PROBE_HASH}}}, False),
+)
+
+
+# (member, value, expected code): a required manifest member, where the state does not matter.
+MANIFEST_FIELD_PROBES = (
+    *((member, None, "CDX-E-MANIFEST-TIMESTAMP-MALFORMED") for member in ("created", "modified")),
+    ("created", 5, "CDX-E-MANIFEST-TIMESTAMP-MALFORMED"),
+    ("modified", "yesterday", None),
+    *(("id", value, "CDX-E-MANIFEST-ID-MALFORMED") for value in (None, 7, "", "Pending", "md5:" + "a" * 32, "sha256:" + "A" * 64)),
+    ("id", "pending", None),
+    ("id", "sha256:" + "a" * 64, None),
+)
+MANIFEST_FIELD_CODES = ("CDX-E-MANIFEST-FIELD-MISSING", "CDX-E-MANIFEST-ID-MALFORMED", "CDX-E-MANIFEST-TIMESTAMP-MALFORMED")
+
+# (path in an asset index, whether Asset Embedding section 3.2 forbids it)
+ASSET_PATH_PROBES = (
+    *((p, True) for p in ("", ".", "..", "/a.svg", "a.svg/", "b//a.svg", "./a.svg", "b/../a.svg", "../../a.svg", "..\\a.svg")),
+    *((p, False) for p in ("a.svg", "b/a.svg", "...", "..a", "b/.a", "a b.svg", "caf\u00e9.svg", "a:b.svg")),
+)
+
+# (entry of an asset index, whether the index can be used with it)
+_USABLE_ENTRY = {"path": "a.svg", "hash": "sha256:" + "a" * 64}
+INDEX_ENTRY_PROBES = (
+    (_USABLE_ENTRY, True),
+    *((entry, False) for entry in (None, "a.svg", [], {}, {"path": "a.svg"}, {"hash": _USABLE_ENTRY["hash"]})),
+    *(({**_USABLE_ENTRY, "path": path}, False) for path in (None, 5, ["a.svg"])),
+    *(({**_USABLE_ENTRY, "hash": value}, False) for value in (None, 5, "garbage", "sha256:abc", "md5:" + "a" * 32)),
+)
+
+# (file, the text in it before which a member with a broken octet goes, the code that this gives)
+NOT_UTF8_PROBES = (
+    ("manifest.json", b'"cdx"', "CDX-E-MANIFEST-UNPARSEABLE"),
+    ("content/document.json", b'"version"', "CDX-E-CONTENT-PART-UNPARSEABLE"),
+    ("metadata/dublin-core.json", b'"version"', "CDX-E-METADATA-PART-UNPARSEABLE"),
 )
 
 
@@ -4128,7 +4240,10 @@ CASE_PROBES = (
     ("ignore-references-inside-unrecognized-mark", {"content/document.json": _unknown_block_and_mark},
      ["CDX-E-MARK-TYPE-UNKNOWN-NAMESPACED"], 1, "classifier finding(s): ['block_ns']"),
     ("positive-asset-resolved", {}, ["CDX-E-ASSET-HASH-MISMATCH"], 0, "could not independently confirm"),
-    ("positive-asset-resolved", {}, ["CDX-E-DOCUMENT-ID-MISMATCH"], 0, "cannot model this fixture"),
+    ("positive-asset-resolved", {}, ["CDX-E-DOCUMENT-ID-MISMATCH"], 0, "could not independently confirm"),
+    ("positive-asset-resolved", {"assets/images/index.json": _declaring(hash="sha256:" + "a" * 64)},
+     ["CDX-E-DOCUMENT-ID-MISMATCH"], 1, "does not match the hash its index declares"),
+    ("positive-aliased-assets-merge", {}, ["CDX-E-DOCUMENT-ID-MISMATCH"], 0, "cannot model this fixture"),
     ("positive-draft-minimal", {}, ["CDX-E-DOCUMENT-ID-MISMATCH"], 0, "could not independently confirm"),
     *((fixture, {}, ["CDX-E-DOCUMENT-ID-MISMATCH", "CDX-E-SIGNATURE-NONE-VALID", "CDX-E-SIGNATURE-POLICY-ABSENT"], 2,
        "could not independently confirm")
@@ -4219,6 +4334,9 @@ UNMODELLED_PROBES = (
     ([{"type": "vendor:x", "s": "e\u0301"}], "not in NFC"),
     ([{"type": "vendor:x", "e\u0301": 1}], "not in NFC"),
     ([{"type": "codeBlock", "tokens": []}], "`tokens`"),
+    *(([{"type": "image", "src": src}], "`src`") for src in ("assets/images/none.svg", "./assets/images/a.svg", 5)),
+    ([{"type": "image", "src": "assets/images/a.svg", "external": True}], "`src`"),
+    ([{"type": "svg", "src": "assets/images/a.svg"}], "`src`"),
     ([{"type": "text", "value": "a"}, {"type": "text", "value": "b"}], "adjacent text"),
     *(([{"type": "text", "value": "a", "marks": [{"type": "link", "href": href}]}], "links to an asset")
       for href in ("assets/images/a.svg", "./assets/images/a.svg", "x/../assets/images/a.svg")),
@@ -4489,7 +4607,7 @@ def selftest():
             failures.append("a finding whose code has no disposition was accepted")
         for blocks, reason in UNMODELLED_PROBES:
             try:
-                _canonical_content({"version": "0.1", "blocks": blocks})
+                _canonical_content({"version": "0.1", "blocks": blocks}, {"assets/images/a.svg": "sha256:" + "a" * 64})
                 failures.append(f"{json.dumps(blocks)} was given a canonical form")
             except OracleUnsupported as exc:
                 if reason not in str(exc):
@@ -4562,6 +4680,39 @@ def selftest():
             data = _with_config_probe("legal", [{"path": target, "hash": h} for h in hashes])
             if config_file_hash_mismatch(data, parse_cd(data)) != expected:
                 failures.append(f"config file declared under {hashes}: hash mismatch should be {expected}")
+        for member, value, expected in MANIFEST_FIELD_PROBES:
+            data = _with_manifest_edit(lambda manifest: manifest.update({member: value}))
+            got = [code for code in MANIFEST_FIELD_CODES if CONFIRMERS[code](data, parse_cd(data))]
+            if got != ([] if expected is None else [expected]):
+                failures.append(f"a manifest whose {member} is {json.dumps(value)} gave {got}")
+        for member in ("id", "created", "modified"):
+            data = _with_manifest_edit(lambda manifest: manifest.pop(member))
+            got = [code for code in MANIFEST_FIELD_CODES if CONFIRMERS[code](data, parse_cd(data))]
+            if got != ["CDX-E-MANIFEST-FIELD-MISSING"]:
+                failures.append(f"a manifest without {member} gave {got}")
+        for path, forbidden in ASSET_PATH_PROBES:
+            for entry in ({"path": path}, {"path": "a.svg", "variants": [{"path": path}]}):
+                data = _edited("positive-asset-resolved", {"assets/images/index.json": lambda _: json.dumps({"assets": [entry]}).encode("utf-8")})
+                if asset_path_unsafe(data, parse_cd(data)) != forbidden:
+                    failures.append(f"asset entry {json.dumps(entry)}: refusal should be {forbidden}")
+        for entry, usable in INDEX_ENTRY_PROBES:
+            for assets in ([_USABLE_ENTRY, entry], [{**_USABLE_ENTRY, "variants": [_USABLE_ENTRY, entry]}]):
+                data = _edited("positive-asset-resolved", {"assets/images/index.json": lambda _: json.dumps({"assets": assets}).encode("utf-8")})
+                if _counted_assets(data, parse_cd(data)) != {"assets/images/a.svg": _USABLE_ENTRY["hash"]}:
+                    failures.append(f"index entry {json.dumps(entry)}: the usable asset beside it does not count")
+                if asset_index_unusable(data, parse_cd(data)) == usable:
+                    failures.append(f"index entry {json.dumps(entry)}: the index should be {'usable' if usable else 'unusable'}")
+        for comments, undeclared in (("presentation/c.json", False), ("other.json", True)):
+            data = _edited("positive-draft-minimal", {
+                "manifest.json": lambda raw: json.dumps({**json.loads(raw), "collaboration": {"comments": comments}}).encode("utf-8"),
+            }, {"presentation/c.json": "{"})
+            if presentation_undeclared(data, parse_cd(data)) != undeclared:
+                failures.append(f"presentation/c.json, where the manifest names {comments}: should be {'un' if undeclared else ''}declared")
+        for part, before, code in NOT_UTF8_PROBES:
+            for octets in (b"\xff", b"\xc0\xaf", b"\xed\xa0\x80", b"\xef\xbf\xbd"):
+                data = _edited(CONFIG_PROBE_FIXTURE, {part: lambda raw: raw.replace(before, b'"n":"' + octets + b'",' + before, 1)})
+                if CONFIRMERS[code](data, parse_cd(data)) != (octets != b"\xef\xbf\xbd"):
+                    failures.append(f"the octets {octets.hex()} in {part} gave the wrong result for {code}")
         for around, governed in MANIFEST_PATH_PROBES:
             for path in ("../x.json", "/x.json", "a/./x.json", "a//x.json", "a b.json", ""):
                 data = _with_manifest_edit(lambda manifest: manifest.update(around(path)))

@@ -190,31 +190,6 @@ test('an unbuildable asset map suspends even a reference with no identifiable ca
   assert.ok(!codes.has('CDX-E-ASSET-REFERENCE-DANGLING'), 'no reference may be called dangling against a map that could not be built');
 });
 
-test('an index entry path with a dot segment resolves to the same archive entry as buildAssetMap', () => {
-  // `buildAssetMap` NORMALIZES `assets/<category>/<path>` before registering it, so an
-  // entry whose `path` is `../fonts/f.svg` is registered at `assets/fonts/f.svg` — and a
-  // conformant archive stores it there. A presence or hash check that joined the path
-  // WITHOUT normalizing would look for `assets/images/../fonts/f.svg`, which no archive
-  // contains: a spurious missing-part finding on a conformant document, and the asset's
-  // hash silently never verified. Both failure directions from one omission.
-  const crossCategory = `{"version":"0.1","assets":[{"id":"f","path":"../fonts/f.svg","type":"image/svg+xml","size":62,"hash":"${FIG1_HASH}"}]}`;
-  const codes = codesFor([
-    {
-      name: 'manifest.json',
-      text: manifest({
-        content: { path: 'content/document.json', hash: CONTENT_IMAGE_HASH },
-        assets: { images: { count: 1, totalSize: 62, index: 'assets/images/index.json', hash: `sha256:${'0'.repeat(64)}` } },
-      }),
-    },
-    ...body('{"version":"0.1","blocks":[{"type":"image","id":"img1","src":"assets/fonts/f.svg","alt":"F"}]}'),
-    { name: 'assets/images/index.json', text: crossCategory },
-    { name: 'assets/fonts/f.svg', text: FIG1 },
-  ]);
-  assert.ok(!codes.has('CDX-E-PART-MISSING-BOUND'), 'the asset IS present at its normalized path');
-  assert.ok(!codes.has('CDX-E-ASSET-HASH-MISMATCH'), 'and its hash matches, which requires finding the right entry');
-  assert.ok(!codes.has('CDX-E-ASSET-REFERENCE-DANGLING'), 'and the content reference resolves against the same normalized key');
-});
-
 test('an unrelated file under presentation/ is IGNOREd, not flagged as an undeclared layout', () => {
   // 04 §12's concern is a file a renderer could MISTAKE for authoritative appearance, and
   // §13.3 says what makes it one: a `presentationType`, or a `type` from the closed set. A
@@ -2236,7 +2211,98 @@ test('unsafe path: an unsafe Dublin Core path leaves the document ID unjudged', 
   assert.deepEqual(configCodes({ id: WRONG_HASH, metadata: { dublinCore: '../dc.json' } }), ['CDX-E-MANIFEST-PATH-TRAVERSAL']);
 });
 
-test('unsafe path: metadata.custom and an asset index are outside the rule', () => {
+test('an undeclared layout that a reader could miss is flagged', () => {
+  const codes = (name: string, file: Buffer): string[] => sorted(codesFor([
+    ...anchorDoc([para('p1', 'x')]), { name, base64: file.toString('base64') },
+  ]));
+  const UNDECLARED = ['CDX-E-PRESENTATION-UNDECLARED'];
+  const layout = '{"presentationType":"precise","targetFormat":"\xff"}';
+  assert.deepEqual(codes('presentation/layouts/x.json', Buffer.from(layout, 'latin1')), UNDECLARED);
+  assert.deepEqual(codes('presentation/x.json', Buffer.from('{')), UNDECLARED);
+  for (const presentationType of [null, 'other']) {
+    assert.deepEqual(codes('presentation/x.json', Buffer.from(JSON.stringify({ presentationType, type: 'paginated' }))), UNDECLARED);
+  }
+  assert.deepEqual(codes('presentation/x.bin', Buffer.from('{')), []);
+  assert.deepEqual(codes('presentation/x.bin', Buffer.from('{"type":"paginated","a":1,"a":2}')), UNDECLARED);
+  assert.deepEqual(codes('presentation/x.json', Buffer.from('{"a":1,"a":2}')), ['CDX-E-PART-DUPLICATE-KEYS']);
+});
+
+test('an unparseable file under presentation/ that the manifest names elsewhere is not an undeclared layout', () => {
+  const doc = withManifest(anchorDoc([para('p1', 'x')]), (m) => { m.collaboration = { comments: 'presentation/c.json' }; });
+  assert.deepEqual(sorted(codesFor([...doc, { name: 'presentation/c.json', text: '{' }])), ['CDX-E-EXTENSION-DATA-PART-UNPARSEABLE']);
+});
+
+/** What a draft gives whose category `images` has these entries in its index, and one file, `a.svg`. */
+const indexCodes = (assets: unknown[], blocks: unknown[] = []): string[] => sorted(codesFor([
+  { name: 'manifest.json', text: manifest({ assets: imagesCategory }) },
+  ...body(JSON.stringify({ version: '0.1', blocks })),
+  { name: 'assets/images/index.json', text: JSON.stringify({ version: '0.1', assets }) },
+  { name: 'assets/images/a.svg', text: FIG1 },
+])).filter((code) => code !== 'CDX-E-FILE-HASH-MISMATCH' && code !== 'CDX-E-ASSET-INDEX-HASH-MISMATCH');
+
+test('unsafe path: an asset index', () => {
+  const codes = (entry: Record<string, unknown>): string[] => indexCodes([{ type: 'image/svg+xml', hash: FIG1_HASH, ...entry }]);
+  const UNSAFE = 'CDX-E-ASSET-PATH-TRAVERSAL';
+  for (const path of ['', '/', '.', '..', '/a.svg', 'a.svg/', 'b//a.svg', './a.svg', 'b/../a.svg', '../images/a.svg', '../../../a.svg', '..\\a.svg', 'b\\a.svg']) {
+    assert.deepEqual(codes({ path }), [UNSAFE], path);
+    assert.deepEqual(codes({ path: 'a.svg', variants: [{ path, hash: FIG1_HASH }] }), [UNSAFE], `variant ${path}`);
+  }
+  for (const path of ['b.svg', '...', '..a', 'a..', 'b/.a', 'a b.svg', 'caf\u00e9.svg', 'a:b.svg', '%2e%2e/a.svg']) {
+    assert.deepEqual(codes({ path }), ['CDX-E-PART-MISSING-BOUND'], path);
+    assert.deepEqual(codes({ path: 'a.svg', variants: [{ path, hash: FIG1_HASH }] }), ['CDX-E-ASSET-VARIANT-MISSING'], `variant ${path}`);
+  }
+  assert.deepEqual(codes({ path: '../b.svg', variants: [{ path: 'b.svg', hash: FIG1_HASH }] }), [UNSAFE, 'CDX-E-ASSET-VARIANT-MISSING']);
+  const safe = { id: 'a', path: 'a.svg', hash: FIG1_HASH };
+  for (const second of [{ path: '../b.svg', hash: FIG1_HASH }, { path: '../b.svg', hash: FIG1_HASH, aliasOf: 'a' }]) {
+    assert.deepEqual(indexCodes([safe, second]), [UNSAFE]);
+  }
+});
+
+test('an index entry without a string `path` or a well-formed `hash` makes the index unusable', () => {
+  const UNUSABLE = 'CDX-E-ASSET-INDEX-UNUSABLE';
+  const good = { path: 'a.svg', hash: FIG1_HASH };
+  const bad = [
+    null, 'a.svg', [], {},
+    ...[undefined, null, 5, ['a.svg'], { toString: 1 }].map((path) => ({ ...good, path })),
+    ...[undefined, null, 5, '', 'garbage', 'sha256:abc', `md5:${'a'.repeat(32)}`].map((hash) => ({ ...good, hash })),
+  ];
+  for (const entry of bad) {
+    assert.deepEqual(indexCodes([good, entry]), [UNUSABLE], JSON.stringify(entry));
+    assert.deepEqual(indexCodes([good, { ...good, variants: [good, entry] }]), [UNUSABLE], `variant ${JSON.stringify(entry)}`);
+  }
+  for (const variants of [undefined, [], [good]]) assert.deepEqual(indexCodes([{ ...good, variants }]), []);
+  assert.deepEqual(indexCodes([{ path: '../b.svg' }]), [UNUSABLE, 'CDX-E-ASSET-PATH-TRAVERSAL'], 'an unsafe path is still reported');
+  assert.deepEqual(indexCodes([good, { ...good, hash: FABRICATED_ID }, {}], [{ type: 'image', src: 'assets/images/a.svg', alt: 'A' }]), [UNUSABLE], 'entries that conflict');
+  assert.deepEqual(indexCodes([{ ...good, hash: FABRICATED_ID }, {}]), ['CDX-E-ASSET-HASH-MISMATCH', UNUSABLE], 'the other files are still checked');
+});
+
+test('a reference to an asset is compared after normalization', () => {
+  for (const src of ['assets/images/./a.svg', 'assets/images/x/../a.svg']) {
+    assert.deepEqual(indexCodes([{ path: 'a.svg', hash: FIG1_HASH }], [{ type: 'image', src, alt: 'A' }]), [], src);
+  }
+});
+
+test('the required manifest fields `id`, `created` and `modified`', () => {
+  const [MISSING, ID, TIME] = ['CDX-E-MANIFEST-FIELD-MISSING', 'CDX-E-MANIFEST-ID-MALFORMED', 'CDX-E-MANIFEST-TIMESTAMP-MALFORMED'];
+  const unsigned = ['CDX-E-DOCUMENT-ID-MISMATCH', 'CDX-E-SIGNATURE-NONE-VALID', 'CDX-E-SIGNATURE-POLICY-ABSENT'];
+  for (const state of ['draft', 'review', 'frozen', 'published']) {
+    const codes = (field: string, value: unknown): string[] => {
+      const doc = withManifest(anchorDoc([para('p1', 'x')]), (m) => { m.state = state; m[field] = value; });
+      return sorted(codesFor(doc)).filter((code) => !unsigned.includes(code));
+    };
+    for (const field of ['id', 'created', 'modified']) assert.deepEqual(codes(field, undefined), [MISSING], `${field}, ${state}`);
+    const digest = 'a'.repeat(64);
+    for (const id of [null, 1, '', 'Pending', 'pending ', digest, `md5:${'a'.repeat(32)}`, `sha256:${digest}a`, `SHA256:${digest}`, `sha256:${digest.toUpperCase()}`, `sha256:${digest}\n`]) {
+      assert.deepEqual(codes('id', id), [ID], JSON.stringify(id));
+    }
+    for (const field of ['created', 'modified']) {
+      for (const value of [null, 0, false, [], {}]) assert.deepEqual(codes(field, value), [TIME], JSON.stringify(value));
+      for (const value of ['', 'yesterday', '2025-13-45']) assert.deepEqual(codes(field, value), [], value);
+    }
+  }
+});
+
+test('unsafe path: metadata.custom and the declared path of an asset index are outside the rule', () => {
   const metadata = { dublinCore: 'metadata/dublin-core.json', custom: { notes: '../x.json' } };
   assert.deepEqual(configCodes({ metadata }), ['CDX-E-PART-MISSING-UNBOUND']);
   const images = { count: 0, totalSize: 0, index: 'assets/./images/index.json', hash: WRONG_HASH };
@@ -2601,6 +2667,18 @@ test('an asset index that the content does not need leaves the signatures valid'
   }
 });
 
+test('an asset with a usable entry counts in the document ID, whatever else its index has', () => {
+  const [name, path] = ['integrity-error-frozen-asset-variant-hash-missing', 'assets/images/index.json'];
+  const usable = { path: 'fig1.svg', hash: hashBytes('sha256', Buffer.from('<svg/>')) };
+  const statesWithIndex = (...assets: unknown[]): string[] | undefined => statesOf(verdictOf(signedWith(name, { [path]: JSON.stringify({ assets }) })));
+  const stored = (JSON.parse(signedWith(name, {}).find((e) => e.name === path)?.text as string) as { assets: Array<Record<string, unknown>> }).assets[0];
+  assert.deepEqual(statesWithIndex(stored), ['valid']);
+  assert.deepEqual(statesWithIndex(stored, {}, null, { path: 'b.svg' }, { path: 'b.svg', hash: 'garbage' }), ['valid']);
+  for (const assets of [[usable], [usable, {}], [{ ...stored, hash: undefined }], [stored, usable, {}]]) {
+    assert.deepEqual(statesWithIndex(...assets), ['invalid'], JSON.stringify(assets));
+  }
+});
+
 test('no signature is valid where the content refers to an asset whose index is missing', () => {
   const content = '{"version":"0.1","blocks":[{"type":"image","src":"assets/images/fig1.svg","alt":"A figure"}]}';
   const v = verdictOf(signedWith('positive-frozen-manifest-projection', { 'assets/images/index.json': null, 'content/document.json': content }));
@@ -2646,7 +2724,7 @@ test('a file that a scope attests is hashed as it is stored', () => {
   const sha256Of = (text: string): string => hashBytes('sha256', Buffer.from(text, 'utf8'));
   const attested = (stored: string, hash: string): DocumentVerdict => verdictOf(signedWith('positive-frozen-signed', {
     [path]: stored,
-    'security/signatures.json': JSON.stringify({ version: '0.1', signatures: [1, 2].map(() => signatureBy(doc, {}, { layouts: { [path]: hash } })) }),
+    'security/signatures.json': JSON.stringify({ version: '0.1', signatures: [1, 2].map((id) => ({ ...signatureBy(doc, {}, { layouts: { [path]: hash } }), id: `s${id}` })) }),
   }));
   for (const stored of ['not JSON', '{"a":1,"a":2}']) assert.deepEqual(statesOf(attested(stored, sha256Of(stored))), ['valid', 'valid'], stored);
   assert.deepEqual(statesOf(attested('not JSON', sha256Of('other'))), ['invalid', 'invalid']);
@@ -2867,6 +2945,50 @@ test('a reader without the security extension reports a locked document that has
   assert.deepEqual(edited((m) => { m.state = 'published'; delete m.security; }, null), [NONE_VALID]);
   assert.deepEqual(edited((m) => { delete m.extensions; delete m.security; }, null), [NONE_VALID]);
   assert.deepEqual(edited((m) => { m.state = 'review'; delete m.security; }, null), []);
+});
+
+test('a file that is not UTF-8, or that starts with a byte order mark, is not parsed', () => {
+  const octets: Array<[number[], boolean]> = [
+    [[0xff], true], [[0xc3], true], [[0xc0, 0xaf], true], [[0xed, 0xa0, 0x80], true], [[0xf4, 0x90, 0x80, 0x80], true],
+    [[0xc3, 0xa9], false], [[0xef, 0xbf, 0xbd], false], [[0xf0, 0x9f, 0x98, 0x80], false],
+  ];
+  const [before, after] = ['{"version":"1.1","terms":{"title":"T', '","creator":"A. Author"}}'].map((text) => Buffer.from(text));
+  const codes = (...file: Buffer[]): string[] => sorted(codesFor(anchorDoc([para('p1', 'x')]).map((e) =>
+    (e.name === 'metadata/dublin-core.json' ? { name: e.name, base64: Buffer.concat(file).toString('base64') } : e))));
+  for (const [middle, broken] of octets) {
+    assert.deepEqual(codes(before, Buffer.from(middle), after), broken ? ['CDX-E-METADATA-PART-UNPARSEABLE'] : [], Buffer.from(middle).toString('hex'));
+  }
+  assert.deepEqual(codes(Buffer.from([0xef, 0xbb, 0xbf]), before, after), ['CDX-E-METADATA-PART-UNPARSEABLE']);
+});
+
+test('no file that a reader parses can have an octet that is not UTF-8', () => {
+  const hash = `sha256:${createHash('sha256').update('{"n":"\xff"}', 'latin1').digest('hex')}`;
+  const declared: Array<[string, string, Record<string, unknown>]> = [
+    ['manifest.json', 'CDX-E-MANIFEST-UNPARSEABLE', {}],
+    ['content/document.json', 'CDX-E-CONTENT-PART-UNPARSEABLE', {}],
+    ['security/signatures.json', 'CDX-E-EXTENSION-DATA-PART-UNPARSEABLE', { security: { signatures: 'security/signatures.json' } }],
+    ['semantic/bibliography.json', 'CDX-E-CONFIG-PART-MISSING', { semantic: { bibliography: { path: 'semantic/bibliography.json', hash } } }],
+    ['presentation/a.json', 'CDX-E-PART-MISSING-BOUND', { presentation: [{ type: 'paginated', path: 'presentation/a.json', hash }] }],
+    ['provenance/record.json', 'CDX-E-EXTENSION-DATA-PART-UNPARSEABLE', { provenance: 'provenance/record.json' }],
+  ];
+  for (const [name, code, members] of declared) {
+    const entries = withManifest(anchorDoc([para('p1', 'x')]), (m) => Object.assign(m, members)).filter((e) => e.name !== name);
+    const codes = codesFor([...entries, { name, base64: Buffer.from('{"n":"\xff"}', 'latin1').toString('base64') }], SIGNED_SUPPORT);
+    assert.ok(codes.has(code), `${name}: ${[...codes].join(', ')}`);
+  }
+});
+
+test('two signatures with one id keep their own states', () => {
+  const doc = signedDocument();
+  const [good, other] = [signatureBy(doc), signatureBy(doc, {}, {}, TEST_SIGNERS.mallory)];
+  const DUPLICATE = 'CDX-E-SIGNATURE-ID-DUPLICATE';
+  assert.deepEqual(reported(verdictWith(doc, good, other)), [['valid', 'untrusted'], [DUPLICATE]]);
+  assert.deepEqual(reported(verdictWith(doc, good, { ...other, id: 't' }, { ...other, id: 's' })), [['valid', 'untrusted', 'untrusted'], [DUPLICATE]]);
+  assert.deepEqual(reported(verdictWith(doc, good, { ...other, id: 'S' })), [['valid', 'untrusted'], []]);
+  const draft = signedDocument({}, { state: 'draft', signaturePolicy: undefined });
+  assert.deepEqual(verdictWith(draft, signatureBy(draft), signatureBy(draft)).codes, [DUPLICATE]);
+  const unnamed = [undefined, undefined, null, null, 1, 1].map((id) => ({ ...other, id }));
+  assert.deepEqual(verdictWith(doc, good, ...unnamed).codes, [], 'an id that is absent or not a string is not compared');
 });
 
 test('a scope that is nested too deeply is an invalid signature', () => {

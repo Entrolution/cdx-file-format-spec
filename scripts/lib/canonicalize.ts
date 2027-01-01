@@ -148,6 +148,15 @@ function nodeHashName(algorithm: string): string {
 // ---------------------------------------------------------------------------
 
 /**
+ * The text of `bytes`. Throws where they are not UTF-8: replacing the invalid octets would give
+ * different files the same text, and so the same document ID (§4.3.2 item 4). A byte order mark
+ * is kept, so that text with one is not JSON.
+ */
+export function strictUtf8(bytes: Uint8Array): string {
+  return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+}
+
+/**
  * Parse JSON with the standard value semantics of `JSON.parse`, but reject any
  * object containing duplicate keys (anywhere in the tree). `JSON.parse` is used
  * for the values (numbers, strings, structure); a separate structural scan of

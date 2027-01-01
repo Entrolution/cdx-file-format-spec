@@ -18,7 +18,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { getValidator, ruleFor } from './lib/part-schema.js';
 import { scanConfigFileReferences } from './lib/manifest-projection.js';
-import { parseStrictJson, KNOWN_ALGORITHMS } from './lib/canonicalize.js';
+import { parseStrictJson, strictUtf8, KNOWN_ALGORITHMS } from './lib/canonicalize.js';
 
 const examplesDir = path.join(__dirname, '..', 'examples');
 
@@ -68,7 +68,7 @@ for (const exampleName of exampleDirs) {
 
     let data: unknown;
     try {
-      data = parseStrictJson(fs.readFileSync(path.join(examplePath, relPath), 'utf8'));
+      data = parseStrictJson(strictUtf8(fs.readFileSync(path.join(examplePath, relPath))));
     } catch (err) {
       console.log(`  ✗ ${relPath} — parse error: ${err instanceof Error ? err.message : String(err)}`);
       hasErrors = true;
@@ -105,7 +105,7 @@ for (const exampleName of exampleDirs) {
   // check:document-id gate (scripts/check-document-id.ts).
   const manifestPath = path.join(examplePath, 'manifest.json');
   if (fs.existsSync(manifestPath)) {
-    const manifest = parseStrictJson(fs.readFileSync(manifestPath, 'utf8')) as any;
+    const manifest = parseStrictJson(strictUtf8(fs.readFileSync(manifestPath))) as any;
     const algo: string = manifest.hashAlgorithm ?? 'sha256';
 
     // Fail closed on an unrecognized file-hash algorithm: `algo` selects the digest
@@ -219,7 +219,7 @@ for (const exampleName of exampleDirs) {
       // (2) Each asset entry's own file, then each of its image variants.
       let index: { assets?: Array<{ path?: string; hash?: string; variants?: Array<{ path?: string; hash?: string }> }> };
       try {
-        index = parseStrictJson(indexBytes.toString('utf8')) as typeof index;
+        index = parseStrictJson(strictUtf8(indexBytes)) as typeof index;
       } catch (err) {
         console.log(`  ✗ ${indexRel} — parse error: ${err instanceof Error ? err.message : String(err)}`);
         hasErrors = true;

@@ -58,8 +58,8 @@ interface Signature {
   scope?: (scope: Json) => Json;
   /** The protected header, given the usual one. Its members are stored in the order they have here. */
   header?: (header: Json) => Json;
-  /** The text of the protected header. */
-  headerText?: (header: Json) => string;
+  /** The text of the protected header, or its octets. */
+  headerText?: (header: Json) => string | Buffer;
   /** The stored entry, given the one that was signed. */
   stored?: (entry: Json) => Json;
 }
@@ -80,8 +80,7 @@ function signatureEntry(signature: Signature, id: string, signedManifest: Json):
   const projection = JSON.parse(jcsOf(projectManifest(JSON.stringify(signedManifest)))) as Json;
   const signedScope = scope({ documentId: signedManifest.id, manifest: projection });
   const protectedHeader = Buffer.from(
-    headerText(header({ alg: 'ES256', b64: false, crit: ['b64'], kid: signer.did, sigT: '2025-01-15T10:00:00Z' })),
-    'utf8',
+    headerText(header({ alg: 'ES256', b64: false, crit: ['b64'], kid: signer.did, sigT: '2025-01-15T10:00:00Z' })) as string,
   ).toString('base64url');
   return stored({
     id,
@@ -100,6 +99,8 @@ interface SignedArchive {
   /** The manifest in the archive, where it is not the one that was signed. */
   stored?: Json;
   signatures?: Signature[];
+  /** The `id` of each signature, where it is not the usual one. */
+  ids?: string[];
   content?: string;
   /** The text of the metadata file, or null for an archive without one. */
   dublinCore?: string | null;
@@ -114,13 +115,14 @@ interface SignedArchive {
 }
 
 const DEFAULT_SIGNATURES: Signature[] = [{ signer: alice }];
+const idOf = ({ ids }: SignedArchive, i: number): string => ids?.[i] ?? `sig-${i + 1}`;
 
 function signedArchive(archive: SignedArchive): ZipRecipe {
   const { signed = frozen(), signatures = DEFAULT_SIGNATURES, content = CONTENT, dublinCore = DUBLIN_CORE, extraParts = [], fileVersion } = archive;
   const { stored = signed, fileDocumentId = signed.id } = archive;
   const file = archive.file !== undefined
     ? archive.file
-    : signaturesFile(signatures.map((signature, i) => signatureEntry(signature, `sig-${i + 1}`, signed)), fileVersion, fileDocumentId);
+    : signaturesFile(signatures.map((signature, i) => signatureEntry(signature, idOf(archive, i), signed)), fileVersion, fileDocumentId);
   return {
     entries: [
       { name: 'manifest.json', text: JSON.stringify(stored) },
@@ -168,7 +170,7 @@ function expectedSignatures(archive: SignedArchive, expect: AuthoredVerdict, req
   if (!requires.includes('trust:pins') || (archive.states === undefined && expect.documentDisposition.atLeast === 'REJECT')) return undefined;
   const usual = expect.findings.some((f) => f.code === 'CDX-E-SIGNATURE-NONE-VALID') ? 'invalid' : 'valid';
   return (archive.states ?? signatures.map(() => usual)).map((state, i) =>
-    ({ id: `sig-${i + 1}`, ...(Array.isArray(state) ? { anyOf: state } : { state: state as SignatureState }) }));
+    ({ id: idOf(archive, i), ...(Array.isArray(state) ? { anyOf: state } : { state: state as SignatureState }) }));
 }
 
 const signedCase = (
@@ -310,9 +312,20 @@ const listing = (fields: Json): string => {
   const { version, assets } = JSON.parse(IMAGES) as { version: string; assets: Json[] };
   return JSON.stringify({ version, assets: assets.map((asset) => ({ ...asset, ...fields })) });
 };
+/** A document whose content has the image of `index`, and that is otherwise `frozen`. */
+function withImageInContent(index: string, ...extraParts: ZipEntryRecipe[]): SignedArchive {
+  const content = JSON.stringify({ version: '0.1', blocks: [{ type: 'image', src: 'assets/images/fig1.svg', alt: 'Figure' }] });
+  const id = computeDocumentId({ manifest: JSON.stringify(withImages(index)), content, dublinCore: DUBLIN_CORE, assetIndexes: { images: index } }, 'sha256');
+  return {
+    signed: frozen({ id, content: { path: 'content/document.json', hash: hashOf(content) }, ...withImages(index) }),
+    content, extraParts: [...imageParts(index), ...extraParts],
+  };
+}
 const LONGER_FIGURE = listing({ size: FIGURE.length + 1 });
 const FIGURE_AS_PNG = listing({ type: 'image/png' });
+const UNSAFE_INDEX = listing({ path: '../../logo.svg' });
 const FIGURE_WITH_VARIANT = listing({ variants: [{ path: 'fig1-4.svg', width: 4, size: FIGURE.length, hash: hashOf(FIGURE) }] });
+const VARIANT_WITHOUT_HASH = listing({ variants: [{ path: 'fig1-4.svg', width: 4, size: FIGURE.length }] });
 const CATEGORY_CLAUSE = 'Asset Embedding section 3.1; State Machine section 5.4.2';
 
 const PAGINATED = { type: 'paginated', path: 'presentation/paginated.json', hash: hashOf(PRESENTATION) };
@@ -405,6 +418,11 @@ const ESCALATING: DefectCase[] = [
     CATEGORY_CLAUSE, { signed: frozen(withImages(IMAGES)), extraParts: imageParts(IMAGES).slice(1) }, ['CDX-E-PART-MISSING-BOUND']],
   ['frozen-asset-index-unparseable', 'The index of the images of a frozen document is not JSON. The manifest declares the hash of that file.',
     CATEGORY_CLAUSE, { signed: frozen(withImages(IMAGES.slice(0, -2))), extraParts: imageParts(IMAGES.slice(0, -2)) }, ['CDX-E-ASSET-INDEX-UNUSABLE']],
+  ['frozen-asset-variant-hash-missing',
+    'The content of a frozen document has an image. The entry of that image in the asset index has a `path` and a `hash`, and a variant of the image has no `hash`. The image still counts in the document ID, so the signature is valid.',
+    'Asset Embedding sections 3.2, 4.3; Document Hashing section 4.3.1 item 2; State Machine section 5.4.2',
+    withImageInContent(VARIANT_WITHOUT_HASH, { name: 'assets/images/fig1-4.svg', text: FIGURE }),
+    ['CDX-E-ASSET-INDEX-UNUSABLE']],
   ['frozen-asset-index-hash-mismatch', 'The index of the images of a frozen document does not have the hash that the manifest declares.',
     'Asset Embedding sections 3.1, 8.1; State Machine section 5.4.2',
     { signed: frozen(withImages(IMAGES)), extraParts: imageParts(listing({ id: 'figure-1' })) }, ['CDX-E-ASSET-INDEX-HASH-MISMATCH']],
@@ -435,6 +453,11 @@ const ESCALATING: DefectCase[] = [
   ['frozen-presentation-undeclared', 'The archive of a frozen document has a layout file that the manifest does not declare.',
     'Presentation Layers sections 12, 12.1; State Machine section 5.4.2',
     { extraParts: [{ name: LAYOUT_PATH, text: LAYOUT }] }, ['CDX-E-PRESENTATION-UNDECLARED']],
+  ['frozen-presentation-undeclared-not-utf8',
+    'The archive of a frozen document has a layout file that the manifest does not declare. Its `targetFormat` is the octet FF, which is not UTF-8.',
+    'Presentation Layers section 12; Document Hashing section 4.3.2; State Machine section 5.4.2',
+    { extraParts: [{ name: LAYOUT_PATH, base64: Buffer.from(JSON.stringify({ ...JSON.parse(LAYOUT), targetFormat: '\xff' }), 'latin1').toString('base64') }] },
+    ['CDX-E-PRESENTATION-UNDECLARED']],
   ['frozen-config-part-missing', 'The manifest of a frozen document declares a glossary file with a hash, and the file is not in the archive.',
     'Security Extension section 9.7; State Machine section 5.4.2',
     { signed: frozen(semanticFiles), extraParts: [{ name: 'semantic/bibliography.json', text: BIBLIOGRAPHY }] }, ['CDX-E-CONFIG-PART-MISSING']],
@@ -705,6 +728,15 @@ export const SIGNED_FIXTURES: AuthoredCase[] = [
   signedCase('integrity-error-frozen-signatures-file-unparseable',
     'A frozen document whose signatures file is not JSON.',
     NONE_VALID_CLAUSE, { signed: frozen(NO_POLICY), file: '{"version":"0.1","signatures":[' }, NONE_VALID, READER),
+  signedCase('integrity-error-frozen-signatures-file-not-utf8',
+    'The `signer` of the one signature of a frozen document has the octet FF, which is not UTF-8. The signature does not cover that member. A reader does not use a file that it cannot parse, so the document has no signature.',
+    `${NONE_VALID_CLAUSE}; Document Hashing section 4.3.2`,
+    {
+      signed: frozen(NO_POLICY), file: null, states: [],
+      extraParts: [{ name: SIGNATURES_PATH, base64: Buffer.from(signaturesFile([
+        signatureEntry({ signer: alice, stored: (entry) => ({ ...entry, signer: { name: '\xff' } }) }, 'sig-1', frozen(NO_POLICY)),
+      ]), 'latin1').toString('base64') }],
+    }, NONE_VALID),
   signedCase('integrity-error-frozen-signatures-version-newer-major',
     'A frozen document whose signatures file is of a major version later than any that this suite describes. A reader does not use such a file, so the document has no signature.',
     'Extensions overview, "Reader behavior on version skew"; State Machine section 5.4.2',
@@ -774,6 +806,10 @@ export const SIGNED_FIXTURES: AuthoredCase[] = [
     'Security Extension sections 3.7, 3.11; State Machine section 5.4.2',
     { signed: frozen(NO_POLICY), signatures: [signerKid(didJwk(without('y')(alice.jwk) as Record<string, string>))], states: ['unknown'] }, NONE_VALID, JWK_VERIFIER),
   ...HEADER_CASES,
+  signedCase('integrity-error-signature-header-not-utf8',
+    'The protected header has a member whose value is the octet FF, which is not UTF-8. The signature verifies over that header, under a trusted key, and the document has no other.',
+    HEADER_CLAUSE,
+    { signed: frozen(NO_POLICY), signatures: [{ signer: alice, headerText: (header) => Buffer.from(JSON.stringify({ ...header, note: '\xff' }), 'latin1') }] }, NONE_VALID),
   signedCase('integrity-error-signature-key-type',
     'The protected header names the algorithm `ES256` and a trusted Ed25519 key, and the signature is an Ed25519 signature that verifies under that key.',
     'Security Extension sections 3.7, 3.11; State Machine section 5.4.2',
@@ -838,7 +874,28 @@ export const SIGNED_FIXTURES: AuthoredCase[] = [
     'Security Extension section 9.4; State Machine section 5.4.2',
     { signed: REVIEW, fileDocumentId: OTHER_DOCUMENT_ID }, exactly('WARNING', 'CDX-E-SIGNATURES-DOCUMENT-ID-MISMATCH')),
 
+  signedCase('warn-frozen-signature-id-duplicate',
+    'The two signatures of a frozen document have the same `id`. The first is by the required signer, and the second by a key that the suite does not trust.',
+    'Security Extension section 3.4; State Machine section 5.4.2',
+    { signatures: [{ signer: alice }, { signer: mallory }], ids: ['sig-1', 'sig-1'], states: ['valid', 'untrusted'] },
+    exactly('WARNING', 'CDX-E-SIGNATURE-ID-DUPLICATE')),
+  signedCase('warn-review-signature-id-duplicate',
+    'The two signatures of a review document have the same `id`, and both verify under trusted keys.',
+    'Security Extension section 3.4; State Machine section 5.4.2',
+    { signed: REVIEW, signatures: [{ signer: alice }, { signer: bob }], ids: ['sig-1', 'sig-1'] }, exactly('WARNING', 'CDX-E-SIGNATURE-ID-DUPLICATE')),
+
   // --- defects outside the signatures -----------------------------------------------
+  signedCase('reject-frozen-manifest-id-malformed',
+    'The `id` of a frozen document is `garbage`, and its signature covers that `id`.',
+    'Manifest section 4.2; State Machine section 5.4.2',
+    { signed: frozen({ id: 'garbage', ...NO_POLICY }) }, exactly('REJECT', 'CDX-E-MANIFEST-ID-MALFORMED'), READER),
+  signedCase('reject-frozen-asset-path-parent-segment',
+    'The asset index of a frozen document gives the path `../../logo.svg`. The archive has that file, with the hash that the index declares, and the signature covers the index.',
+    'Asset Embedding section 3.2; State Machine sections 5.4.2, 5.4.3',
+    {
+      signed: frozen(withImages(UNSAFE_INDEX)),
+      extraParts: [{ name: 'assets/images/index.json', text: UNSAFE_INDEX }, { name: 'logo.svg', text: FIGURE }], states: ['valid'],
+    }, exactly('REJECT', 'CDX-E-ASSET-PATH-TRAVERSAL')),
   ...DEFECT_CASES,
   signedCase('integrity-error-frozen-security-optional-anchor-dangling',
     'A link in a frozen document points to an id that nothing in the document has. The security extension is optional, so a reader without it loads the document too.',

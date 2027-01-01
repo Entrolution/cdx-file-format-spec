@@ -2,14 +2,14 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import type { DocumentParts } from './canonicalize.js';
+import { strictUtf8, type DocumentParts } from './canonicalize.js';
 
 export function loadExampleParts(dir: string): DocumentParts {
   const read = (rel: unknown, declaredBy: string): string => {
     if (typeof rel !== 'string') throw new Error(`manifest declares no ${declaredBy}`);
-    return fs.readFileSync(path.join(dir, rel), 'utf8');
+    return strictUtf8(fs.readFileSync(path.join(dir, rel)));
   };
-  const manifestText = fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8');
+  const manifestText = strictUtf8(fs.readFileSync(path.join(dir, 'manifest.json')));
   const manifest = JSON.parse(manifestText);
   return {
     manifest: manifestText,

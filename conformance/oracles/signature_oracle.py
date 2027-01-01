@@ -452,7 +452,7 @@ def signature_state(entry, manifest, projection, id_holds, file_hash, trusted):
             return "unknown", None
         if not isinstance(entry.get("protected"), str) or not isinstance(entry.get("signature"), str):
             raise Refused("malformed entry")
-        header = parse(b64url_decode(entry["protected"]).decode("utf-8", "replace"))
+        header = parse(b64url_decode(entry["protected"]).decode("utf-8"))
         if not isinstance(header, dict):
             raise Refused("the header is not an object")
         if _credential(header) != "kid" or header["kid"].startswith("did:web:"):
@@ -470,7 +470,7 @@ def signature_state(entry, manifest, projection, id_holds, file_hash, trusted):
         x, y = (int.from_bytes(b64url_decode(jwk[k]), "big") for k in "xy")
         if not es256_verifies(x, y, message, b64url_decode(entry["signature"])):
             raise Refused("the signature does not verify")
-    except (Refused, RecursionError):
+    except (Refused, RecursionError, UnicodeDecodeError):
         return "invalid", None
     return ("valid" if did in trusted else "untrusted"), did
 

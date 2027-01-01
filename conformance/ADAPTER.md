@@ -275,6 +275,8 @@ set: a signature that is missing, extra or in another state fails the case.
 - If your reader refuses the document (`REJECT`), you can leave out some of the
   signatures or the whole list, because a reader can refuse a document before it
   checks every signature. States that you do report are compared.
+- Two entries can have the same `id`. Report both. They are compared by their
+  states, in any order.
 - A case without `expect.signatures` checks no state.
 
 The list gives each key as a `did:key` and as a `did:jwk`, without a fragment. A

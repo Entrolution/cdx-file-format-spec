@@ -160,6 +160,17 @@ const err = (code: string): Pick<AdapterResult, 'outcome' | 'error'> => ({ outco
       signatures: [{ id: 'a', anyOf: ['valid', 'unknown'] }, { id: 'b', state: 'untrusted' }],
     },
   } as unknown as SuiteVector;
+  const sameIdVector = {
+    name: 'n',
+    expect: {
+      documentDisposition: { atLeast: 'INTEGRITY-ERROR', atMost: 'REJECT' }, findings: [],
+      signatures: [{ id: 'a', state: 'valid' }, { id: 'a', state: 'untrusted' }],
+    },
+  } as unknown as SuiteVector;
+  const overlappingVector = {
+    ...sameIdVector,
+    expect: { ...(sameIdVector.expect as object), signatures: [{ id: 'a', anyOf: ['valid', 'unknown'] }, { id: 'a', state: 'valid' }] },
+  } as unknown as SuiteVector;
   const NEG: Array<[string, string, SuiteVector, Pick<AdapterResult, 'outcome' | 'values' | 'error'>]> = [
     ['document-id id', 'document-id', { name: 'n', expectedCanonicalJcs: '{}', expectedId: 'sha256:aa' }, val({ canonicalJcs: '{}', id: 'sha256:bb' })],
     ['document-id jcs', 'document-id', { name: 'n', expectedCanonicalJcs: '{}', expectedId: 'sha256:aa' }, val({ canonicalJcs: '{"x":1}', id: 'sha256:aa' })],
@@ -225,6 +236,14 @@ const err = (code: string): Pick<AdapterResult, 'outcome' | 'error'> => ({ outco
       ['one signature twice, and the document is refused', { documentDisposition: 'REJECT', signatures: [{ id: 'a', state: 'valid' }, { id: 'a', state: 'valid' }] }],
     ] as const).map(([label, reported]): (typeof NEG)[number] =>
       [`document signatures: ${label}`, 'document', signedVector, val({ documentDisposition: 'INTEGRITY-ERROR', findings: [], ...reported })]),
+    ...([
+      ['one state twice', [{ id: 'a', state: 'valid' }, { id: 'a', state: 'valid' }]],
+      ['one of the two', [{ id: 'a', state: 'untrusted' }]],
+      ['a third', [{ id: 'a', state: 'valid' }, { id: 'a', state: 'untrusted' }, { id: 'a', state: 'valid' }]],
+    ] as const).map(([label, signatures]): (typeof NEG)[number] =>
+      [`document signatures with one id: ${label}`, 'document', sameIdVector, val({ documentDisposition: 'INTEGRITY-ERROR', findings: [], signatures })]),
+    ['document signatures with one id: `unknown` twice where one entry allows it', 'document',
+      overlappingVector, val({ documentDisposition: 'INTEGRITY-ERROR', findings: [], signatures: [{ id: 'a', state: 'unknown' }, { id: 'a', state: 'unknown' }] })],
     ['document finding-out-of-interval', 'document', { name: 'n', expect: { documentDisposition: { atLeast: 'REJECT', atMost: 'REJECT' }, findings: [{ code: 'CDX-E-CONTENT-PART-MISSING', atLeast: 'REJECT', atMost: 'REJECT' }] } } as unknown as SuiteVector, val({ documentDisposition: 'REJECT', findings: [{ code: 'CDX-E-CONTENT-PART-MISSING', disposition: 'WARNING' }] })],
   ];
   const report = (kind: string, result: Pick<AdapterResult, 'outcome' | 'values' | 'error'>): AdapterReport => ({
@@ -253,6 +272,17 @@ const err = (code: string): Pick<AdapterResult, 'outcome' | 'error'> => ({ outco
     const [verdict] = evaluate([{ kind: 'document', vectors: [signedVector] }], report('document', val({ findings: [], ...reported }))).cases;
     if (verdict.status === 'pass') ok(`document signatures: accepted ${label}`);
     else fail(`document signatures should be accepted ${label}: ${verdict.detail}`);
+  }
+
+  for (const [vector, states] of [
+    [sameIdVector, ['valid', 'untrusted']], [sameIdVector, ['untrusted', 'valid']],
+    [overlappingVector, ['valid', 'unknown']], [overlappingVector, ['unknown', 'valid']], [overlappingVector, ['valid', 'valid']],
+  ] as const) {
+    const signatures = states.map((state) => ({ id: 'a', state }));
+    const [verdict] = evaluate([{ kind: 'document', vectors: [vector] }],
+      report('document', val({ documentDisposition: 'INTEGRITY-ERROR', findings: [], signatures }))).cases;
+    if (verdict.status === 'pass') ok(`document signatures with one id: accepted ${states.join(', ')}`);
+    else fail(`document signatures with one id should be accepted ${states.join(', ')}: ${verdict.detail}`);
   }
 
   // multibase JWK compare is by VALUE, not member order: a reordered-but-equal

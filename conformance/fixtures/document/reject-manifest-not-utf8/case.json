@@ -1,0 +1,38 @@
+{
+  "description": "The `modified` of the manifest has the octet FF, which is not UTF-8.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document"
+  ],
+  "clause": "Document Hashing section 4.3.2; State Machine section 5.4.2",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "base64": "eyJjZHgiOiIwLjEiLCJpZCI6InBlbmRpbmciLCJzdGF0ZSI6ImRyYWZ0IiwiY3JlYXRlZCI6IjIwMjUtMDEtMTBUMDg6MDA6MDBaIiwibW9kaWZpZWQiOiL/IiwiY29udGVudCI6eyJwYXRoIjoiY29udGVudC9kb2N1bWVudC5qc29uIiwiaGFzaCI6InNoYTI1Njo1ZDY5ZTVhY2MwMWU4Yjc2ZGYzNTUzMWY5MTk5ZWRhN2Y1OTRhOTcyZWVjN2Q1NzE4MDcxODQyMDYyZmIzOWNjIn0sIm1ldGFkYXRhIjp7ImR1YmxpbkNvcmUiOiJtZXRhZGF0YS9kdWJsaW4tY29yZS5qc29uIn19"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Signed Document\",\"creator\":\"A. Author\"}}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "REJECT",
+      "atMost": "REJECT"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-MANIFEST-UNPARSEABLE",
+        "atLeast": "REJECT",
+        "atMost": "REJECT"
+      }
+    ]
+  }
+}
