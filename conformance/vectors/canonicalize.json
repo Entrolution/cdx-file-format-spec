@@ -1476,6 +1476,57 @@
       },
       "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"about\":{\"@id\":\"#b0\"}}},\"children\":[],\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
       "expectedId": "sha256:6a0d783394f7c4886cfd4d9647d4b5ea7f7253093f387395999127028c1bdd79"
+    },
+    {
+      "name": "reject-text-marks-object",
+      "description": "The `marks` of a text node is one mark, not an array of marks, which is a canonicalization error (§4.3.1 item 3).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":{\"type\":\"anchor\",\"id\":\"a\"}}]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectReject": true
+    },
+    {
+      "name": "reject-text-marks-null",
+      "description": "The `marks` of a text node is `null`, which is not an array (§4.3.1 item 3).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":null}]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectReject": true
+    },
+    {
+      "name": "reject-text-marks-string-in-mark-content",
+      "description": "A text node in the `content` of a `presentation:footnote` mark has a `marks` that is a string (§4.3.1 items 3 and 4).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"presentation:footnote\",\"content\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":\"bold\"}]}]}]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectReject": true
+    },
+    {
+      "name": "reject-text-marks-string-in-extension-data",
+      "description": "A `vendor:chart` block has data of its own in the shape of a text node, and its `marks` is a string. Mark normalization applies to it (§4.3.1 item 3).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"vendor:chart\",\"data\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":\"bold\"}]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectReject": true
+    },
+    {
+      "name": "attributes-marks-not-an-array",
+      "description": "Beneath `attributes` an object has the shape of a text node, and its `marks` is a string. Mark normalization does not apply there, so it is kept as authored (§4.3.1 item 3).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"note\":{\"type\":\"text\",\"value\":\"x\",\"marks\":\"bold\"}}},\"children\":[]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"note\":{\"marks\":\"bold\",\"type\":\"text\",\"value\":\"x\"}}},\"children\":[],\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:2d5aebb5371d8b1c5855575a2b62f8afad3df8e55e64f7a19ffea3521025d982"
     }
   ]
 }

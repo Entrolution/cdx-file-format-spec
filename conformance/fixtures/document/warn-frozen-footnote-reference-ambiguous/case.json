@@ -40,6 +40,11 @@
         "code": "CDX-E-FOOTNOTE-REFERENCE-AMBIGUOUS",
         "atLeast": "WARNING",
         "atMost": "WARNING"
+      },
+      {
+        "code": "CDX-E-FOOTNOTE-KEY-DUPLICATE",
+        "atLeast": "WARNING",
+        "atMost": "WARNING"
       }
     ],
     "signatures": [

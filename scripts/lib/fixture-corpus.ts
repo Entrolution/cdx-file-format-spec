@@ -23,12 +23,13 @@
  * committed archive uses Store (method 0) so its bytes are byte-stable across
  * zlib/Node versions; Deflate support is exercised in-memory by check-fixtures.ts,
  * not by a committed archive. The signed documents are in signed-fixtures.ts, and
- * some malformed ones in malformed-fixtures.ts.
+ * others in malformed-fixtures.ts and content-rule-fixtures.ts.
  */
 
 import type { ZipRecipe, ZipEntryRecipe } from './zip-writer.js';
 import type { Disposition } from './disposition.js';
 import type { ExpectedSignature } from './conformance-suite.js';
+import { CONTENT_RULE_FIXTURES } from './content-rule-fixtures.js';
 import { MALFORMED_FIXTURES } from './malformed-fixtures.js';
 import { SIGNED_FIXTURES } from './signed-fixtures.js';
 
@@ -60,10 +61,10 @@ const rejectOnly = (code: string): AuthoredVerdict => ({
   findings: [{ code, atLeast: 'REJECT', atMost: 'REJECT' }],
 });
 
-/** An exact WARNING carried by a single finding (readable but flawed). */
-const warnOnly = (code: string): AuthoredVerdict => ({
+/** An exact WARNING (readable but flawed), with these findings. */
+const warnOnly = (...codes: string[]): AuthoredVerdict => ({
   documentDisposition: { atLeast: 'WARNING', atMost: 'WARNING' },
-  findings: [{ code, atLeast: 'WARNING', atMost: 'WARNING' }],
+  findings: codes.map((code) => ({ code, atLeast: 'WARNING', atMost: 'WARNING' })),
 });
 
 /** A minimal well-formed CDX part set (Store; the container reader never parses these). */
@@ -284,24 +285,20 @@ const CONTENT_SEMANTIC_DANGLING =
 const CONTENT_SEMANTIC_DANGLING_HASH = 'sha256:bc004c0f5f81ed2229b1557e663bd2566a5206a9136d4dfdabbe19a04b79dd17';
 
 // Footnote resolution (Semantic Extension §4.5.2). The OK body exercises BOTH keys in one
-// document: the first mark carries an `id` matching a block's (id match takes precedence),
+// document: the first mark carries an `id` matching a block's,
 // the second carries only a `number` and matches the block with the equal `number`.
 // Every key is LOAD-BEARING, which the first draft of this fixture got wrong: its id-matched
 // mark also carried a `number` that resolved uniquely on its own, so deleting the id-precedence
 // branch left the fixture green. Here `fn1` and `fn2` deliberately SHARE `number: 1`, so the
 // first mark resolves only via id match — without that branch its marker is ambiguous. The
 // second mark exercises `number`, the third `symbol`; deleting either arm turns this red. Both
-// blocks sharing the marker carry ids, so §4.5.2's "absent `id`s" uniqueness MUST is not
-// engaged and the document is genuinely clean.
+// blocks sharing the marker carry ids, as §4.5.2 requires, so the document is genuinely clean.
 const CONTENT_FOOTNOTE_OK =
   '{"version":"0.1","blocks":[{"type":"paragraph","id":"p1","children":[{"type":"text","value":"a","marks":[{"type":"footnote","number":1,"id":"fn1"}]},{"type":"text","value":"b","marks":[{"type":"footnote","number":2}]},{"type":"text","value":"c","marks":[{"type":"footnote","symbol":"dagger"}]}]},{"type":"semantic:footnote","id":"fn1","number":1,"content":"note"},{"type":"semantic:footnote","id":"fn2","number":1,"content":"note"},{"type":"semantic:footnote","number":2,"content":"note"},{"type":"semantic:footnote","symbol":"dagger","content":"note"}]}';
 const CONTENT_FOOTNOTE_OK_HASH = 'sha256:93639de26f8fca596546bd9a0c2ae4983bf34515fddd27f9c9a235e60cc5fef6';
 const CONTENT_FOOTNOTE_DANGLING =
   '{"version":"0.1","blocks":[{"type":"paragraph","id":"p1","children":[{"type":"text","value":"a","marks":[{"type":"footnote","number":9}]}]},{"type":"semantic:footnote","number":1,"content":"note"}]}';
 const CONTENT_FOOTNOTE_DANGLING_HASH = 'sha256:f1ec6502a787a9e5b25a77a7fc4248dd017b2a0c567bfdb79750d3963b3d1fa4';
-// Two blocks share `number: 1` and neither carries an `id`, which §4.5.2 forbids ("absent
-// `id`s, no two may share a `number` or a `symbol`"). The mark resolves to the first in
-// document order and the reader warns.
 const CONTENT_FOOTNOTE_AMBIGUOUS =
   '{"version":"0.1","blocks":[{"type":"paragraph","id":"p1","children":[{"type":"text","value":"a","marks":[{"type":"footnote","number":1}]}]},{"type":"semantic:footnote","number":1,"content":"note"},{"type":"semantic:footnote","number":1,"content":"note"}]}';
 const CONTENT_FOOTNOTE_AMBIGUOUS_HASH = 'sha256:256900baf4da7d822b3624c33f27a87cbb4bf3bcbd44f367a735ba91f649be17';
@@ -2013,7 +2010,7 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
   // --- required metadata: the Dublin Core part and its terms (§5.4.2) ---------
   {
     name: 'reject-metadata-unreferenced',
-    description: 'The manifest declares no `metadata` object at all. `metadata` is a required manifest field and `metadata.dublinCore` is required within it, so the manifest is missing a required field — §5.4.2\'s manifest row, REJECT in every state, exactly as an absent `content` would be. The erratum settled this: §5.4.2\'s metadata row is explicitly PART-level (a Dublin Core part referenced but absent or unparseable, or a missing required term) and does not reach an absent FIELD. The sibling `reject-metadata-reference-malformed` pins the MISTYPED arm and `warn-metadata-part-missing` the referenced-but-absent part, which keeps its WARNING. The content also carries a dangling `#nope` anchor, and the SECOND expected finding is the point: a REJECT must not short-circuit the passes that follow it, and a case expecting one finding could not tell whether they ran.',
+    description: 'The manifest declares no `metadata` object at all. `metadata` is a required manifest field and `metadata.dublinCore` is required within it, so the manifest is missing a required field — §5.4.2\'s manifest row, REJECT in every state, exactly as an absent `content` would be. The erratum settled this: §5.4.2\'s metadata row is explicitly PART-level (a Dublin Core part referenced but absent or unparseable, or a missing required term) and does not reach an absent FIELD. The sibling `reject-metadata-reference-malformed` pins the MISTYPED arm and `warn-metadata-part-missing` the referenced-but-absent part, which keeps its WARNING. The content also carries a dangling `#nope` anchor, which a reader that checks the content reports too.',
     layer: 'document',
     requires: ['container', 'document'],
     clause: 'Manifest section 4.11; Metadata sections 3.3.1, 3.3.2; State Machine section 5.4.2',
@@ -2032,12 +2029,8 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
     // An exact pin, not an interval: the row assigns REJECT in both columns, so there is
     // no open reading left to foreclose.
     //
-    // THE DANGLING ANCHOR IS LOAD-BEARING, not incidental colour. A REJECT arm that
-    // early-returned would report the manifest defect and silently stop — no classifier,
-    // no reference resolution, no id recompute — and with only one expected finding the
-    // subset comparator could not see the difference. Expecting a SECOND finding from a
-    // later pass is what makes the no-early-return rule observable: mutation-tested, and
-    // an added `return` turns this case red.
+    // The dangling anchor shows whether the reference reader goes on after the manifest
+    // defect (the capability-scoping section of scripts/check-fixtures.ts).
     expect: {
       documentDisposition: { atLeast: 'REJECT', atMost: 'REJECT' },
       findings: [
@@ -3731,7 +3724,7 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
   },
   {
     name: 'positive-footnote-resolved',
-    description: 'All three of §4.5.2\'s resolution keys in one document, each load-bearing. The first `footnote` mark resolves by ID MATCH — and only by it, because `fn1` and `fn2` deliberately share `number: 1`, so without id precedence that mark\'s marker is ambiguous. The second resolves by `number`, the third by `symbol` (§4.5.1a), so deleting either marker arm turns this fixture red. Both blocks sharing a marker carry `id`s, so §4.5.2\'s "absent `id`s" uniqueness MUST is not engaged and the document is genuinely clean. The positive control for the footnote arm of §5.4.2\'s extension-cross-reference row, and for the erratum that made it work: until §4.3.1 item 5 stopped relabelling a `semantic:footnote` block id, the mark kept `fn1` while the block became `b0`, so id match could never hold on the canonical form. No side file is involved — §4.5.2 gives footnotes none, so the namespace is purely in-document. CLEAN.',
+    description: 'All three of §4.5.2\'s resolution keys in one document, each load-bearing. The first `footnote` mark resolves by ID MATCH — and only by it, because `fn1` and `fn2` deliberately share `number: 1`, so without id precedence that mark\'s marker is ambiguous. The second resolves by `number`, the third by `symbol` (§4.5.1a), so deleting either marker arm turns this fixture red. Both blocks sharing a marker carry `id`s, as §4.5.2 requires. The positive control for the footnote arm of §5.4.2\'s extension-cross-reference row, and for the erratum that made it work: until §4.3.1 item 5 stopped relabelling a `semantic:footnote` block id, the mark kept `fn1` while the block became `b0`, so id match could never hold on the canonical form. No side file is involved — §4.5.2 gives footnotes none, so the namespace is purely in-document. CLEAN.',
     layer: 'document',
     requires: ['container', 'document'],
     clause: 'Semantic Extension section 4.5.2; Document Hashing section 4.3.1 item 5; State Machine section 5.4.2',
@@ -3755,7 +3748,7 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
   },
   {
     name: 'warn-footnote-reference-ambiguous',
-    description: 'Two `semantic:footnote` blocks share `number: 1` and neither carries an `id`, which §4.5.2 forbids ("and — absent `id`s — no two may share a `number` or a `symbol`"), and a mark carries that marker. Distinct from the dangling case and given its own code: the mark DOES resolve — §4.5.2 sends the reader to the first block in document order — so the defect is the violated uniqueness MUST, not a missing target. That the FIRST block is the one chosen cannot be asserted here, the comparator being a subset check over reported findings; it is pinned in scripts/test-document-verdict.ts.',
+    description: 'Two `semantic:footnote` blocks share `number: 1` and neither carries an `id`, which §4.5.2 forbids, and a mark carries that marker. Distinct from the dangling case and given its own code: the mark DOES resolve — §4.5.2 sends the reader to the first block in document order — so the defect is the violated uniqueness MUST, not a missing target. The repeated number is a finding of its own.',
     layer: 'document',
     requires: ['container', 'document', 'ext:semantic'],
     clause: 'Semantic Extension section 4.5.2, section 11',
@@ -3763,11 +3756,11 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
       manifestJson({ content: { path: 'content/document.json', hash: CONTENT_FOOTNOTE_AMBIGUOUS_HASH } }),
       contentBody(CONTENT_FOOTNOTE_AMBIGUOUS, 'Ambiguous Footnote'),
     ),
-    expect: warnOnly('CDX-E-FOOTNOTE-REFERENCE-AMBIGUOUS'),
+    expect: warnOnly('CDX-E-FOOTNOTE-REFERENCE-AMBIGUOUS', 'CDX-E-FOOTNOTE-KEY-DUPLICATE'),
   },
   {
     name: 'reject-config-path-traversal',
-    description: 'A `{path, hash}` reference in the `semantic` config slot declares `../glossary.json`, which escapes the archive root. The sibling `bibliography` reference is well-formed but its stored bytes do not match its declared hash, and that finding is expected too: a reader that abandons the whole slot set at the unsafe path loses the sibling\'s tamper-evidence.',
+    description: 'A `{path, hash}` reference in the `semantic` config slot declares `../glossary.json`, which escapes the archive root. The sibling `bibliography` reference is well-formed but its stored bytes do not match its declared hash, and a reader that checks it reports that too.',
     layer: 'document',
     requires: ['container', 'document'],
     clause: 'Security Extension section 9.7; Container Format section 9.1; State Machine sections 5.4.2, 5.4.3',
@@ -4176,25 +4169,25 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
   },
   {
     name: 'ignore-references-inside-unrecognized-block',
-    description: 'A `vendor:widget` block contains internal references. None has a target, or its position is past the end of the target. A reader that does not recognize the block does not resolve them.',
+    description: 'A `vendor:widget` block contains internal references. Each has no target, or a position that is invalid or past the end of the target. A reader that does not recognize the block does not resolve them.',
     layer: 'document',
     requires: ['container', 'document'],
     clause: 'State Machine section 5.4.3',
     recipe: documentArchive(
-      manifestJson({ content: { path: 'content/document.json', hash: 'sha256:ce6e243c2b9c17518b677d15380d00beaf30965b5b010d9bcbea4715c61ae39c' } }),
-      contentBody('{"version":"0.1","blocks":[{"type":"paragraph","id":"p","children":[{"type":"text","value":"abc"}]},{"type":"vendor:widget","children":[{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"link","href":"#gone"}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"link","href":"#p/99"}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"academic:theorem-ref","target":"#gone"}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"academic:equation-ref","target":"#gone"}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"academic:algorithm-ref","target":"#gone"}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"citation","refs":["gone"]}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"glossary","ref":"gone"}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"footnote","number":9}]}]},{"type":"academic:theorem","variant":"lemma","uses":["#gone"],"children":[]},{"type":"academic:proof","of":"#gone","children":[]},{"type":"semantic:ref","target":"#gone"},{"type":"presentation:reference","target":"#gone"},{"type":"semantic:term","id":"t","term":"T","definition":"D","see":["gone"]}]}]}', 'References In Unrecognized Block'),
+      manifestJson({ content: { path: 'content/document.json', hash: 'sha256:0146064a3e292a6483545c1c8757bf06e519064d50fd1402e9820b5f7ccbbb1d' } }),
+      contentBody('{"version":"0.1","blocks":[{"type":"paragraph","id":"p","children":[{"type":"text","value":"abc"}]},{"type":"vendor:widget","children":[{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"link","href":"#gone"}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"link","href":"#p/99"}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"link","href":"#p/3-1"}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"link","href":"#p/x"}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"academic:theorem-ref","target":"#gone"}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"academic:equation-ref","target":"#gone"}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"academic:algorithm-ref","target":"#gone"}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"citation","refs":["gone"]}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"glossary","ref":"gone"}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"footnote","number":9}]}]},{"type":"academic:theorem","variant":"lemma","uses":["#gone"],"children":[]},{"type":"academic:proof","of":"#gone","children":[]},{"type":"semantic:ref","target":"#gone"},{"type":"presentation:reference","target":"#gone"},{"type":"semantic:term","id":"t","term":"T","definition":"D","see":["gone"]}]}]}', 'References In Unrecognized Block'),
     ),
     expect: ignoreOnly('CDX-E-BLOCK-TYPE-UNKNOWN-NAMESPACED'),
   },
   {
     name: 'ignore-references-inside-unrecognized-mark',
-    description: 'The content of a `vendor:aside` mark contains internal references. None has a target, or its position is past the end of the target. A reader that does not recognize the mark does not resolve them.',
+    description: 'The content of a `vendor:aside` mark contains internal references. Each has no target, or a position that is invalid or past the end of the target. A reader that does not recognize the mark does not resolve them.',
     layer: 'document',
     requires: ['container', 'document'],
     clause: 'State Machine section 5.4.3',
     recipe: documentArchive(
-      manifestJson({ content: { path: 'content/document.json', hash: 'sha256:5b34c67505c64648f4f8ffab48474e03ca6c7fdf398c2b08d78f3874f521a421' } }),
-      contentBody('{"version":"0.1","blocks":[{"type":"paragraph","id":"p","children":[{"type":"text","value":"abc"}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"vendor:aside","content":[{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"link","href":"#gone"}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"link","href":"#p/99"}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"academic:theorem-ref","target":"#gone"}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"academic:equation-ref","target":"#gone"}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"academic:algorithm-ref","target":"#gone"}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"citation","refs":["gone"]}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"glossary","ref":"gone"}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"footnote","number":9}]}]},{"type":"academic:theorem","variant":"lemma","uses":["#gone"],"children":[]},{"type":"academic:proof","of":"#gone","children":[]},{"type":"semantic:ref","target":"#gone"},{"type":"presentation:reference","target":"#gone"},{"type":"semantic:term","id":"t","term":"T","definition":"D","see":["gone"]}]}]}]}]}', 'References In Unrecognized Mark'),
+      manifestJson({ content: { path: 'content/document.json', hash: 'sha256:9e0c977035d8e51dcd785e4d383a89f4f8abb6732044cc875a829be8bc003e8d' } }),
+      contentBody('{"version":"0.1","blocks":[{"type":"paragraph","id":"p","children":[{"type":"text","value":"abc"}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"vendor:aside","content":[{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"link","href":"#gone"}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"link","href":"#p/99"}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"link","href":"#p/3-1"}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"link","href":"#p/x"}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"academic:theorem-ref","target":"#gone"}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"academic:equation-ref","target":"#gone"}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"academic:algorithm-ref","target":"#gone"}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"citation","refs":["gone"]}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"glossary","ref":"gone"}]}]},{"type":"paragraph","children":[{"type":"text","value":"x","marks":[{"type":"footnote","number":9}]}]},{"type":"academic:theorem","variant":"lemma","uses":["#gone"],"children":[]},{"type":"academic:proof","of":"#gone","children":[]},{"type":"semantic:ref","target":"#gone"},{"type":"presentation:reference","target":"#gone"},{"type":"semantic:term","id":"t","term":"T","definition":"D","see":["gone"]}]}]}]}]}', 'References In Unrecognized Mark'),
     ),
     expect: ignoreOnly('CDX-E-MARK-TYPE-UNKNOWN-NAMESPACED'),
   },
@@ -4420,13 +4413,6 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
   },
 
   // === B1b-3c-1a: anchor POSITION validity (03a §2.2, §3, §7.3) ======================
-  //
-  // Only the arms carrying a CONCRETE disposition are fixtures. The structural arm
-  // (CDX-E-ANCHOR-POSITION-INVALID) has `disposition: null` — §5.4.2 assigns it no row —
-  // and the fixture comparator cannot express a null-disposition finding at all: it
-  // requires every expected finding to carry a disposition interval. No fixture in the
-  // published corpus asserts a null-disposition code, for that reason.
-  // Those arms are pinned in scripts/test-document-verdict.ts instead.
   {
     name: 'warn-anchor-position-out-of-range',
     description: 'A `link` mark href `#p1/20-25` whose target block holds 13 code points of text, so the range runs off the end of the text it addresses. Anchors and References section 7.3 makes a position exceeding the target text a defect, and section 7.2 tabulates it at the same severities as a dangling anchor. The reference RESOLVES — this is not the dangling row — so a reader that checked only target existence reports nothing here.',
@@ -4477,7 +4463,7 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
   },
   {
     name: 'warn-anchor-position-out-of-range-code-block',
-    description: 'A `link` href `#code1/0-99` into a `codeBlock` holding 12 code points. Anchors & References section 3 names `codeBlock` among the text-bearing blocks outright, so a position addresses its text exactly as it would a paragraph\'s and an out-of-bounds one is the tabulated WARNING. The case exists because a `codeBlock` reaches its text node through an `allOf` that NARROWS it (section 4: exactly one marks-free text node) rather than through a direct schema reference — an implementation deriving the text-bearing set from direct references alone drops it, reports a conformant in-bounds anchor into source code as targeting a non-text-bearing block, and downgrades this case to the structural code, whose disposition is null. Anchoring a range of code is the ordinary reason to anchor at all, so that is a live false positive.',
+    description: 'A `link` href `#code1/0-99` into a `codeBlock` holding 12 code points. Anchors & References section 3 names `codeBlock` among the text-bearing blocks outright, so a position addresses its text exactly as it would a paragraph\'s and an out-of-bounds one is the tabulated WARNING. The case exists because a `codeBlock` reaches its text node through an `allOf` that NARROWS it (section 4: exactly one marks-free text node) rather than through a direct schema reference — an implementation deriving the text-bearing set from direct references alone drops it, reports a conformant in-bounds anchor into source code as targeting a non-text-bearing block, and reports an invalid position instead. Anchoring a range of code is the ordinary reason to anchor at all, so that is a live false positive.',
     layer: 'document',
     requires: ['container', 'document'],
     clause: 'Anchors and References sections 3, 7.2, 7.3; Content Blocks section 4; State Machine section 5.4.2',
@@ -4489,7 +4475,7 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
   },
   {
     name: 'warn-anchor-position-out-of-range-unsafe-integer',
-    description: 'A range `#p1/9007199254740992-9007199254740993` whose two bounds are DISTINCT integers that round to the same IEEE-754 double. Schema-valid: `contentAnchorUri`\'s pattern admits an unbounded `[0-9]+`, and Document Hashing section 4.3.2\'s 2^53 limit governs hashed NUMBERS, not digits inside a string. A reader deciding `start < end` after converting to a double finds them equal, takes the STRUCTURAL arm, and reports a null-disposition finding — silently downgrading a WARNING that Anchors & References section 7.2 tabulates. The bound must be compared before conversion; the Python oracle uses arbitrary-precision integers and reaches the correct answer either way, so this is a live two-implementation disagreement rather than a shared blind spot.',
+    description: 'A range `#p1/9007199254740992-9007199254740993` whose two bounds are DISTINCT integers that round to the same IEEE-754 double. Schema-valid: `contentAnchorUri`\'s pattern admits an unbounded `[0-9]+`, and Document Hashing section 4.3.2\'s 2^53 limit governs hashed NUMBERS, not digits inside a string. A reader deciding `start < end` after converting to a double finds them equal and reports an invalid position instead. The bound must be compared before conversion; the Python oracle uses arbitrary-precision integers and reaches the correct answer either way, so this is a live two-implementation disagreement rather than a shared blind spot.',
     layer: 'document',
     requires: ['container', 'document'],
     clause: 'Anchors and References sections 2.1, 3, 7.2, 7.3; State Machine section 5.4.2',
@@ -4525,7 +4511,7 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
   },
   {
     name: 'warn-cross-reference-position-out-of-range',
-    description: 'An `academic:theorem-ref` mark whose `target` `#p1/20-25` resolves to a block holding 13 code points. WARNING in EVERY state, unlike the same defect in a `link` mark (`warn-anchor-position-out-of-range`), so it has a code of its own. The mark targets a PARAGRAPH deliberately, and that is the only shape in which this code can fire: a position addresses the concatenated text of a text-bearing block (§3), so a `*-ref` naming a theorem or equation block instead carries the structural CDX-E-ANCHOR-POSITION-INVALID, whose disposition is null.',
+    description: 'An `academic:theorem-ref` mark whose `target` `#p1/20-25` resolves to a block holding 13 code points. WARNING in EVERY state, unlike the same defect in a `link` mark (`warn-anchor-position-out-of-range`), so it has a code of its own. The mark targets a PARAGRAPH deliberately, and that is the only shape in which this code can fire: a position addresses the concatenated text of a text-bearing block (§3), so a position in a `*-ref` that names a theorem or equation block is invalid instead (CDX-E-CROSS-REFERENCE-POSITION-INVALID).',
     layer: 'document',
     requires: ['container', 'document', 'ext:academic'],
     clause: 'Anchors and References sections 3, 7.3, 11; State Machine section 5.4.2',
@@ -4612,6 +4598,7 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
     expect: warnOnly('CDX-E-ANCHOR-POSITION-OUT-OF-RANGE'),
   },
 
+  ...CONTENT_RULE_FIXTURES,
   ...MALFORMED_FIXTURES,
   ...SIGNED_FIXTURES,
 ];

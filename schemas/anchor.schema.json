@@ -109,7 +109,6 @@
           "description": "The credentials that MUST each have a valid signature present. A verifier rejects a frozen or published document if any required signer is unsatisfied (stripped or downgraded). Order is not significant; entries are unique.",
           "items": { "$ref": "#/$defs/requiredSigner" },
           "minItems": 1,
-          "maxItems": 256,
           "uniqueItems": true
         }
       },

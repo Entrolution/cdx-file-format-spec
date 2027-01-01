@@ -1,5 +1,5 @@
 {
-  "description": "An `academic:theorem-ref` mark whose `target` `#p1/20-25` resolves to a block holding 13 code points. WARNING in EVERY state, unlike the same defect in a `link` mark (`warn-anchor-position-out-of-range`), so it has a code of its own. The mark targets a PARAGRAPH deliberately, and that is the only shape in which this code can fire: a position addresses the concatenated text of a text-bearing block (§3), so a `*-ref` naming a theorem or equation block instead carries the structural CDX-E-ANCHOR-POSITION-INVALID, whose disposition is null.",
+  "description": "An `academic:theorem-ref` mark whose `target` `#p1/20-25` resolves to a block holding 13 code points. WARNING in EVERY state, unlike the same defect in a `link` mark (`warn-anchor-position-out-of-range`), so it has a code of its own. The mark targets a PARAGRAPH deliberately, and that is the only shape in which this code can fire: a position addresses the concatenated text of a text-bearing block (§3), so a position in a `*-ref` that names a theorem or equation block is invalid instead (CDX-E-CROSS-REFERENCE-POSITION-INVALID).",
   "layer": "document",
   "requires": [
     "container",

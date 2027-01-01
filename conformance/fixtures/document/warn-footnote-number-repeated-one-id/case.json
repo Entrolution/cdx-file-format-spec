@@ -1,0 +1,39 @@
+{
+  "description": "Two footnotes have the number 1, and only one of them has an `id`. The footnote mark names that one by its `id`.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document",
+    "ext:semantic"
+  ],
+  "clause": "Semantic Extension section 4.5.2; State Machine section 5.4.2",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:9d2ab1e8c9f0a56f06fdd2227037f0c5b6ce9e41465682a88f720858d5f8184e\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"}}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"children\":[{\"type\":\"text\",\"value\":\"a\",\"marks\":[{\"type\":\"footnote\",\"number\":1,\"id\":\"fn1\"}]}]},{\"type\":\"semantic:footnote\",\"id\":\"fn1\",\"number\":1,\"content\":\"note\"},{\"type\":\"semantic:footnote\",\"number\":1,\"content\":\"note\"}]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Content Rules\",\"creator\":\"A. Author\"}}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "WARNING",
+      "atMost": "WARNING"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-FOOTNOTE-KEY-DUPLICATE",
+        "atLeast": "WARNING",
+        "atMost": "WARNING"
+      }
+    ]
+  }
+}

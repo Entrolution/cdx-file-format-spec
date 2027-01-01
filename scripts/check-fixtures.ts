@@ -419,11 +419,14 @@ console.log('\nCapability scoping:');
   const extensions = [...new Set(['cdx.security', ...[...vocabulary.extensionBlocks.values(), ...vocabulary.extensionMarks.values()].map((t) => t.extension)])].sort();
   const trustedDids = loadTrustedDids(CONF);
   const cases = FIXTURE_CORPUS.filter((c) => c.layer === 'document');
-  /** Why a reader with this support misses a fixture's expectation, or null. */
-  const miss = (c: (typeof cases)[number], supported: string[], trusted: ReadonlySet<string>): string | null => {
+  const read = (c: (typeof cases)[number], supported: string[], trusted: ReadonlySet<string>): ReturnType<typeof documentVerdict> => {
     const bytes = buildZip(c.recipe);
     const support = { major: 0, minor: 1, extensions: new Map(supported.map((e) => [e, 0] as const)), trustedDids: trusted };
-    const values = documentVerdict(bytes, readArchive(bytes), support, vocabulary) as unknown as Record<string, unknown>;
+    return documentVerdict(bytes, readArchive(bytes), support, vocabulary);
+  };
+  /** Why a reader with this support misses a fixture's expectation, or null. */
+  const miss = (c: (typeof cases)[number], supported: string[], trusted: ReadonlySet<string>): string | null => {
+    const values = read(c, supported, trusted) as unknown as Record<string, unknown>;
     const report = { capabilities: ['core'], results: [{ kind: c.layer, name: c.name, outcome: 'value', values }] };
     const [verdict] = evaluate([{ kind: c.layer, vectors: [{ name: c.name, expect: c.expect }] }] as never, report as never).cases;
     return verdict.status === 'pass' ? null : (verdict.detail ?? verdict.status);
@@ -433,6 +436,16 @@ console.log('\nCapability scoping:');
     if (why !== null) fail(`${c.name} fails with every capability supported: ${why}`);
     return why === null;
   });
+  // The comparator lets a reader leave findings out where a case expects a finding at REJECT.
+  const incomplete = met.filter((c) => {
+    const reported = new Set(read(c, extensions, trustedDids).findings.map((f) => f.code));
+    return c.expect.findings.some((f) => !reported.has(f.code));
+  });
+  const unread = FIXTURE_CORPUS.filter(({ layer, expect: { findings } }) =>
+    layer !== 'document' && findings.some((f) => f.atLeast === 'REJECT') && findings.some((f) => f.atLeast !== 'REJECT'));
+  if (incomplete.length > 0) fail(`the reference reader leaves out a finding of: ${incomplete.map((c) => c.name).join(', ')}`);
+  else if (unread.length > 0) fail(`nothing here checks that the reference reader reports every finding of: ${unread.map((c) => c.name).join(', ')}`);
+  else ok('the reference reader reports every finding that a case lists');
   const lacking: Array<[string, (c: (typeof cases)[number]) => string | null]> = [
     ...extensions.map((extension): (typeof lacking)[number] =>
       [`ext:${extension.slice('cdx.'.length)}`, (c) => miss(c, extensions.filter((e) => e !== extension), trustedDids)]),

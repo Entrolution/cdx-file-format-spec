@@ -54,12 +54,11 @@ specification and cites the row it was taken from. An entry can also have a
 
 ### A null disposition is not permission to ignore
 
-Some defect classes carry `"disposition": null`. That records an honest fact
-about the specification, not a licence: section 5.4.2 tabulates dispositions for
-a specific list of failure classes, and a defect can be missing from that list,
-such as an anchor position whose end is not after its start. Rather than stretch
-another row to cover it, the entry says why no row applies. The vocabulary never
-invents normativity it cannot cite.
+Some codes carry `"disposition": null`. That is not a licence to ignore them:
+section 5.4.2 has no row for what the code records, such as an archive entry whose
+compression method the reader does not have. Rather than stretch another row to
+cover it, the entry says why no row applies. The vocabulary never invents
+normativity it cannot cite.
 
 ### Two vocabularies that look alike
 

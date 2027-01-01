@@ -171,6 +171,17 @@ const err = (code: string): Pick<AdapterResult, 'outcome' | 'error'> => ({ outco
     ...sameIdVector,
     expect: { ...(sameIdVector.expect as object), signatures: [{ id: 'a', anyOf: ['valid', 'unknown'] }, { id: 'a', state: 'valid' }] },
   } as unknown as SuiteVector;
+  const refusedVector = {
+    name: 'n',
+    expect: {
+      documentDisposition: { atLeast: 'REJECT', atMost: 'REJECT' },
+      findings: [{ code: 'CDX-E-A', atLeast: 'REJECT', atMost: 'REJECT' }, { code: 'CDX-E-B', atLeast: 'WARNING', atMost: 'WARNING' }],
+    },
+  } as unknown as SuiteVector;
+  const floorVector = {
+    name: 'n',
+    expect: { documentDisposition: { atLeast: 'INTEGRITY-ERROR', atMost: 'REJECT' }, findings: [{ code: 'CDX-E-B', atLeast: 'INTEGRITY-ERROR', atMost: 'REJECT' }] },
+  } as unknown as SuiteVector;
   const NEG: Array<[string, string, SuiteVector, Pick<AdapterResult, 'outcome' | 'values' | 'error'>]> = [
     ['document-id id', 'document-id', { name: 'n', expectedCanonicalJcs: '{}', expectedId: 'sha256:aa' }, val({ canonicalJcs: '{}', id: 'sha256:bb' })],
     ['document-id jcs', 'document-id', { name: 'n', expectedCanonicalJcs: '{}', expectedId: 'sha256:aa' }, val({ canonicalJcs: '{"x":1}', id: 'sha256:aa' })],
@@ -244,6 +255,10 @@ const err = (code: string): Pick<AdapterResult, 'outcome' | 'error'> => ({ outco
       [`document signatures with one id: ${label}`, 'document', sameIdVector, val({ documentDisposition: 'INTEGRITY-ERROR', findings: [], signatures })]),
     ['document signatures with one id: `unknown` twice where one entry allows it', 'document',
       overlappingVector, val({ documentDisposition: 'INTEGRITY-ERROR', findings: [], signatures: [{ id: 'a', state: 'unknown' }, { id: 'a', state: 'unknown' }] })],
+    ['document refused, without the finding at REJECT', 'document', refusedVector, val({ documentDisposition: 'REJECT', findings: [{ code: 'CDX-E-B', disposition: 'WARNING' }] })],
+    ['document refused, with a lesser finding out of its interval', 'document', refusedVector,
+      val({ documentDisposition: 'REJECT', findings: [{ code: 'CDX-E-A', disposition: 'REJECT' }, { code: 'CDX-E-B', disposition: 'REJECT' }] })],
+    ['document refused where the case expects no finding at REJECT, without its finding', 'document', floorVector, val({ documentDisposition: 'REJECT', findings: [] })],
     ['document finding-out-of-interval', 'document', { name: 'n', expect: { documentDisposition: { atLeast: 'REJECT', atMost: 'REJECT' }, findings: [{ code: 'CDX-E-CONTENT-PART-MISSING', atLeast: 'REJECT', atMost: 'REJECT' }] } } as unknown as SuiteVector, val({ documentDisposition: 'REJECT', findings: [{ code: 'CDX-E-CONTENT-PART-MISSING', disposition: 'WARNING' }] })],
   ];
   const report = (kind: string, result: Pick<AdapterResult, 'outcome' | 'values' | 'error'>): AdapterReport => ({
@@ -262,6 +277,15 @@ const err = (code: string): Pick<AdapterResult, 'outcome' | 'error'> => ({ outco
   const uncovered = comparableKinds().filter((k) => !kindsCovered.has(k));
   if (uncovered.length === 0) ok(`every comparable kind (${comparableKinds().length}) has a negative fixture`);
   else fail(`kinds with no negative fixture: ${uncovered.join(', ')}`);
+
+  for (const findings of [
+    [{ code: 'CDX-E-A', disposition: 'REJECT' }],
+    [{ code: 'CDX-E-A', disposition: 'REJECT' }, { code: 'CDX-E-B', disposition: 'WARNING' }],
+  ]) {
+    const [verdict] = evaluate([{ kind: 'document', vectors: [refusedVector] }], report('document', val({ documentDisposition: 'REJECT', findings }))).cases;
+    if (verdict.status === 'pass') ok(`document refused, ${findings.length} of 2 findings reported: accepted`);
+    else fail(`a refused document should be accepted with ${findings.length} of 2 findings: ${verdict.detail}`);
+  }
 
   for (const [label, reported] of [
     ['in any order', { documentDisposition: 'INTEGRITY-ERROR', signatures: [{ id: 'b', state: 'untrusted' }, { id: 'a', state: 'unknown' }] }],

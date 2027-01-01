@@ -41,9 +41,8 @@
  *     reasoning as the academic cross-reference marks above.
  * A duplicate id is an error in every state (03a §7.2).
  *
- * An out-of-range POSITION is disposed of as a dangle in the same field is, by the kind of
- * reference that carries it (`POSITION_OUT_OF_RANGE_CODE`). §5.4.2 assigns no row to a
- * structurally invalid position.
+ * An invalid or out-of-range POSITION is disposed of as a dangle in the same field is, by the
+ * kind of reference that carries it (`POSITION_CODE`).
  *
  * THE REFERENCE SET MIRRORS `rewriteIds`. `canonicalize.ts` `rewriteIds` enumerates
  * exactly which fields hold a Content Anchor URI; MARK_REFERENCE_FIELDS and
@@ -69,6 +68,7 @@ import {
   normalizePath,
   assertBoundedDepth,
   MAX_CANONICALIZATION_DEPTH,
+  definedId,
 } from './canonicalize.js';
 import { categoryOfAssetPath } from './asset-index.js';
 import { isUnrecognizedNamespaced, type ContentVocabulary } from './content-classifier.js';
@@ -87,10 +87,13 @@ export const RESOLVER_CODE = {
   GLOSSARY_REFERENCE_DANGLING: 'CDX-E-GLOSSARY-REFERENCE-DANGLING',
   FOOTNOTE_REFERENCE_DANGLING: 'CDX-E-FOOTNOTE-REFERENCE-DANGLING',
   FOOTNOTE_REFERENCE_AMBIGUOUS: 'CDX-E-FOOTNOTE-REFERENCE-AMBIGUOUS',
+  FOOTNOTE_KEY_DUPLICATE: 'CDX-E-FOOTNOTE-KEY-DUPLICATE',
   LEGAL_CATEGORY_UNLISTED: 'CDX-E-LEGAL-CATEGORY-UNLISTED',
   ANCHOR_POSITION_INVALID: 'CDX-E-ANCHOR-POSITION-INVALID',
   ANCHOR_POSITION_OUT_OF_RANGE: 'CDX-E-ANCHOR-POSITION-OUT-OF-RANGE',
+  BLOCK_REFERENCE_POSITION_INVALID: 'CDX-E-BLOCK-REFERENCE-POSITION-INVALID',
   BLOCK_REFERENCE_POSITION_OUT_OF_RANGE: 'CDX-E-BLOCK-REFERENCE-POSITION-OUT-OF-RANGE',
+  CROSS_REFERENCE_POSITION_INVALID: 'CDX-E-CROSS-REFERENCE-POSITION-INVALID',
   CROSS_REFERENCE_POSITION_OUT_OF_RANGE: 'CDX-E-CROSS-REFERENCE-POSITION-OUT-OF-RANGE',
   ANNOTATION_ANCHOR_POSITION_INVALID: 'CDX-E-ANNOTATION-ANCHOR-POSITION-INVALID',
 } as const;
@@ -337,21 +340,25 @@ const BLOCK_REFERENCE_FIELDS: ReferenceField[] = [
 ];
 
 /**
- * The OUT-OF-RANGE code for each dangling code. A core anchor escalates when frozen and an
+ * The position codes for each dangling code. A core anchor escalates when frozen and an
  * extension cross-reference does not (§5.4.2), so they cannot share one.
  *
  * Keyed on `field.code` rather than declared per field, so the two can never disagree.
  * `ReferenceRowCode` makes the map total at compile time.
- *
- * `CDX-E-ANCHOR-POSITION-INVALID` deliberately does NOT split. Its disposition is null —
- * §5.4.2 assigns the structural arm no row at all — and a null disposition contributes
- * nothing to a verdict, so it cannot invert between kinds in any state. Splitting it would
- * publish several codes recording the same absence of a rule.
  */
-const POSITION_OUT_OF_RANGE_CODE: Record<ReferenceRowCode, string> = {
-  [RESOLVER_CODE.ANCHOR_DANGLING]: RESOLVER_CODE.ANCHOR_POSITION_OUT_OF_RANGE,
-  [RESOLVER_CODE.BLOCK_REFERENCE_DANGLING]: RESOLVER_CODE.BLOCK_REFERENCE_POSITION_OUT_OF_RANGE,
-  [RESOLVER_CODE.CROSS_REFERENCE_DANGLING]: RESOLVER_CODE.CROSS_REFERENCE_POSITION_OUT_OF_RANGE,
+const POSITION_CODE: Record<ReferenceRowCode, Record<'invalid' | 'out-of-range', string>> = {
+  [RESOLVER_CODE.ANCHOR_DANGLING]: {
+    invalid: RESOLVER_CODE.ANCHOR_POSITION_INVALID,
+    'out-of-range': RESOLVER_CODE.ANCHOR_POSITION_OUT_OF_RANGE,
+  },
+  [RESOLVER_CODE.BLOCK_REFERENCE_DANGLING]: {
+    invalid: RESOLVER_CODE.BLOCK_REFERENCE_POSITION_INVALID,
+    'out-of-range': RESOLVER_CODE.BLOCK_REFERENCE_POSITION_OUT_OF_RANGE,
+  },
+  [RESOLVER_CODE.CROSS_REFERENCE_DANGLING]: {
+    invalid: RESOLVER_CODE.CROSS_REFERENCE_POSITION_INVALID,
+    'out-of-range': RESOLVER_CODE.CROSS_REFERENCE_POSITION_OUT_OF_RANGE,
+  },
 };
 
 /**
@@ -425,14 +432,13 @@ export function resolveContentReferences(
         detail: `${field.type} ${field.field} "${value}" resolves to no block or anchor id in this document`,
       });
     }
-    // B1b-3c-1a: the position half (§2.2, §3, §7.3), independent of whether the id
+    // The position half (§2.2, §3, §7.3), independent of whether the id
     // resolved — `#gone/10-5` is malformed either way, and gating on resolution would let
-    // a dangling reference conceal a second defect. The structural arm has one code for
-    // every kind of reference, having no disposition to diverge.
+    // a dangling reference conceal a second defect.
     const verdict = checkAnchorPosition(anchorPosition(value), targets.get(target));
     if (verdict !== null) {
       findings.push({
-        code: verdict.bad === 'invalid' ? RESOLVER_CODE.ANCHOR_POSITION_INVALID : POSITION_OUT_OF_RANGE_CODE[field.code],
+        code: POSITION_CODE[field.code][verdict.bad],
         where,
         detail: `${field.type} ${field.field} "${value}": ${verdict.detail}`,
       });
@@ -529,9 +535,8 @@ export function resolveAnnotationAnchors(
   /**
    * The position half, for an anchor originating OUTSIDE the document hash. One code
    * covers the structural defects, the out-of-bounds case, and every anchor-bearing field
-   * of every layer — where hashed content splits the same defects four ways (one
-   * structural code, and one out-of-range code per kind of reference). Here every arm and
-   * every field takes the out-of-hash annotation row, WARNING in every state, so a split
+   * of every layer — where hashed content has a code for each defect and each kind of
+   * reference. Here every arm and every field takes the out-of-hash annotation row, WARNING in every state, so a split
    * would record a distinction the specification does not make.
    */
   const reportPosition = (pos: AnchorPosition, target: string | null, at: string): void => {
@@ -766,16 +771,9 @@ export interface SemanticNamespaces {
 
 /**
  * The three keys §4.5.2 resolves a `footnote` mark by, with the MULTIPLICITY of each marker
- * — not just its presence.
+ * — not just its presence. A plain set would resolve a mark with a repeated marker silently.
  *
- * Multiplicity is the point: §4.5.2 requires a marker to be unique ("and — absent `id`s —
- * no two may share a `number` or a `symbol`") and tells a reader that finds a marker
- * resolving to more than one block to warn and take the first in document order. A plain set
- * would resolve such a mark silently and lose the defect.
- *
- * Block `id`s are not counted: a repeat inside the shared identifier namespace is
- * CDX-E-ID-COLLISION, and one outside it (§4.3.1 item 5) is a gap OQ-007 records. §4.3.1
- * item 5 leaves these ids as authored, so an id match holds on the canonical form.
+ * §4.3.1 item 5 leaves the `id`s as authored, so an id match holds on the canonical form.
  */
 export interface FootnoteTargets {
   ids: ReadonlySet<string>;
@@ -784,6 +782,8 @@ export interface FootnoteTargets {
   symbols: ReadonlyMap<string, number>;
   /** Marker values of either kind carried inside an unrecognized block or mark. */
   uncounted: ReadonlySet<number | string>;
+  /** The keys that more than one counted block has and §4.5.2 requires to be unique, as JSON. */
+  repeated: ReadonlySet<string>;
 }
 
 /**
@@ -905,7 +905,7 @@ export function collectGlossaryIds(
  * a dangling footnote on a document the canonicalizer resolves.
  *
  * A block contributes each key it carries, independently: a block with an `id` AND a
- * `number` is reachable by either, which is exactly what §4.5.2's precedence rule needs.
+ * `number` is reachable by either.
  *
  * A block inside an unrecognized block or mark resolves a marker but is not counted, so it
  * cannot make one ambiguous (DD-027).
@@ -919,6 +919,7 @@ export function collectFootnoteTargets(
   const numbers = new Map<number, number>();
   const symbols = new Map<string, number>();
   const uncounted = new Set<number | string>();
+  const keys = new Map<string, { blocks: number; unique: boolean }>();
 
   walkContentNodes(
     content,
@@ -933,38 +934,24 @@ export function collectFootnoteTargets(
       // Count every occurrence, including the first: the count IS the ambiguity test.
       if (typeof node.number === 'number') numbers.set(node.number, (numbers.get(node.number) ?? 0) + 1);
       if (typeof node.symbol === 'string') symbols.set(node.symbol, (symbols.get(node.symbol) ?? 0) + 1);
+      const hasId = typeof node.id === 'string';
+      // A repeat among the ids that item 5 compares is CDX-E-ID-COLLISION.
+      const compared = definedId(node, ctx.inMarks, ctx.inArray, ctx.parentKey, ctx.blocked) !== undefined;
+      for (const name of ['id', 'number', 'symbol']) {
+        if (typeof node[name] !== (name === 'number' ? 'number' : 'string')) continue;
+        const key = JSON.stringify({ [name]: node[name] });
+        const seen = keys.get(key) ?? { blocks: 0, unique: false };
+        keys.set(key, { blocks: seen.blocks + 1, unique: seen.unique || (name === 'id' ? !compared : !hasId) });
+      }
     },
     { rawInput: true, assetMap, isUnrecognized: recognizer(vocab) },
   );
 
-  return { ids, numbers, symbols, uncounted };
+  const repeated = new Set([...keys].filter(([, { blocks, unique }]) => unique && blocks > 1).map(([key]) => key));
+  return { ids, numbers, symbols, uncounted, repeated };
 }
 
-/**
- * Resolve one `footnote` mark against the document's footnote blocks (§4.5.2).
- *
- * §4.5.2 orders the keys: "when both the mark and a block carry an `id`, the mark's `id`
- * MUST equal the block's `id` (id match takes precedence); otherwise the mark resolves by
- * its marker value".
- *
- * Where the mark carries an `id` that matches NO block, this falls back to the marker rather
- * than reporting immediately. That is the charitable reading, taken deliberately, and the
- * strict one ("resolves ... by a single key", so an `id` that matches nothing is itself the
- * dangling reference) is at least as well supported — arguably better, since it is the only
- * reading under which §4.5.2's MUST can be violated at all; the charitable reading effectively
- * re-reads "when both ... carry an `id`" as "when both carry an `id` AND they match", which
- * makes the MUST unfalsifiable.
- *
- * Two reasons to record rather than settle, neither of which is "the fallback is safer" — that
- * argument is circular, since under the strict reading the document is NOT resolvable:
- *   - the repo's standing rule under an unsettled reading is to prefer the non-reporting arm,
- *     rather than invent a defect the specification does not clearly assign;
- *   - no published fixture or vector carries the disputed shape, and the fixture comparator is
- *     a subset check, so a third-party reader implementing the STRICT reading still passes the
- *     corpus. The choice constrains nobody but this implementation.
- * Note the divergence is warn-vs-silent, not WARNING-vs-WARNING: under the charitable reading
- * nothing is reported at all.
- */
+/** Resolve one `footnote` mark against the document's footnote blocks (§4.5.2). An `id` on the mark is its only key. */
 function resolveFootnoteMark(mark: Record<string, unknown>, targets: FootnoteTargets): 'resolved' | 'ambiguous' | 'dangling' | 'keyless' {
   // A mark carrying NO resolution key is not a reference whose target is absent — it is a
   // structurally malformed mark of a known type (§4.5.1 requires "either `number` or
@@ -975,7 +962,7 @@ function resolveFootnoteMark(mark: Record<string, unknown>, targets: FootnoteTar
     typeof mark.id === 'string' || typeof mark.number === 'number' || typeof mark.symbol === 'string';
   if (!hasKey) return 'keyless';
 
-  if (typeof mark.id === 'string' && targets.ids.has(mark.id)) return 'resolved';
+  if (typeof mark.id === 'string') return targets.ids.has(mark.id) ? 'resolved' : 'dangling';
 
   if (typeof mark.number === 'number') {
     const n = targets.numbers.get(mark.number) ?? 0;
@@ -997,6 +984,13 @@ export function resolveSemanticReferences(
   assetMap?: ReadonlyMap<string, string>,
 ): ResolverFinding[] {
   const findings: ResolverFinding[] = [];
+  for (const key of namespaces.footnotes.repeated) {
+    findings.push({
+      code: RESOLVER_CODE.FOOTNOTE_KEY_DUPLICATE,
+      where: 'semantic:footnote',
+      detail: `more than one semantic:footnote block has ${key}`,
+    });
+  }
 
   const report = (value: unknown, ids: ReadonlySet<string> | null, code: string, kind: string, where: string): void => {
     if (ids === null) return; // the namespace could not be established; not a dangling ref

@@ -360,6 +360,22 @@ export function canonicalContent(parts: DocumentParts, options: CanonicalizeOpti
 }
 
 /**
+ * The code of a defect that leaves the content without a document ID (§4.3.1), if the content alone
+ * shows one. It needs neither the metadata nor every asset index, so it can tell where
+ * `canonicalContent` cannot run. An asset reference that does not resolve is not judged.
+ */
+export function contentIdDefect(content: unknown, assetMap?: ReadonlyMap<string, string>): string | undefined {
+  try {
+    assertBoundedDepth(content, MAX_CANONICALIZATION_DEPTH);
+    alphaRenameIds(canon(content, { resolveAsset: comparisonPass(assetMap).resolveAsset }));
+    return undefined;
+  } catch (err) {
+    if (err instanceof CanonicalizationError) return err.code;
+    throw err;
+  }
+}
+
+/**
  * Compute the document ID as `algorithm:hexdigest` (§4.4). `algorithm` is
  * derived by the caller from the value's own prefix — e.g.
  * `computeDocumentId(parts, algorithmOf(manifest.id))`.
@@ -576,6 +592,8 @@ type AssetResolver = (ref: string, external: boolean) => string;
 /** What one run of the content transform carries down the tree. */
 interface TransformPass {
   resolveAsset: AssetResolver;
+  /** Set where nodes are only compared. A `marks` that is not an array then stays as authored. */
+  comparing?: boolean;
   /**
    * Marks already transformed, by identity. A raw walk compares marks at every nesting
    * level, and without this each comparison transforms the whole subtree again.
@@ -625,7 +643,11 @@ function canon(value: unknown, pass: TransformPass, key: string | null = null): 
         }
         break;
       case 'text':
-        if (Array.isArray(obj.marks)) {
+        if (obj.marks !== undefined) {
+          if (!Array.isArray(obj.marks)) {
+            if (pass.comparing) break;
+            throw new CanonicalizationError('the `marks` of a text node is not an array, so the content has no document ID', 'CDX-E-DOCUMENT-ID-UNCOMPUTABLE');
+          }
           const marks = normalizeMarks(obj.marks, pass);
           if (marks.length === 0) delete obj.marks; // omit empty (absent ≡ [])
           else obj.marks = marks;
@@ -745,9 +767,9 @@ function isMergeableTextNode(n: unknown): n is PlainTextNode {
   return true;
 }
 
-function marksEqual(a: PlainTextNode, b: PlainTextNode): boolean {
-  // Absent marks ≡ []; both are already normalized when present.
-  return jcsOf(a.marks ?? []) === jcsOf(b.marks ?? []);
+/** Both are already normalized when present, and absent marks ≡ []. */
+function marksEqual({ marks: a = [] }: PlainTextNode, { marks: b = [] }: PlainTextNode): boolean {
+  return jcsOf(a) === jcsOf(b);
 }
 
 // ---------------------------------------------------------------------------
@@ -978,6 +1000,7 @@ export function walkContentNodes(
     for (const key of Object.keys(value).sort()) {
       if (raw && isDeletedField(value, key, at, blocked)) continue; // canon deletes it before relabeling
       const childAt = memberMarkPosition(value, key, at);
+      if (childAt === 'array' && !blocked && !Array.isArray(value[key])) continue; // §4.3.1 item 3: no mark, and no identifier
       const childBlocked = blocked || key === CONTENT_BARRIER_KEY;
       // `Array.isArray` matches rewriteIds' own dispatch: a `marks` value that is not an
       // array is not a mark collection to the canonicalizer, so treating its members as
@@ -1023,9 +1046,7 @@ export function isPackagedAssetRef(value: unknown): boolean {
  * an unsorted mark array keys differently from the normalized one.
  *
  * Returns null when the node is not merge-eligible (so it breaks the run), otherwise the
- * key `marksEqual` compares. Note `marks` is read verbatim when it is not an array:
- * `canon` guards `normalizeMarks` on `Array.isArray`, and `marksEqual` then compares that
- * raw value, so collapsing it to `[]` would merge nodes the canonicalizer keeps apart.
+ * key `marksEqual` compares.
  *
  * ASSET ALIASING: `normalizeMarks` resolves a `link` href to its asset hash BEFORE the
  * comparison, so two hrefs naming distinct paths that carry the same bytes compare EQUAL
@@ -1039,7 +1060,8 @@ function mergeKeyOf(node: unknown, comparison: TransformPass): string | null {
   if (!isPlainObject(node) || node.type !== 'text' || typeof node.value !== 'string') return null;
   const stripped = Object.keys(node).filter((k) => !isDerivedField(node, k));
   if (!stripped.every((k) => k === 'type' || k === 'value' || k === 'marks')) return null;
-  const marks = node.marks;
+  const { marks = [] } = node;
+  if (!Array.isArray(marks)) return null;
   // The whole normalization is guarded, not just the final serialization: `sortDedupMarks`
   // calls `jcsOf` per mark, so an unserializable mark throws THERE. That throw is a
   // CanonicalizationError, and on the raw-walk path nothing between here and the conformance
@@ -1047,13 +1069,7 @@ function mergeKeyOf(node: unknown, comparison: TransformPass): string | null {
   // collision included. A node whose marks cannot be serialized simply cannot be PROVEN equal
   // to its neighbour, so it never merges, which is what returning null means.
   try {
-    let normalized: unknown;
-    if (Array.isArray(marks)) {
-      normalized = normalizeMarks(marks, comparison); // never blocked: nothing merges there
-    } else {
-      normalized = marks ?? [];
-    }
-    return jcsOf(normalized);
+    return jcsOf(normalizeMarks(marks, comparison)); // never blocked: nothing merges there
   } catch {
     return null;
   }
@@ -1077,6 +1093,7 @@ function comparisonPass(assetMap?: ReadonlyMap<string, string>): TransformPass {
       if (!isPackagedAssetRef(ref)) return ref;
       return assetMap === undefined ? UNRESOLVED_ASSET_REF : `${UNRESOLVED_ASSET_REF}:${path}`;
     },
+    comparing: true,
     seenMarks: new WeakMap(),
   };
 }
@@ -1285,7 +1302,7 @@ export const PRESERVED_ID_BLOCK_TYPES: ReadonlySet<string> = new Set(['semantic:
  * The in-namespace id this node defines, if any (§4.3.1 item 5). Keyed on the field the node
  * was reached through: a CSL entry carries a `type`, so shape alone cannot tell it from a block.
  */
-function definedId(
+export function definedId(
   obj: Record<string, unknown>,
   inMarks: boolean,
   inArray: boolean,

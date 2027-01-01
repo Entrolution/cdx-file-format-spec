@@ -563,7 +563,7 @@ This document records key design decisions made during the CDX format specificat
 **Consequences**:
 - **An extension that holds real blocks in an array of its own naming loses relabeling there.** Their labels become content, and a Content Anchor to one does not resolve. Using a name item 5 gives restores both.
 - **Data in an array that has a listed name is still relabeled**, as is a typed object on a singular field.
-- **A repeated `semantic:footnote` id is not reported there.** Semantic Extension section 4.5.2 forbids it, and the duplicate-id error that enforced it covers only the namespace. OQ-007 records the gap.
+- **The duplicate-id error does not cover a repeated `semantic:footnote` id there.** A reader warns about it instead (DD-052).
 
 ---
 
@@ -1113,6 +1113,66 @@ This document records key design decisions made during the CDX format specificat
 
 ---
 
+## DD-051: An Invalid Position Is Treated Like One Past the End
+
+**Decision**: An invalid position, such as the one in `#p1/4-2` or `#p1/abc`, has the disposition of a position past the end of the target's text. For a `link` that is a warning, and an integrity error in a frozen or published document. For an extension cross-reference and for an anchor in an annotation layer it is a warning in every state (State Machine section 5.4.2). Anchors and References section 7.3 defines an invalid position.
+
+**The problem**: Anchors and References forbade such a position, and for a position in hashed content State Machine section 5.4.2 had no row.
+
+**Alternatives Considered**:
+1. Reject the document
+2. Report a warning in every state
+3. Use the disposition of a position past the end of the text (chosen)
+
+**Rationale**:
+- **The effect is the same.** In both cases a reader cannot find the text that the reference means.
+- **A `link` is part of the signed content**, so in a frozen document the defect is more than a warning, as it is for a missing target (Anchors and References section 7.2).
+- **The rest of the document is intact.** A rejection would keep it from the person who reads it.
+
+**Consequences**:
+- **The schema is stricter than this rule.** It forbids a position such as `abc` in an extension cross-reference, and a reader that applies the schema does not call that reference malformed (Anchors and References section 7.3). Otherwise it would be an integrity error in a frozen document.
+
+---
+
+## DD-052: A Footnote Mark With an `id` Resolves by It Alone
+
+**Decision**: A `footnote` mark with an `id` resolves to the footnote with that `id`, and by no other key. A reader warns in every state about a mark that resolves to no footnote, and about two footnotes that share a number or a symbol they may not share, whether or not a mark uses it. It also warns about two that share an `id`, where that is not a canonicalization error (Semantic Extension section 4.5.2).
+
+**The problem**: The text allowed two readings of a mark whose `id` matches no footnote and whose number matches one: the mark is dangling, or it resolves by its number. It also forbade a repeated key, and State Machine section 5.4.2 had no row for two footnotes with one key that no mark uses.
+
+**Alternatives Considered**:
+1. Let a mark whose `id` matches nothing resolve by its number or symbol
+2. Report a repeated key only where a mark uses it
+3. Let the `id` decide alone, and report every repeated key (chosen)
+
+**Rationale**:
+- **An author writes an `id` because the number is not enough.** Where numbers repeat, a mark that falls back to its number can show the wrong note, and nobody is told.
+- **The two footnotes break the rule, not the mark.** A mark that is added later would be ambiguous.
+
+**What it does not cover**: A footnote inside a block or mark of an unrecognized type does not count, because a reader does not interpret what is in it (State Machine section 5.4.3).
+
+---
+
+## DD-053: `marks` That Is Not an Array Is a Canonicalization Error
+
+**Decision**: Content in which the `marks` of a text node is not an array has no document ID (Document Hashing section 4.3.1 item 3). A reader warns about it, and reports an integrity error in a frozen or published document.
+
+**The problem**: The content schema requires an array, and Document Hashing did not say what canonicalization does with another value. Two implementations could compute two document IDs for one document.
+
+**Alternatives Considered**:
+1. Keep the value as authored
+2. Treat a single mark as an array of one mark
+3. Give no content a document ID that the content schema does not accept
+4. Make only this value a canonicalization error (chosen)
+
+**Rationale**:
+- **Alternatives 1 and 2 need more rules.** Alternative 1 has to say whether an `id` in the value is relabeled and whether an asset path in it is replaced, and alternative 2 what to do with a value that is not a mark.
+- **Alternative 3 makes the document ID depend on the whole schema.** A reader that does not check every field could not compute it.
+
+**What it covers**: every object that item 3 applies to, including an extension block's own data in the shape of a text node. It does not cover `marks` beneath `attributes`, in the other data of a mark, or on a node that is not a text node.
+
+---
+
 ## Open Questions
 
 ### OQ-001: Binary Variant
@@ -1158,32 +1218,6 @@ Should signatures be able to bind *over* other signatures ("notarized after sign
 
 **Status**: Open; disclosed as a residual limitation (security extension §3.12)
 **Considerations**: The required-signer set declares which signers, never in what order; a signature-timestamp bounds when a signature existed but establishes no inter-signature order. A counter-signature scope (covering another signature's bytes) is the classic mechanism, but it breaks the current "independent, unordered set" model and its re-signing ergonomics. Relevant to the legal profile's notarization narrative (security extension §9.6).
-
-### OQ-007: Defect Classes State Machine §5.4.2 Assigns No Row
-
-Which disposition applies to a defect the §5.4.2 table does not tabulate?
-
-**Status**: Open. Recorded here rather than only inside `conformance/errors.json`, so the gaps are visible in the register. A 2026-07 erratum closed several of these by adding rows (a divergent asset-index path, an undeclared presentation file), and a 2026-08 erratum closed two more (the stored-byte Unicode invariants, and the content root envelope). A 2026-12 erratum closed the canonicalization failures nothing reported (a reserved canonical name, and excess nesting depth). A 2027-01 erratum closed the manifest defects (DD-050) and the asset index that parses and yields no assets (Asset Embedding section 3.2). The rest are deliberately left, because closing them requires deciding normative content rather than transcribing it.
-
-**Considerations**: These groups remain. **A `semantic:footnote` marker-uniqueness violation nothing references** — Semantic Extension §4.5.2 states "The resolution key MUST be unique across the document: no two `semantic:footnote` blocks may share an `id`, and — absent `id`s — no two may share a `number` or a `symbol`", but its reader rule is scoped to "a reader that finds a marker RESOLVING to more than one block". Two such blocks that no mark references therefore violate the MUST while §5.4.2 assigns nothing, and the suite reports nothing. Reporting it would mean choosing a disposition the specification does not state; the shared-`id` half is `CDX-E-ID-COLLISION` where the ids are in the document-wide identifier namespace, and is not reported for footnote blocks that are items of an array outside it (DD-023), whether or not a mark references them. **A structurally invalid anchor POSITION** — Anchors and References §7.3 states `start < end`, non-negative offsets, and §2.2 states the field-combination and named-anchor rules, all as MUSTs; but §7.2's severity table covers only three conditions (a target that does not exist, a position exceeding the target's text length, an id collision), and §5.4.2 has no row of its own. The out-of-bounds case IS tabulated and so carries a concrete disposition; its structural sibling carries `disposition: null` on `CDX-E-ANCHOR-POSITION-INVALID`.
-
-### OQ-008: What a Non-Array `marks` Means for §4.3.1 Item 5
-
-`content.schema.json` requires a text node's `marks` to be an array. What should canonicalization do when it is a single object instead?
-
-**Status**: Open. The reference implementation currently sweeps an id-bearing object under a non-array `marks` into the relabelled namespace, while leaving the identical object alone inside a valid `marks` array — a difference produced by the `Array.isArray` dispatch rather than by any rule §4.3.1 states. `scripts/test-canonicalize.ts` pins the behaviour so it cannot drift silently, deliberately as a unit test rather than a `document-id` known-answer vector: that kind publishes byte-exact expectations for third parties, and a conformant implementation may legitimately reject this content at schema validation and never run it.
-
-**Considerations**: Item 5's namespace is stated as keyed on *where* an id sits, and it excludes "an identifier carried on a singular named sub-object" — which is arguably what a non-array `marks` value is, pointing at leaving the id as authored. Against that, the relabelled namespace is stated to include "the `id` of every block (including `namespace:type` extension blocks)", and the reference implementation reads a typed object outside a mark collection as one. Note the current behaviour is internally uneven: the same node is treated as a block for item 5 (its id relabels) but not for item 1 (its `crdt` is kept, correctly — a mark is neither a block nor a text node). Settling it needs an erratum plus paired changes to `walkContentNodes` and `rewriteIds`, which dispatch on `Array.isArray` independently. Related: the same question exists for any other field whose schema type is violated, so a general rule ("canonicalization is defined only over schema-valid content; a violation is a canonicalization error") may be the better fix than a per-field one.
-
----
-
-### OQ-009: How a `footnote` Mark Whose `id` Matches No Block Resolves
-
-Semantic Extension §4.5.2 says a `footnote` mark "resolves to its `semantic:footnote` block by a single key: when both the mark and a block carry an `id`, the mark's `id` MUST equal the block's `id` (id match takes precedence); otherwise the mark resolves by its marker value". What happens when the mark carries an `id` that matches no block, while its `number` or `symbol` matches one exactly?
-
-**Status**: Open, and the reading is recorded rather than settled. The reference implementation falls back to the marker and reports nothing; `scripts/test-document-verdict.ts` pins that so it cannot drift silently, and `CDX-E-FOOTNOTE-REFERENCE-DANGLING`'s note records it. Recorded here as well, so the register — not a JSON `note` — is where the open readings live.
-
-**Considerations**: The strict reading is at least as well supported and arguably better: "by a single key" selects one key, so a mark carrying an `id` is resolved by `id` and a miss is dangling. It is also the only reading under which §4.5.2's MUST can be violated at all — the charitable reading effectively re-reads the antecedent "when both … carry an `id`" as "when both carry an `id` *and they match*", which makes the MUST unfalsifiable. Two things nevertheless argue for recording rather than settling: the repo's standing rule is to prefer the non-reporting arm under an unsettled reading rather than invent a defect; and no published fixture or vector carries the disputed shape, so a third-party reader implementing the strict reading still passes the corpus, the comparator being a subset check. Note the divergence is warn-versus-silent, not one WARNING against another. Settling it needs an erratum to §4.5.2, not an implementation change. Same shape as OQ-008: a reading the implementation resolves one way, pinned by a unit test rather than a published vector.
 
 ### OQ-013: A Signing Time Later Than the Time of Verification
 

@@ -231,9 +231,12 @@ The suite asserts `documentDisposition` lies within the case's expected
 `[atLeast, atMost]` interval over the lattice `IGNORE < WARNING < INTEGRITY-ERROR
 < REJECT` (State Machine §5.4.1 — INTEGRITY-ERROR is a floor with MAY-escalation,
 so an equality assertion would be toothless), and that each intended finding is
-reported — a **subset** check, so reporting additional findings is fine. The
-disposition values are diagnostics your adapter maps its native reader's decision
-to; the normative assertion is the interval. Codes come from
+reported — a **subset** check, so reporting additional findings is fine. Where a
+case expects a finding at `REJECT`, you can leave out the findings that it expects
+below `REJECT`, because a reader can refuse a document before it reads every part.
+A finding that you do report is compared. The disposition values are diagnostics
+your adapter maps its native reader's decision to; the normative assertion is the
+interval. Codes come from
 [`errors.json`](errors.json). Some defects are more severe in a `frozen` or
 `published` document: such a code has a `frozenDisposition` there.
 
