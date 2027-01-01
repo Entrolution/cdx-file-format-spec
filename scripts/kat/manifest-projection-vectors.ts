@@ -92,7 +92,7 @@ const ERROR_LOCALS: Record<string, { messageIncludes: string; site?: string }> =
     messageIncludes: "pending"
   },
   "malformed-content-hash": {
-    messageIncludes: "manifest.content.hash"
+    messageIncludes: "manifest.content"
   },
   "duplicate-extension-id": {
     messageIncludes: "duplicate extension id"
@@ -114,7 +114,7 @@ const ERROR_LOCALS: Record<string, { messageIncludes: string; site?: string }> =
     messageIncludes: "config file \""
   },
   "asset-index-missing-hash": {
-    messageIncludes: "index hash"
+    messageIncludes: "manifest.assets[\""
   },
   "malformed-cdx-version": {
     messageIncludes: "version string"
@@ -122,20 +122,25 @@ const ERROR_LOCALS: Record<string, { messageIncludes: string; site?: string }> =
   "presentation-unknown-type": {
     messageIncludes: "is not one of"
   },
+  "presentation-missing-hash": {
+    messageIncludes: "manifest.presentation[",
+    site: "boundReference:presentation"
+  },
   "presentation-traversal-path": {
-    messageIncludes: "manifest.presentation[] path"
+    messageIncludes: "manifest.presentation[",
+    site: "boundReference:presentation"
   },
   "required-signer-malformed-did": {
     messageIncludes: "malformed for its identity kind"
   },
   "access-control-malformed-hash": {
-    messageIncludes: "manifest.security.accessControl hash"
+    messageIncludes: "manifest.security.accessControl"
   },
   "access-control-traversal-path": {
-    messageIncludes: "manifest.security.accessControl path"
+    messageIncludes: "manifest.security.accessControl"
   },
   "access-control-reference-malformed": {
-    messageIncludes: "must be a {path, hash} reference"
+    messageIncludes: "manifest.security.accessControl"
   },
   "required-signer-zero-kinds": {
     messageIncludes: "exactly one of",

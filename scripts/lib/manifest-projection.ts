@@ -203,6 +203,46 @@ export function manifestPaths(manifest: Record<string, unknown>): string[] {
   ].filter((ref): ref is string => typeof ref === 'string');
 }
 
+/** A kind of reference with a `hash`: the member that holds its path, and the other strings that it must have. */
+interface ReferenceKind { path: string; strings?: readonly string[] }
+const FILE: ReferenceKind = { path: 'path' };
+const LAYOUT: ReferenceKind = { path: 'path', strings: ['type'] };
+const ASSET_CATEGORY: ReferenceKind = { path: 'index' };
+
+export interface ReferenceDefect { code: string; detail: string }
+
+/** The defect of the reference `ref`, which the manifest has at `at` (State Machine §5.4.2). */
+function referenceDefect(at: string, ref: unknown, kind: ReferenceKind): ReferenceDefect | undefined {
+  const malformed = (detail: string): ReferenceDefect => ({ code: 'CDX-E-MANIFEST-REFERENCE-MALFORMED', detail });
+  if (!isPlainObject(ref)) return malformed(`${at} is not an object`);
+  const missing = [kind.path, ...(kind.strings ?? [])].find((member) => typeof ref[member] !== 'string');
+  if (missing !== undefined) return malformed(`${at}.${missing} is not a string`);
+  if (isValidContentHash(ref.hash)) return undefined;
+  const value = typeof ref.hash === 'string' ? `"${ref.hash}" ` : '';
+  return { code: 'CDX-E-MANIFEST-HASH-MALFORMED', detail: `${at}.hash ${value}is not a well-formed hash` };
+}
+export const assetCategoryDefect = (at: string, category: unknown): ReferenceDefect | undefined => referenceDefect(at, category, ASSET_CATEGORY);
+
+/** The path and hash of a reference that the projection binds. An unsafe path is reported before a bad hash. */
+function boundReference(at: string, ref: unknown, kind: ReferenceKind): { path: string; hash: string } {
+  const path = memberOf(ref, kind.path);
+  if (typeof path === 'string' && !isArchiveRelativePath(path)) {
+    throw new CanonicalizationError(`${at}.${kind.path} "${path}" is not a valid archive-relative path`, 'CDX-E-MANIFEST-PATH-TRAVERSAL');
+  }
+  const defect = referenceDefect(at, ref, kind);
+  if (defect !== undefined) throw new CanonicalizationError(defect.detail, defect.code);
+  return { path: path as string, hash: memberOf(ref, 'hash') as string };
+}
+
+/** The defects of the `presentation[]` entries and of `security.accessControl` (State Machine §5.4.2). */
+export function malformedReferences(manifest: Record<string, unknown>): string[] {
+  const entries = Array.isArray(manifest.presentation) ? manifest.presentation : [];
+  const accessControl = memberOf(manifest.security, 'accessControl') ?? undefined;
+  const defects = entries.map((entry, i) => referenceDefect(`manifest.presentation[${i}]`, entry, LAYOUT));
+  if (accessControl !== undefined) defects.push(referenceDefect('manifest.security.accessControl', accessControl, FILE));
+  return defects.flatMap((defect) => (defect === undefined ? [] : [defect.code]));
+}
+
 /** The extension data files the manifest names, each with the extension it belongs to. */
 export function extensionDataFiles(manifest: Record<string, unknown>): Array<{ extension: string; path: string }> {
   const { security, semantic, academic, collaboration, phantoms } = manifest;
@@ -320,28 +360,16 @@ function collectAssetIndexReferences(manifest: Record<string, unknown>): Array<{
   const assets = manifest.assets;
   if (assets === undefined || assets === null) return [];
   if (!isPlainObject(assets)) {
-    throw new CanonicalizationError('manifest.assets must be an object');
+    throw new CanonicalizationError('manifest.assets must be an object', 'CDX-E-MANIFEST-REFERENCE-MALFORMED');
   }
   const byPath = new Map<string, string>();
   for (const category of Object.keys(assets)) {
-    const cat = assets[category];
-    if (!isPlainObject(cat)) {
-      throw new CanonicalizationError(`manifest.assets category "${category}" must be an object`);
+    const { path, hash } = boundReference(`manifest.assets["${category}"]`, assets[category], ASSET_CATEGORY);
+    const existing = byPath.get(path);
+    if (existing !== undefined && existing !== hash) {
+      throw new CanonicalizationError(`asset index "${path}" is declared with conflicting hashes`, 'CDX-E-MANIFEST-REFERENCE-HASH-CONFLICT');
     }
-    if (typeof cat.index !== 'string') {
-      throw new CanonicalizationError(`manifest.assets category "${category}" must declare a string index path`);
-    }
-    if (!isArchiveRelativePath(cat.index)) {
-      throw new CanonicalizationError(`manifest.assets category "${category}" index path "${cat.index}" is not a valid archive-relative path`, 'CDX-E-MANIFEST-PATH-TRAVERSAL');
-    }
-    if (!isValidContentHash(cat.hash)) {
-      throw new CanonicalizationError(`manifest.assets category "${category}" index hash "${String(cat.hash)}" is malformed`, 'CDX-E-MANIFEST-HASH-MALFORMED');
-    }
-    const existing = byPath.get(cat.index);
-    if (existing !== undefined && existing !== cat.hash) {
-      throw new CanonicalizationError(`asset index "${cat.index}" is declared with conflicting hashes`, 'CDX-E-MANIFEST-REFERENCE-HASH-CONFLICT');
-    }
-    byPath.set(cat.index, cat.hash);
+    byPath.set(path, hash);
   }
   const items = [...byPath.entries()].map(([path, hash]) => ({ path, hash }));
   items.sort(byJcs);
@@ -374,17 +402,7 @@ export function validateManifestCore(manifest: Record<string, unknown>): Manifes
   if (typeof manifest.state !== 'string' || !MANIFEST_STATES.has(manifest.state)) {
     throw new CanonicalizationError(`manifest.state must be one of: ${[...MANIFEST_STATES].join(', ')}`, 'CDX-E-MANIFEST-STATE-UNKNOWN');
   }
-  const content = manifest.content;
-  if (!isPlainObject(content) || typeof content.path !== 'string' || typeof content.hash !== 'string') {
-    throw new CanonicalizationError('manifest.content must be an object with string path and hash', 'CDX-E-MANIFEST-REFERENCE-MALFORMED');
-  }
-  if (!isArchiveRelativePath(content.path)) {
-    throw new CanonicalizationError(`manifest.content path "${content.path}" is not a valid archive-relative path`, 'CDX-E-MANIFEST-PATH-TRAVERSAL');
-  }
-  if (!isValidContentHash(content.hash)) {
-    throw new CanonicalizationError(`manifest.content.hash "${content.hash}" is malformed`, 'CDX-E-MANIFEST-HASH-MALFORMED');
-  }
-  return { cdx: manifest.cdx, state: manifest.state, content: { path: content.path, hash: content.hash } };
+  return { cdx: manifest.cdx, state: manifest.state, content: boundReference('manifest.content', manifest.content, FILE) };
 }
 
 /**
@@ -436,21 +454,13 @@ export function projectManifest(manifestText: string): Record<string, unknown> {
   // default entry (no default-value materialization).
   const presentation = manifest.presentation;
   if (Array.isArray(presentation) && presentation.length > 0) {
-    const items = presentation.map((entry) => {
-      if (!isPlainObject(entry) || typeof entry.type !== 'string' || typeof entry.path !== 'string' || typeof entry.hash !== 'string') {
-        throw new CanonicalizationError('each manifest.presentation[] entry must have string type, path and hash', 'CDX-E-MANIFEST-REFERENCE-MALFORMED');
+    const items = presentation.map((entry, i) => {
+      const type = memberOf(entry, 'type');
+      if (typeof type === 'string' && !PRESENTATION_TYPES.has(type)) {
+        throw new CanonicalizationError(`manifest.presentation[${i}].type "${type}" is not one of: ${[...PRESENTATION_TYPES].join(', ')}`, 'CDX-E-MANIFEST-PRESENTATION-TYPE-UNKNOWN');
       }
-      if (!PRESENTATION_TYPES.has(entry.type)) {
-        throw new CanonicalizationError(`manifest.presentation[] type "${entry.type}" is not one of: ${[...PRESENTATION_TYPES].join(', ')}`, 'CDX-E-MANIFEST-PRESENTATION-TYPE-UNKNOWN');
-      }
-      if (!isArchiveRelativePath(entry.path)) {
-        throw new CanonicalizationError(`manifest.presentation[] path "${entry.path}" is not a valid archive-relative path`, 'CDX-E-MANIFEST-PATH-TRAVERSAL');
-      }
-      if (!isValidContentHash(entry.hash)) {
-        throw new CanonicalizationError(`presentation "${entry.path}" has a malformed hash "${entry.hash}"`, 'CDX-E-MANIFEST-HASH-MALFORMED');
-      }
-      const projected: Record<string, unknown> = { type: entry.type, path: entry.path, hash: entry.hash };
-      if (entry.default === true) projected.default = true;
+      const projected: Record<string, unknown> = { type, ...boundReference(`manifest.presentation[${i}]`, entry, LAYOUT) };
+      if (memberOf(entry, 'default') === true) projected.default = true;
       return projected;
     });
     items.sort(byJcs);
@@ -554,20 +564,7 @@ export function projectManifest(manifestText: string): Record<string, unknown> {
   // encryption block is not a signed-content claim. Absent → the field is omitted.
   const security = manifest.security;
   if (isPlainObject(security) && security.accessControl !== undefined && security.accessControl !== null) {
-    const ref = security.accessControl;
-    // The reference SHAPE and the hash VALUE are distinct defects: a missing or
-    // non-string path is a malformed {path, hash} reference (§9.9), not a bad
-    // hash, and a conformance consumer must be able to tell them apart.
-    if (!isPlainObject(ref) || typeof ref.path !== 'string') {
-      throw new CanonicalizationError('manifest.security.accessControl must be a {path, hash} reference with a string path', 'CDX-E-MANIFEST-REFERENCE-MALFORMED');
-    }
-    if (!isValidContentHash(ref.hash)) {
-      throw new CanonicalizationError(`manifest.security.accessControl hash "${String(ref.hash)}" is malformed`, 'CDX-E-MANIFEST-HASH-MALFORMED');
-    }
-    if (!isArchiveRelativePath(ref.path)) {
-      throw new CanonicalizationError(`manifest.security.accessControl path "${ref.path}" is not a valid archive-relative path`, 'CDX-E-MANIFEST-PATH-TRAVERSAL');
-    }
-    projection.accessControl = { path: ref.path, hash: ref.hash };
+    projection.accessControl = boundReference('manifest.security.accessControl', security.accessControl, FILE);
   }
 
   // The projected bytes obey the same stored-byte invariants as the document ID

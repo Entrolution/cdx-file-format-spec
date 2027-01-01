@@ -1,6 +1,6 @@
 /**
- * Conformance fixtures for a malformed required manifest field, an entry of an asset index that a
- * reader refuses, and a file that is not UTF-8.
+ * Conformance fixtures for malformed members of the manifest, the access-control and encryption
+ * files, an entry of an asset index that a reader refuses, and a file that is not UTF-8.
  *
  * An expected verdict is transcribed from the section that its case cites, not read back from the
  * reader.
@@ -51,14 +51,22 @@ const documentOf = (archive: Archive): ZipEntryRecipe[] =>
   Object.entries<string | Buffer>({ 'manifest.json': manifestText(archive), ...partsOf(archive) })
     .map(([name, file]) => (typeof file === 'string' ? { name, text: file } : { name, base64: file.toString('base64') }));
 
-const malformed = (disposition: Disposition, code: string) => (name: string, description: string, clause: string, archive: Archive): AuthoredCase => ({
+const malformed = (disposition: Disposition, code: string, ...capabilities: string[]) =>
+  (name: string, description: string, clause: string, archive: Archive): AuthoredCase => ({
+    name, description, layer: 'document', requires: ['container', 'document', ...capabilities], clause,
+    recipe: { entries: documentOf(archive) },
+    expect: { documentDisposition: { atLeast: disposition, atMost: disposition }, findings: [{ code, atLeast: disposition, atMost: disposition }] },
+  });
+const clean = (name: string, description: string, clause: string, archive: Archive): AuthoredCase => ({
   name, description, layer: 'document', requires: ['container', 'document'], clause,
   recipe: { entries: documentOf(archive) },
-  expect: { documentDisposition: { atLeast: disposition, atMost: disposition }, findings: [{ code, atLeast: disposition, atMost: disposition }] },
+  expect: { documentDisposition: { atLeast: 'IGNORE', atMost: 'IGNORE' }, findings: [] },
 });
 
 const missing = malformed('REJECT', 'CDX-E-MANIFEST-FIELD-MISSING');
 const badId = malformed('REJECT', 'CDX-E-MANIFEST-ID-MALFORMED');
+const badHash = malformed('REJECT', 'CDX-E-MANIFEST-HASH-MALFORMED');
+const badReference = malformed('REJECT', 'CDX-E-MANIFEST-REFERENCE-MALFORMED');
 
 /** A draft with one image, whose entry in the asset index is the usual one with `entry` applied. */
 function image(entry: Json, files: Record<string, string>): Archive {
@@ -76,6 +84,54 @@ const unsafe = (name: string, description: string, entry: Json, files: Record<st
 const unusable = (name: string, description: string, entry: Json): AuthoredCase =>
   malformed('WARNING', 'CDX-E-ASSET-INDEX-UNUSABLE')(
     `warn-asset-${name}`, description, 'Asset Embedding section 3.2; State Machine section 5.4.2', image(entry, { 'assets/images/logo.svg': LOGO }));
+
+const PRESENTATION = '{"version":"0.1","type":"paginated","defaults":{},"styles":{},"pages":[{"number":1,"elements":[]}]}';
+/** A draft with one presentation file, whose entry in the manifest is the usual one with `entry` applied. */
+const layout = (entry: Json): Archive => ({
+  manifest: { presentation: [{ type: 'paginated', path: 'presentation/paginated.json', hash: hashOf(PRESENTATION), ...entry }] },
+  files: { 'presentation/paginated.json': PRESENTATION },
+});
+const CONTINUOUS = '{"version":"0.1","type":"continuous","defaults":{},"styles":{}}';
+/** A draft with two presentation files, where the `hash` of the second one is `hash`. */
+const secondLayout = (hash: string): Archive => {
+  const first = layout({});
+  return {
+    manifest: { presentation: [...(first.manifest?.presentation as Json[]), { type: 'continuous', path: 'presentation/continuous.json', hash }] },
+    files: { ...first.files, 'presentation/continuous.json': CONTINUOUS },
+  };
+};
+const EMPTY_INDEX = '{"version":"0.1","assets":[]}';
+/** A draft that declares the asset categories in `categories`, each with an index that lists nothing. */
+const emptyIndexes = (categories: Record<string, Json>): Archive => ({
+  manifest: {
+    assets: Object.fromEntries(Object.entries(categories).map(([category, entry]) =>
+      [category, { count: 0, totalSize: 0, index: `assets/${category}/index.json`, hash: hashOf(EMPTY_INDEX), ...entry }])),
+  },
+  files: Object.fromEntries(Object.keys(categories).map((category) => [`assets/${category}/index.json`, EMPTY_INDEX])),
+});
+const oneDigitShort = (file: string): string => hashOf(file).slice(0, -1);
+const ASSET_INDEX_CLAUSE = 'Asset Embedding section 3.1; State Machine section 5.4.2';
+const LAYOUT_CLAUSE = 'Manifest section 4.7; State Machine section 5.4.2';
+
+const ACCESS_CONTROL = '{"version":"0.1","accessControl":{"default":{"view":true,"print":false}}}';
+const ACCESS_CONTROL_PATH = 'security/access-control.json';
+const policy = (accessControl: unknown, file: string | undefined): Archive =>
+  ({ manifest: { security: { accessControl } }, files: file === undefined ? {} : { [ACCESS_CONTROL_PATH]: file } });
+/** A draft that declares `ACCESS_CONTROL`, and has `file` in its place. */
+const policyFile = (file: string | undefined): Archive => policy({ path: ACCESS_CONTROL_PATH, hash: hashOf(ACCESS_CONTROL) }, file);
+const DUPLICATE_PRINT = ACCESS_CONTROL.replace('"print":false', '"print":false,"print":true');
+const POLICY_CLAUSE = 'Security Extension section 9.9; State Machine section 5.4.2';
+
+const ENCRYPTION_PATH = 'security/encryption.json';
+const ENCRYPTION = JSON.stringify({
+  version: '0.1', algorithm: 'A256GCM', keyManagement: 'RSA-OAEP-256',
+  recipients: [{ id: 'recipient-1', encryptedKey: Buffer.alloc(256, 1).toString('base64') }],
+  encryptedContent: [{ iv: Buffer.alloc(12, 2).toString('base64'), tag: Buffer.alloc(16, 3).toString('base64'), path: 'extras/notes.txt.enc' }],
+});
+const PARENT = `sha256:${'a'.repeat(64)}`;
+const badLineage = (name: string, description: string, lineage: unknown): AuthoredCase =>
+  malformed('WARNING', 'CDX-E-MANIFEST-LINEAGE-MALFORMED')(
+    `warn-lineage-${name}`, description, 'Manifest section 4.13; State Machine section 5.4.2', { manifest: { lineage } });
 
 const NOT_UTF8 = 'Document Hashing section 4.3.2; State Machine section 5.4.2';
 
@@ -97,6 +153,87 @@ export const MALFORMED_FIXTURES: AuthoredCase[] = [
     'Manifest section 4.2; Document Hashing section 3.2; State Machine section 5.4.2', { manifest: { state: 'review', id: DOCUMENT_ID.slice(0, -1) } }),
   badId('reject-manifest-id-algorithm-unlisted', 'The `id` of a draft that declares version 0.2 uses `sha3-384`, which is not in the list of hash algorithms.',
     'Manifest section 4.2; Document Hashing section 3.2; State Machine section 5.4.2', { manifest: { cdx: '0.2', id: `sha3-384:${'a'.repeat(96)}` } }),
+
+  // --- references with a hash, and the files that they name ---------------------------
+  badHash('reject-content-hash-missing', 'The `content` in the manifest of a draft has no `hash`.', 'Manifest section 4.6; State Machine section 5.4.2',
+    { manifest: { content: { path: 'content/document.json' } } }),
+  badHash('reject-content-hash-truncated', 'The `hash` of the `content` in the manifest of a draft is one digit short.', 'Manifest section 4.6; State Machine section 5.4.2',
+    { manifest: { content: { path: 'content/document.json', hash: oneDigitShort(CONTENT) } } }),
+  badReference('reject-asset-index-path-missing', 'The manifest of a draft declares an asset category without its `index`, and the archive has the index of that category.',
+    ASSET_INDEX_CLAUSE, emptyIndexes({ images: { index: undefined } })),
+  badHash('reject-asset-index-hash-missing', 'The manifest of a draft declares an asset index without its `hash`, and the archive has that index.', ASSET_INDEX_CLAUSE,
+    emptyIndexes({ images: { hash: undefined } })),
+  badHash('reject-asset-index-hash-truncated', 'The `hash` of an asset index in the manifest of a draft is one digit short.', ASSET_INDEX_CLAUSE,
+    emptyIndexes({ images: { hash: oneDigitShort(EMPTY_INDEX) } })),
+  badHash('reject-asset-index-second-hash-malformed',
+    'The manifest of a draft declares two asset categories. The `hash` of the first one is right, and that of the second one is `garbage`.', ASSET_INDEX_CLAUSE,
+    emptyIndexes({ images: {}, fonts: { hash: 'garbage' } })),
+  badHash('reject-asset-index-hash-malformed-part-missing',
+    'The `hash` of an asset index in the manifest of a draft is `garbage`, and the archive does not have that index.', ASSET_INDEX_CLAUSE,
+    { manifest: { assets: { images: { count: 0, totalSize: 0, index: 'assets/images/index.json', hash: 'garbage' } } } }),
+  badHash('reject-presentation-hash-malformed', 'The `hash` of a layout in the manifest of a draft is `garbage`.', LAYOUT_CLAUSE, layout({ hash: 'garbage' })),
+  badHash('reject-presentation-hash-missing', 'A layout in the manifest of a draft has no `hash`.', LAYOUT_CLAUSE, layout({ hash: undefined })),
+  badHash('reject-presentation-hash-uppercase', 'The digits of the `hash` of a layout in the manifest of a draft are in upper case.', LAYOUT_CLAUSE,
+    layout({ hash: `sha256:${hashOf(PRESENTATION).slice('sha256:'.length).toUpperCase()}` })),
+  badHash('reject-presentation-second-hash-malformed',
+    'The manifest of a draft declares two layouts. The `hash` of the first one is right, and that of the second one is `garbage`.', LAYOUT_CLAUSE, secondLayout('garbage')),
+  badReference('reject-presentation-path-missing', 'A layout in the manifest of a draft has no `path`.', LAYOUT_CLAUSE,
+    { ...layout({ path: undefined }), files: {} }),
+  badReference('reject-presentation-type-missing', 'A layout in the manifest of a draft has no `type`.', LAYOUT_CLAUSE, layout({ type: undefined })),
+  badHash('reject-access-control-hash-malformed', 'The `hash` of the access-control file in the manifest of a draft is `garbage`.', POLICY_CLAUSE,
+    policy({ path: ACCESS_CONTROL_PATH, hash: 'garbage' }, ACCESS_CONTROL)),
+  badHash('reject-access-control-hash-truncated', 'The `hash` of the access-control file in the manifest of a draft is one digit short.', POLICY_CLAUSE,
+    policy({ path: ACCESS_CONTROL_PATH, hash: oneDigitShort(ACCESS_CONTROL) }, ACCESS_CONTROL)),
+  badHash('reject-access-control-hash-missing', 'The manifest of a draft names an access-control file without its `hash`.', POLICY_CLAUSE,
+    policy({ path: ACCESS_CONTROL_PATH }, ACCESS_CONTROL)),
+  badReference('reject-access-control-path-missing', 'The manifest of a draft has the hash of an access-control file without its `path`.', POLICY_CLAUSE,
+    policy({ hash: hashOf(ACCESS_CONTROL) }, ACCESS_CONTROL)),
+  badReference('reject-access-control-not-object', 'The `accessControl` in the manifest of a draft is a path, not an object with a `path` and a `hash`.', POLICY_CLAUSE,
+    policy(ACCESS_CONTROL_PATH, ACCESS_CONTROL)),
+  malformed('REJECT', 'CDX-E-PART-DUPLICATE-KEYS')('reject-access-control-duplicate-keys',
+    'The access-control file of a draft has two `print` members in one object, the first one `false` and the second one `true`. It has the hash that the manifest declares.',
+    'Document Hashing section 4.3.2; State Machine sections 5.4.2, 5.4.3', policy({ path: ACCESS_CONTROL_PATH, hash: hashOf(DUPLICATE_PRINT) }, DUPLICATE_PRINT)),
+  clean('positive-access-control-file',
+    'The manifest of a draft names an access-control file, and the archive has that file, with the hash that the manifest declares.', POLICY_CLAUSE, policyFile(ACCESS_CONTROL)),
+  clean('positive-access-control-storage-hint',
+    'The reference to the access-control file in the manifest of a draft has a `compression` beside its `path` and `hash`.', 'Security Extension section 9.9',
+    policy({ path: ACCESS_CONTROL_PATH, hash: hashOf(ACCESS_CONTROL), compression: 'none' }, ACCESS_CONTROL)),
+  malformed('WARNING', 'CDX-E-PART-MISSING-BOUND')('warn-access-control-part-missing',
+    'The manifest of a draft names an access-control file that is not in the archive.', POLICY_CLAUSE, policyFile(undefined)),
+  malformed('WARNING', 'CDX-E-PART-MISSING-BOUND')('warn-access-control-unparseable',
+    'The access-control file of a draft is not JSON. It has the hash that the manifest declares.', POLICY_CLAUSE,
+    policy({ path: ACCESS_CONTROL_PATH, hash: hashOf(ACCESS_CONTROL.slice(0, -2)) }, ACCESS_CONTROL.slice(0, -2))),
+  malformed('WARNING', 'CDX-E-ACCESS-CONTROL-HASH-MISMATCH')('warn-access-control-hash-mismatch',
+    'The access-control file of a draft allows printing. The manifest declares the hash of a file that forbids it.',
+    'Document Hashing section 6.3; Security Extension section 9.9; State Machine section 5.4.2', policyFile(ACCESS_CONTROL.replace('"print":false', '"print":true'))),
+  malformed('WARNING', 'CDX-E-ACCESS-CONTROL-HASH-MISMATCH', 'hash:sha-512')('warn-access-control-hash-mismatch-sha512',
+    'The access-control file of a draft allows printing. The manifest declares the SHA-512 hash of a file that forbids it.',
+    'Document Hashing sections 3.2, 6.3; Security Extension section 9.9; State Machine section 5.4.2',
+    policy({ path: ACCESS_CONTROL_PATH, hash: hashBytes('sha512', Buffer.from(ACCESS_CONTROL)) }, ACCESS_CONTROL.replace('"print":false', '"print":true'))),
+
+  clean('positive-encryption-file', 'The manifest of a draft names an encryption metadata file, and the archive has that file. It encrypts one file, which the manifest does not name.',
+    'Security Extension section 9.8; State Machine section 5.4.2', { manifest: { security: { encryption: ENCRYPTION_PATH } }, files: { [ENCRYPTION_PATH]: ENCRYPTION, 'extras/notes.txt.enc': Buffer.alloc(32, 4) } }),
+  malformed('REJECT', 'CDX-E-MANIFEST-PATH-TRAVERSAL')('reject-encryption-path-traversal',
+    'The `security.encryption` in the manifest of a draft is `../encryption.json`, which escapes the archive root.', 'State Machine sections 5.4.2, 5.4.3',
+    { manifest: { security: { encryption: '../encryption.json' } } }),
+  malformed('WARNING', 'CDX-E-PART-MISSING-UNBOUND')('warn-encryption-part-missing',
+    'The manifest of a draft names an encryption metadata file that is not in the archive.', 'Security Extension section 9.8; State Machine section 5.4.2',
+    { manifest: { security: { encryption: ENCRYPTION_PATH } } }),
+  malformed('WARNING', 'CDX-E-EXTENSION-DATA-PART-UNPARSEABLE')('warn-encryption-unparseable',
+    'The encryption metadata file of a draft is not JSON.', 'Security Extension section 9.8; State Machine section 5.4.2',
+    { manifest: { security: { encryption: ENCRYPTION_PATH } }, files: { [ENCRYPTION_PATH]: '{"version":"0.1","algorithm":' } }),
+
+  // --- lineage ------------------------------------------------------------------------
+  clean('positive-lineage-merged', 'The lineage of a draft has a parent, two ancestors and a second merge parent, each a well-formed hash.', 'Manifest section 4.13',
+    { manifest: { lineage: { parent: PARENT, ancestors: [PARENT, `sha256:${'c'.repeat(64)}`], version: 3, depth: 2, mergedFrom: [`sha256:${'d'.repeat(64)}`] } } }),
+  badLineage('not-an-object', 'The `lineage` of a draft is the ID of its parent, not an object.', PARENT),
+  badLineage('ancestors-not-an-array', 'The `ancestors` in the lineage of a draft is one ID, not an array.', { parent: PARENT, ancestors: PARENT }),
+  badLineage('parent-truncated', 'The `parent` in the lineage of a draft is one digit short.', { parent: PARENT.slice(0, -1) }),
+  badLineage('parent-malformed', 'The `parent` in the lineage of a draft is `garbage`.', { parent: 'garbage' }),
+  badLineage('parent-pending', 'The `parent` in the lineage of a draft is `pending`.', { parent: 'pending' }),
+  badLineage('ancestor-malformed', 'The second entry of `ancestors` in the lineage of a draft is `garbage`.', { parent: PARENT, ancestors: [PARENT, 'garbage'] }),
+  badLineage('merge-parent-malformed', 'The one entry of `mergedFrom` in the lineage of a draft is a hash without its algorithm.',
+    { parent: PARENT, mergedFrom: ['b'.repeat(64)] }),
 
   // --- paths in an asset index --------------------------------------------------------
   unsafe('path-parent-segment', 'An asset index gives the path `../../logo.svg`. The archive has a file `logo.svg` at its root, with the hash that the index declares.',

@@ -318,11 +318,11 @@ const BIBLIOGRAPHY_NEWER_MINOR = '{"version":"0.2","entries":[{"id":"jones2021",
 const BIBLIOGRAPHY_NEWER_MINOR_HASH = 'sha256:ca02ad3013f3375e925507053187e323ab274afb1733060991325428671778a3';
 
 const PRESENTATION_OK =
-  '{"version":"0.1","type":"paginated","pages":[{"number":1,"elements":[{"blockId":"p1","position":{"x":0,"y":0,"width":100,"height":20}}]}]}';
-const PRESENTATION_OK_HASH = 'sha256:810575a84b9b5537290d20adf364cc4f83e41f672e6c65cffa7222141af519b8';
+  '{"version":"0.1","type":"paginated","defaults":{},"styles":{},"pages":[{"number":1,"elements":[{"blockId":"p1","position":{"x":"1in","y":"1in","width":"6.5in","height":"20pt"}}]}]}';
+const PRESENTATION_OK_HASH = 'sha256:850551a22bc18b44e746323383a9ea75fbf46d80442a968f23eac5088c2eb5ff';
 const PRESENTATION_DANGLING =
-  '{"version":"0.1","type":"paginated","pages":[{"number":1,"elements":[{"blockId":"gone","position":{"x":0,"y":0,"width":100,"height":20}}]}]}';
-const PRESENTATION_DANGLING_HASH = 'sha256:44b9fd7aa780facf15567cb5d124376f41170ed97af780626f6f2e59fea8734b';
+  '{"version":"0.1","type":"paginated","defaults":{},"styles":{},"pages":[{"number":1,"elements":[{"blockId":"gone","position":{"x":"1in","y":"1in","width":"6.5in","height":"20pt"}}]}]}';
+const PRESENTATION_DANGLING_HASH = 'sha256:6f1c54e0ad2e1ec645471c9d604167d1233c649bf3f5e56b44850bb0aece4ec1';
 
 /** A `manifest.assets` block for one category (schema: {count, totalSize, index, hash}). */
 const category = (name: string, indexHash: string, count: number, totalSize: number): Record<string, unknown> => ({
