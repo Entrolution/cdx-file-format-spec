@@ -107,6 +107,20 @@
       "manifest": "{\"cdx\":\"0.1\",\"id\":\"sha256:1111111111111111111111111111111111111111111111111111111111111111\",\"state\":\"frozen\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:2222222222222222222222222222222222222222222222222222222222222222\"},\"presentation\":[{\"type\":\"responsive\",\"path\":\"presentation/responsive.json\",\"hash\":\"sha256:4444444444444444444444444444444444444444444444444444444444444444\",\"default\":true},{\"type\":\"paginated\",\"path\":\"presentation/paginated.json\",\"hash\":\"sha256:3333333333333333333333333333333333333333333333333333333333333333\",\"default\":true}]}",
       "expectedJcs": "{\"cdx\":\"0.1\",\"content\":{\"hash\":\"sha256:2222222222222222222222222222222222222222222222222222222222222222\",\"path\":\"content/document.json\"},\"presentation\":[{\"default\":true,\"hash\":\"sha256:3333333333333333333333333333333333333333333333333333333333333333\",\"path\":\"presentation/paginated.json\",\"type\":\"paginated\"},{\"default\":true,\"hash\":\"sha256:4444444444444444444444444444444444444444444444444444444444444444\",\"path\":\"presentation/responsive.json\",\"type\":\"responsive\"}],\"state\":\"frozen\"}",
       "expectedSha256": "sha256:150b37000d037fa04b4e794e1a7f17027fa8aa12a463e9345995facaeb59f8a0"
+    },
+    {
+      "name": "security-null",
+      "description": "The `security` of the manifest is `null`, which counts as absent.",
+      "manifest": "{\"cdx\":\"0.1\",\"id\":\"sha256:1111111111111111111111111111111111111111111111111111111111111111\",\"state\":\"frozen\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:2222222222222222222222222222222222222222222222222222222222222222\"},\"security\":null}",
+      "expectedJcs": "{\"cdx\":\"0.1\",\"content\":{\"hash\":\"sha256:2222222222222222222222222222222222222222222222222222222222222222\",\"path\":\"content/document.json\"},\"state\":\"frozen\"}",
+      "expectedSha256": "sha256:0c1acd68d259ffd777227397e9b43f653170581c40e8caf16ed0c10b0482dd63"
+    },
+    {
+      "name": "lineage-null",
+      "description": "The `lineage` of the manifest is `null`, which counts as absent.",
+      "manifest": "{\"cdx\":\"0.1\",\"id\":\"sha256:1111111111111111111111111111111111111111111111111111111111111111\",\"state\":\"frozen\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:2222222222222222222222222222222222222222222222222222222222222222\"},\"lineage\":null}",
+      "expectedJcs": "{\"cdx\":\"0.1\",\"content\":{\"hash\":\"sha256:2222222222222222222222222222222222222222222222222222222222222222\",\"path\":\"content/document.json\"},\"state\":\"frozen\"}",
+      "expectedSha256": "sha256:0c1acd68d259ffd777227397e9b43f653170581c40e8caf16ed0c10b0482dd63"
     }
   ]
 }

@@ -1,6 +1,7 @@
 /**
  * Checks each disposition in conformance/errors.json against the table of State Machine section
- * 5.4.2, read from the specification itself. A code names its row by quoting it in `dispositionClause`.
+ * 5.4.2, read from the specification itself. A code names its row, or each of its rows, by quoting
+ * it in `dispositionClause`.
  */
 
 import * as fs from 'fs';
@@ -72,10 +73,12 @@ function table(markdown: string): Row[] {
   return rows;
 }
 
-/** The row text that a `dispositionClause` quotes, which is the parenthesis after the section number, and the disposition that it states at its end. */
-function quotedRow(clause: string): { text: string; stated?: string } | null {
+interface Quote { text: string; stated?: string }
+
+/** The row texts that a `dispositionClause` quotes, each of which is a parenthesis after the section number, and the disposition that each states at its end. */
+function quotedRows(clause: string): Quote[] {
   const open = clause.indexOf('section 5.4.2 (');
-  if (open === -1) return null;
+  if (open === -1) return [];
   const start = open + 'section 5.4.2 ('.length;
   let depth = 1;
   let end = start;
@@ -85,13 +88,13 @@ function quotedRow(clause: string): { text: string; stated?: string } | null {
   }
   const quote = clause.slice(start, end - 1);
   const stated = / — (IGNORE|WARNING|INTEGRITY-ERROR|REJECT)\b.*$/.exec(quote);
-  return { text: plain(quote.slice(0, stated?.index)), stated: stated?.[1] };
+  return [{ text: plain(quote.slice(0, stated?.index)), stated: stated?.[1] }, ...quotedRows(clause.slice(end))];
 }
 
 type Codes = Record<string, ErrorCodeEntry>;
 type Column = 'draft' | 'frozen';
 
-/** What is wrong with one code. Adds the columns of the row that it is compared with to `compared`. */
+/** What is wrong with one code. Adds the columns of each row that it is compared with to `compared`. */
 function problemOf(code: string, entry: ErrorCodeEntry, rows: Row[], compared: Map<Row, Set<Column>>): string | null {
   const { disposition, frozenDisposition, dispositionClause = '' } = entry;
   if (!isDisposition(disposition)) {
@@ -105,12 +108,16 @@ function problemOf(code: string, entry: ErrorCodeEntry, rows: Row[], compared: M
     }
   }
 
-  const quote = quotedRow(dispositionClause);
+  const quotes = quotedRows(dispositionClause);
   if (NOT_IN_TABLE.has(code)) {
-    if (quote !== null) return 'quotes a row of section 5.4.2, but is listed as a code that has none';
+    if (quotes.length > 0) return 'quotes a row of section 5.4.2, but is listed as a code that has none';
     return frozenDisposition === undefined ? null : 'has a frozenDisposition that no row of section 5.4.2 gives';
   }
-  if (quote === null) return 'quotes no row of section 5.4.2';
+  if (quotes.length === 0) return 'quotes no row of section 5.4.2';
+  return quotes.map((quote) => problemOfQuote(code, entry, quote, rows, compared)).find((problem) => problem !== null) ?? null;
+}
+
+function problemOfQuote(code: string, { disposition, frozenDisposition }: ErrorCodeEntry, quote: Quote, rows: Row[], compared: Map<Row, Set<Column>>): string | null {
   if (quote.stated !== undefined && (quote.stated !== disposition || frozenDisposition !== undefined)) return `quotes a row as ${quote.stated}`;
   const matches = rows.filter((row) => row.failure.includes(quote.text));
   if (matches.length !== 1) return `quotes text that ${matches.length} rows of section 5.4.2 contain: "${quote.text}"`;
@@ -170,7 +177,7 @@ function* wrong(rows: Row[], codes: Codes): Generator<[string, Row[], Codes]> {
     }
     if (inTable) {
       yield changed('without a quoted row', { dispositionClause: 'State Machine section 5.4' });
-      const { text } = quotedRow(entry.dispositionClause ?? '') ?? { text: '' };
+      const [{ text }] = quotedRows(entry.dispositionClause ?? '');
       for (const stated of others(entry.disposition)) {
         if (stated !== null) yield changed(`with a clause that says ${stated}`, { dispositionClause: `State Machine section 5.4.2 (${text} — ${stated} in every state)` });
       }

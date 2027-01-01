@@ -341,6 +341,9 @@ def project(manifest):
         raise Refused("unknown state")
     out = {"cdx": manifest["cdx"], "state": manifest["state"], "content": _reference(manifest.get("content"))}
 
+    for section in ("academic", "semantic", "legal", "collaboration", "security", "assets"):
+        if not isinstance(manifest.get(section, {}), dict) and (section, manifest[section]) != ("security", None):
+            raise Refused(f"`{section}` is not an object")
     for declared in ("presentation", "extensions"):
         if not isinstance(manifest.get(declared, []), list):
             raise Refused(f"`{declared}` is not a list")
@@ -364,7 +367,7 @@ def project(manifest):
         entries = []
         for e in extensions:
             if (not isinstance(e, dict) or not isinstance(e.get("id"), str) or not isinstance(e.get("version"), str)
-                    or not isinstance(e.get("required"), bool)):
+                    or not isinstance(e.get("required"), bool) or not isinstance(e.get("config", {}), dict)):
                 raise Refused("malformed extension entry")
             entries.append({k: e[k] for k in ("id", "version", "required", "config") if k in e
                             and (k != "config" or e["required"])})
@@ -385,8 +388,6 @@ def project(manifest):
     if config:
         out["configFiles"] = config
     assets = manifest.get("assets")
-    if assets is not None and not isinstance(assets, dict):
-        raise Refused("malformed assets")
     if assets:
         out["assets"] = _unique_by_path(_reference(category, "index") for category in assets.values())
     security = manifest.get("security")

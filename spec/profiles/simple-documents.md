@@ -295,7 +295,8 @@ Authors MAY include a minimal `presentation/continuous.json` for reading hints:
       "marginBottom": "0.5em",
       "pageBreakBefore": "always"
     }
-  }
+  },
+  "sections": []
 }
 ```
 

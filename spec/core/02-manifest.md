@@ -208,7 +208,7 @@ Presentation types:
 - `"responsive"` - Reflowable layout
 - `"precise"` - Exact coordinates for every element (Presentation Layers section 12)
 
-At most one entry MAY set `default: true` (State Machine section 5.4.2). Presentation Layers section 4.3 says how a reader chooses a presentation. A document MAY declare presentations of several types; presentation is outside the document-hash boundary (Document Hashing section 4.1a), so the choice never affects the document ID.
+At most one entry MAY set `default: true` (State Machine section 5.4.2). Any other value of `default` counts as absent. A reader need not check the type of `default`, `contentHash` or `generated`. Presentation Layers section 4.3 says how a reader chooses a presentation. A document MAY declare presentations of several types; presentation is outside the document-hash boundary (Document Hashing section 4.1a), so the choice never affects the document ID.
 
 ### 4.8 `assets` (Optional)
 
@@ -239,6 +239,8 @@ Asset manifest describing embedded resources.
 }
 ```
 
+`assets` MUST be an object. `count` and `totalSize` are informative, and a reader need not check them.
+
 See Asset Embedding specification for index file format.
 
 ### 4.9 `security` (Optional)
@@ -258,6 +260,8 @@ Security layer reference. Presence indicates the Security Extension is active.
 |-------|------|-------------|
 | `signatures` | string | Path to signatures file, or null |
 | `encryption` | string | Path to encryption metadata, or null |
+
+`security` MUST be an object or `null`. A `null` counts as absent.
 
 ### 4.10 `extensions` (Optional)
 
@@ -308,7 +312,7 @@ References to metadata files.
 |-------|------|----------|-------------|
 | `dublinCore` | string | Yes | Path to Dublin Core metadata |
 | `jsonld` | string | No | Path to a document-level JSON-LD metadata file (Semantic Extension); out-of-hash advisory data, referenced by path only |
-| `custom` | object | No | Map of custom metadata references (name → path) |
+| `custom` | object | No | Map of custom metadata references (name → path). Each path MUST be a string |
 
 ### 4.12 `phantoms` (Optional)
 
@@ -326,7 +330,7 @@ Reference to the phantom annotation layer. Presence indicates the Phantom Extens
 |-------|------|----------|-------------|
 | `clusters` | string | Yes | Path to phantom clusters file |
 
-Phantom data is explicitly outside the content hash boundary. No `hash` field is included — adding or editing phantoms never changes the document ID.
+`phantoms` MUST be an object. A manifest with a `phantoms` without `clusters` is missing a required field (State Machine section 5.4.2). Phantom data is explicitly outside the content hash boundary. No `hash` field is included — adding or editing phantoms never changes the document ID.
 
 ### 4.13 `lineage` (Optional)
 
@@ -354,6 +358,8 @@ Version history and document relationships. The manifest's `lineage` is the **au
 | `branch` | string | No | Branch identifier for parallel versions |
 | `mergedFrom` | array | No | Additional merge-parent document IDs (Provenance and Lineage section 3.4) |
 | `note` | string | No | Description of changes from parent |
+
+`lineage` MUST be an object or `null`. A `null` counts as absent.
 
 Each ID in `parent`, `ancestors` and `mergedFrom` MUST be a content hash (Document Hashing sections 3.1 and 3.2), and MUST NOT be `pending`.
 
@@ -397,7 +403,7 @@ See the Security Extension specification.
 
 ### 4.17 Extension Configuration (`academic`, `semantic`, `legal`, `collaboration`) (Optional)
 
-Top-level configuration objects for the correspondingly named extensions. Each is an open object whose shape is defined by the extension that owns it — for example, file-path pointers or rendering options — and appears at the manifest root only when that extension is active.
+Top-level configuration objects for the correspondingly named extensions. Each MUST be an object. It is open: the extension that owns it defines its shape, for example file-path pointers or rendering options. It appears at the manifest root only when that extension is active. The `bibliography` and the `glossary` of `semantic`, and the `numbering` of `academic`, MUST each be an object.
 
 ```json
 {
@@ -435,7 +441,7 @@ The declaration carries no version component and is not bound by the document ID
 Implementations MUST verify:
 
 1. All required fields are present
-2. Field types match specification
+2. Field types match specification. A reader need not check the type of `hashAlgorithm` or `profile`; of `version`, `depth`, `branch` or `note` in `lineage`; of `compression`, `merkleRoot`, `blockCount` or `construction` in `content` or `security.accessControl`; or of the fields that sections 4.7 and 4.8 exempt
 3. `cdx` version is supported
 4. Referenced files exist in archive
 5. File hashes match when present

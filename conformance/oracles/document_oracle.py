@@ -52,7 +52,7 @@ SIG_LFH = 0x04034B50
 SIG_CD = 0x02014B50
 SIG_EOCD = 0x06054B50
 
-MANIFEST_STATES = {"draft", "review", "frozen", "published"}
+MANIFEST_STATES = ("draft", "review", "frozen", "published")
 VERSION_RE = re.compile(r"^\d+\.\d+$")
 # Independent re-encoding of the reference's support envelope (its declared
 # capabilities).
@@ -285,23 +285,48 @@ def has_duplicate_key(text):
     return found[0]
 
 
-def _manifest_paths(m):
-    """The manifest paths section 5.4.2 requires to be archive-relative, except `content`
-    and the config-slot references."""
+_ABSENT = object()
+
+
+def _path_values(m):
+    """What the manifest gives for each path of `_manifest_paths`, of whatever type."""
     def member(v, key):
-        return v.get(key) if isinstance(v, dict) else None
+        return v.get(key, _ABSENT) if isinstance(v, dict) else _ABSENT
     semantic = m.get("semantic")
     presentation = m.get("presentation")
-    refs = [m.get("provenance"), member(m.get("phantoms"), "clusters"),
+    refs = [member(m, "provenance"), member(m.get("phantoms"), "clusters"),
             member(member(m.get("security"), "accessControl"), "path"),
             member(member(m.get("academic"), "numbering"), "path"),
             member(member(semantic, "bibliography"), "path"),
             member(member(semantic, "glossary"), "path")]
     refs += [member(m.get("metadata"), k) for k in ("dublinCore", "jsonld")]
     refs += [member(m.get("collaboration"), k) for k in ("comments", "changes")]
-    refs += [member(m.get("security"), k) for k in ("signatures", "encryption")]
+    refs += [r for r in (member(m.get("security"), k) for k in ("signatures", "encryption"))
+             if r is not None]  # a `null` counts as absent (Manifest section 4.9)
     refs += [member(e, "path") for e in presentation] if isinstance(presentation, list) else []
-    return [r for r in refs if isinstance(r, str)]
+    return [r for r in refs if r is not _ABSENT]
+
+
+def _manifest_paths(m):
+    """The manifest paths section 5.4.2 requires to be archive-relative, except `content`
+    and the config-slot references."""
+    return [r for r in _path_values(m) if isinstance(r, str)]
+
+
+def manifest_member_mistyped(data, cd):
+    """Whether a member that section 5.4.2's `metadata.custom` row names has the wrong type."""
+    m = manifest_obj(data, cd)
+    if m is None:
+        return False
+    if m.get("security") is not None and not isinstance(m["security"], dict):
+        return True
+    if not all(isinstance(m.get(name, {}), dict) for name in ("phantoms", "academic", "semantic", "legal", "collaboration")):
+        return True
+    side_files = [(m.get("semantic"), "bibliography"), (m.get("semantic"), "glossary"), (m.get("academic"), "numbering")]
+    if any(slot and name in slot and not isinstance(slot[name], dict) for slot, name in side_files):
+        return True
+    custom = m["metadata"].get("custom", {}) if isinstance(m.get("metadata"), dict) else {}
+    return not isinstance(custom, dict) or not all(isinstance(path, str) for path in [*custom.values(), *_path_values(m)])
 
 
 def manifest_path_unsafe(data, cd):
@@ -495,7 +520,8 @@ def _declaration_defects(data, cd):
     extensions = (manifest_obj(data, cd) or {}).get("extensions", [])
     entries = extensions if isinstance(extensions, list) else [None]
     named = [e for e in entries if isinstance(e, dict) and isinstance(e.get("id"), str)]
-    complete = [e for e in named if isinstance(e.get("version"), str) and isinstance(e.get("required"), bool)]
+    complete = [e for e in named if isinstance(e.get("version"), str) and isinstance(e.get("required"), bool)
+                and isinstance(e.get("config", {}), dict)]
     sound = [(e["type"], e["path"], e["hash"]) for e in layouts
              if isinstance(e.get("type"), str) and isinstance(e.get("path"), str) and is_valid_content_hash(e.get("hash"))]
     types = {e["type"] for e in layouts if isinstance(e.get("type"), str)}
@@ -517,8 +543,6 @@ def hash_conflict(data, cd):
     references += [(category, "index") for category in _asset_categories(data, cd).values()]
     for ref, member in references:
         path, declared_hash = (ref.get(member), ref.get("hash")) if isinstance(ref, dict) else (None, None)
-        if isinstance(path, str) and member == "index":
-            path = _normalize_path(path)  # Asset Embedding section 3.1 compares an `index` in this form.
         if isinstance(path, str) and _is_archive_relative_path(path) and is_valid_content_hash(declared_hash):
             declared.add((path, declared_hash))
     return _repeats([path for path, _ in declared])
@@ -1804,9 +1828,13 @@ def metadata_part_missing(data, cd):
 
 
 def manifest_field_missing(data, cd):
-    # `metadata` is required, and so is `dublinCore` within it (Manifest section 4.11).
+    # `metadata` is required, and so is `dublinCore` within it (Manifest section 4.11), and `clusters` within `phantoms` (4.12).
     m = manifest_obj(data, cd)
-    return m is not None and (not {"id", "created", "modified"} <= m.keys() or _dc_state(data, cd)[0] == "unreferenced")
+    if m is None:
+        return False
+    phantoms = m.get("phantoms")
+    return (not {"id", "created", "modified"} <= m.keys() or _dc_state(data, cd)[0] == "unreferenced"
+            or (isinstance(phantoms, dict) and "clusters" not in phantoms))
 
 
 def manifest_id_malformed(data, cd):
@@ -2389,16 +2417,18 @@ def _out_of_hash_paths(data, cd):
     collab = m.get("collaboration") if isinstance(m.get("collaboration"), dict) else {}
     phantoms = m.get("phantoms") if isinstance(m.get("phantoms"), dict) else {}
     custom = list(meta.get("custom").values()) if isinstance(meta.get("custom"), dict) else []
+    signatures = _signatures_path(m)
+    if "cdx.security" not in _supported_extensions(m) and isinstance(signatures, str):
+        paths.discard(signatures)  # State Machine section 5.4.2, note 1
+        signatures = None
     for ref in (m.get("provenance"), meta.get("jsonld"), collab.get("comments"),
-                collab.get("changes"), phantoms.get("clusters"), _signatures_path(m), _encryption_path(m), *custom):
+                collab.get("changes"), phantoms.get("clusters"), signatures, _encryption_path(m), *custom):
         if isinstance(ref, str):
             paths.add(ref)
     content = m.get("content")
     paths.discard("manifest.json")
     if isinstance(content, dict) and isinstance(content.get("path"), str):
         paths.discard(content["path"])
-    if "cdx.security" not in _supported_extensions(m):
-        paths -= {p for p in [_signatures_path(m)] if isinstance(p, str)}  # State Machine section 5.4.2, note 1
     return paths
 
 
@@ -2556,8 +2586,8 @@ def _index_is_usable(index):
     if index is None or not isinstance(index.get("assets"), list):
         return False
     for a in index["assets"]:
-        variants = a.get("variants") if isinstance(a, dict) else None
-        if not all(map(_locates_file, [a, *(variants if isinstance(variants, list) else [])])):
+        variants = a.get("variants", []) if isinstance(a, dict) else []
+        if not isinstance(variants, list) or not all(map(_locates_file, [a, *variants])):
             return False
     return True
 
@@ -2620,7 +2650,7 @@ def _complete_asset_map(data, cd):
 def asset_index_path_divergent(data, cd):
     for category, declared in _asset_categories(data, cd).items():
         index = declared.get("index") if isinstance(declared, dict) else None
-        if isinstance(index, str) and _normalize_path(index) != f"assets/{category}/index.json":
+        if isinstance(index, str) and index != f"assets/{category}/index.json":
             return True
     return False
 
@@ -2716,11 +2746,14 @@ def asset_hash_mismatch(data, cd):
 
 
 def asset_size_mismatch(data, cd):
-    for entry, _, raw, _ in _listed_files(data, cd):
-        size = entry.get("size")
-        if isinstance(size, (int, float)) and not isinstance(size, bool) and size != len(raw):
-            return True
-    return False
+    def is_number(size):
+        return isinstance(size, (int, float)) and not isinstance(size, bool)
+    for category in _asset_categories(data, cd):
+        for a in _asset_entries(_asset_index(data, cd, category) or {}):
+            variants = a.get("variants") if isinstance(a.get("variants"), list) else []
+            if not all(is_number(entry.get("size")) for entry in [a, *variants] if isinstance(entry, dict)):
+                return True
+    return any(is_number(entry.get("size")) and entry["size"] != len(raw) for entry, _, raw, _ in _listed_files(data, cd))
 
 
 def asset_type_mismatch(data, cd):
@@ -2910,6 +2943,36 @@ def _differs_from_its_hash(data, cd, refs):
 
 
 _PRESENTATION_TYPES = {"paginated", "continuous", "responsive", "precise"}
+
+
+# Type of a layout -> (the member that names the type, the member that holds the layout), section 13.3.
+_LAYOUT_STRUCTURE = {"paginated": ("type", "pages"), "continuous": ("type", "sections"),
+                     "responsive": ("type", "breakpoints"), "precise": ("presentationType", "pages")}
+
+
+def presentation_type_mismatch(data, cd):
+    """A stored file that an entry of `presentation` names and that is not a layout of the entry's type
+    (Presentation Layers section 13.3). A file that is not JSON, or that repeats a key, has its own row."""
+    cdm = cd_map(cd)
+    for entry in _presentation_entries(data, cd):
+        kind, path = entry.get("type"), entry.get("path")
+        if kind not in list(_LAYOUT_STRUCTURE) or not isinstance(path, str) or not _is_archive_relative_path(path):
+            continue
+        text = part_text(data, cdm, path)
+        if text is None or has_duplicate_key(text):
+            continue
+        try:
+            layout = _loads(text)
+        except json.JSONDecodeError:
+            continue
+        names_type, holds = _LAYOUT_STRUCTURE[kind]
+        if not isinstance(layout, dict) or layout.get(names_type) != kind or not isinstance(layout.get(holds), list):
+            return True
+        if kind == "precise" and not layout[holds]:
+            return True
+        if kind != "precise" and {"pages", "sections", "breakpoints"} & set(layout) != {holds}:
+            return True
+    return False
 
 
 def presentation_undeclared(data, cd):
@@ -3341,6 +3404,7 @@ CONFIRMERS = {
     "CDX-E-ASSET-REFERENCE-DANGLING": _asset_reference_findings,
     "CDX-E-PRESENTATION-HASH-MISMATCH": presentation_hash_mismatch,
     "CDX-E-PRESENTATION-UNDECLARED": presentation_undeclared,
+    "CDX-E-PRESENTATION-TYPE-MISMATCH": presentation_type_mismatch,
     "CDX-E-PRESENTATION-REFERENCE-DANGLING": _presentation_reference_findings,
     "CDX-E-ACCESS-CONTROL-HASH-MISMATCH": access_control_hash_mismatch,
     "CDX-E-CONFIG-PART-MISSING": config_part_missing,
@@ -3377,7 +3441,8 @@ CONFIRMERS = {
     "CDX-E-MANIFEST-STATE-UNKNOWN": state_unknown,
     "CDX-E-MANIFEST-VERSION-MALFORMED": version_malformed,
     "CDX-E-MANIFEST-REFERENCE-MALFORMED": lambda data, cd: (
-        _metadata_reference_malformed(data, cd) or "shape" in _bound_reference_defects(data, cd)),
+        _metadata_reference_malformed(data, cd) or manifest_member_mistyped(data, cd)
+        or "shape" in _bound_reference_defects(data, cd)),
     "CDX-E-MANIFEST-HASH-MALFORMED": lambda data, cd: "hash" in _bound_reference_defects(data, cd),
     "CDX-E-MANIFEST-REFERENCE-HASH-CONFLICT": hash_conflict,
     "CDX-E-CONFIG-REFERENCE-UNBOUND": lambda data, cd: "unbound" in _config_slot_scan(data, cd)[1],
@@ -3541,6 +3606,8 @@ def confirm_clean(name, data, tolerated=frozenset()):
         return "clean case presentation layer does not match its declared hash"
     if access_control_hash_mismatch(data, cd):
         return "clean case access-control file does not match its declared hash"
+    if presentation_type_mismatch(data, cd):
+        return "clean case presentation layer is not of the type its manifest entry declares"
     if presentation_undeclared(data, cd):
         return "clean case ships a presentation file no manifest.presentation[] entry declares"
     if _presentation_reference_findings(data, cd):
@@ -3655,7 +3722,7 @@ def signature_problem(codes, disposition, data):
         return "expects a failure and names no finding, and no signature defect is present" if only else None
     tolerated = set() if passes else {SIGNATURE_CODES["policy-absent"]}
     rejected = disposition["atLeast"] == "REJECT"
-    unprojectable = rejected and any(c.startswith("CDX-E-MANIFEST-") for c in codes) and not _has_projection(data)
+    unprojectable = rejected and any(c.startswith(("CDX-E-MANIFEST-", "CDX-E-ASSET-INDEX-PATH-")) for c in codes) and not _has_projection(data)
     if unprojectable or {SIGNATURE_CODES["signer-unsatisfied"], "CDX-E-MANIFEST-ID-MALFORMED"} & set(codes):
         tolerated.add(SIGNATURE_CODES["none-valid"])
     extra = sorted(found - set(codes) - tolerated)
@@ -3672,10 +3739,12 @@ def _dispositions():
     return {code: (c.get("disposition"), c.get("frozenDisposition", c.get("disposition"))) for code, c in codes.items()}
 
 
-# Fixtures without a failure in which a reader has something to report, for which section 5.4.2
-# names no disposition.
+# Fixtures without a failure in which a reader has, or may have, something to report, for which
+# section 5.4.2 names no disposition.
 REPORTED = {"positive-frozen-document-id-blake3", "positive-frozen-second-signature-not-valid",
             "positive-frozen-signature-rule-order", "positive-frozen-signature-states", "positive-frozen-timestamp-unverifiable",
+            "positive-manifest-unchecked-members",
+            "positive-manifest-unchecked-advisory-members",
             "positive-review-signature-not-valid", "positive-review-signature-without-manifest"}
 
 
@@ -3932,6 +4001,8 @@ CLEAN_GUARD_CASES = (
      "a presentation layer whose bytes do not match its declared hash"),
     ("warn-access-control-hash-mismatch", "access-control file does not match its declared hash",
      "an access-control file whose bytes do not match its declared hash"),
+    ("warn-presentation-type-differs", "presentation layer is not of the type its manifest entry declares",
+     "a presentation layer of another type than its entry says"),
     ("warn-presentation-undeclared", "ships a presentation file no manifest.presentation[] entry declares",
      "a presentation file no manifest entry declares"),
     ("warn-presentation-reference-dangling", "presentation targets a block id the content does not define",
@@ -4109,6 +4180,9 @@ MANIFEST_FIELD_PROBES = (
     *(("id", value, "CDX-E-MANIFEST-ID-MALFORMED") for value in (None, 7, "", "Pending", "md5:" + "a" * 32, "sha256:" + "A" * 64)),
     ("id", "pending", None),
     ("id", "sha256:" + "a" * 64, None),
+    *(("state", value, "CDX-E-MANIFEST-STATE-UNKNOWN") for value in (None, 5, "Draft", ["draft"], {})),
+    ("phantoms", {}, "CDX-E-MANIFEST-FIELD-MISSING"),
+    *(("phantoms", value, None) for value in (None, {"clusters": None}, {"clusters": "a.json"})),
 )
 
 _PROBE_EXTENSION = {"id": "cdx.semantic", "version": "0.1", "required": False}
@@ -4132,7 +4206,8 @@ MANIFEST_REFERENCE_PROBES = (
     *(({"presentation": layouts}, "CDX-E-MANIFEST-REFERENCE-MALFORMED") for layouts in (None, {}, "a.json")),
     *(({"extensions": extensions}, "CDX-E-MANIFEST-EXTENSION-MALFORMED") for extensions in (
         None, {}, "cdx.semantic", [None], ["cdx.semantic"], [_PROBE_EXTENSION, {}],
-        *([{**_PROBE_EXTENSION, member: value}] for member, value in (("id", 5), ("version", 0.1), ("version", None), ("required", "false"), ("required", 0))),
+        *([{**_PROBE_EXTENSION, member: value}] for member, value in (
+            ("id", 5), ("version", 0.1), ("version", None), ("required", "false"), ("required", 0), ("config", None), ("config", []), ("config", "x"))),
         *([{k: v for k, v in _PROBE_EXTENSION.items() if k != member}] for member in _PROBE_EXTENSION))),
     *(({"extensions": [_PROBE_EXTENSION, {**_PROBE_EXTENSION, **other}]}, "CDX-E-MANIFEST-EXTENSION-DUPLICATE")
       for other in ({}, {"version": "0.2"}, {"required": True}, {"config": {}})),
@@ -4155,10 +4230,9 @@ MANIFEST_REFERENCE_PROBES = (
     *((members, "CDX-E-MANIFEST-REFERENCE-HASH-CONFLICT") for members in (
         {"presentation": [_PROBE_LAYOUT, {**_PROBE_LAYOUT, "hash": _OTHER_PROBE_HASH}]},
         {"content": _PROBE_FILE, "presentation": [{**_PROBE_LAYOUT, "hash": _OTHER_PROBE_HASH}]},
-        {"semantic": {"a": _PROBE_FILE}, "legal": [{**_PROBE_FILE, "hash": "sha512:" + "a" * 128}]},
+        {"semantic": {"a": _PROBE_FILE}, "legal": {"a": [{**_PROBE_FILE, "hash": "sha512:" + "a" * 128}]}},
         {"semantic": {"a": _PROBE_FILE}, "security": {"accessControl": {**_PROBE_FILE, "hash": _OTHER_PROBE_HASH}}},
-        {"assets": {"images": {"index": "a.json", "hash": _PROBE_HASH}, "fonts": {"index": "a.json", "hash": _OTHER_PROBE_HASH}}},
-        {"assets": {"images": {"index": "b/.././a.json", "hash": _PROBE_HASH}}, "semantic": {"a": {**_PROBE_FILE, "hash": _OTHER_PROBE_HASH}}})),
+        {"assets": {"images": {"index": "a.json", "hash": _PROBE_HASH}, "fonts": {"index": "a.json", "hash": _OTHER_PROBE_HASH}}})),
     *((members, None) for members in (
         {"semantic": {"a": _PROBE_FILE, "b": _PROBE_FILE}, "presentation": [_PROBE_LAYOUT]},
         {"semantic": {"a": _PROBE_FILE, "b": {**_PROBE_FILE, "hash": _OTHER_PROBE_HASH, "note": "y"}}})),
@@ -4184,7 +4258,22 @@ MANIFEST_REFERENCE_PROBES = (
     *(({"assets": {"images": {"index": "assets/images/index.json", **hashed}}}, "CDX-E-MANIFEST-HASH-MALFORMED") for hashed in ({}, {"hash": "garbage"})),
     ({"assets": {"images": {"index": "assets/images/index.json", "hash": _PROBE_HASH}}}, None),
     ({"assets": {"images": {"index": "assets/images/index.json", "hash": _PROBE_HASH}, "fonts": {"index": "assets/fonts/index.json"}}}, "CDX-E-MANIFEST-HASH-MALFORMED"),
-    *(({"assets": assets}, "CDX-E-MANIFEST-REFERENCE-MALFORMED") for assets in (None, [], 5)),
+    *(({section: value}, "CDX-E-MANIFEST-REFERENCE-MALFORMED")
+      for section in ("assets", "phantoms", "academic", "semantic", "legal", "collaboration", "security")
+      for value in (None, [], 5) if (section, value) != ("security", None)),
+    *(({section: {}}, None) for section in ("assets", "phantoms", "academic", "semantic", "legal", "collaboration", "security")),
+    *(({"metadata": {"dublinCore": "metadata/dublin-core.json", "custom": custom}}, code) for custom, code in (
+        *((custom, "CDX-E-MANIFEST-REFERENCE-MALFORMED") for custom in (None, [], "a.json", {"a": "a.json", "b": None}, {"a": ["a.json"]})),
+        ({}, None), ({"a": "a.json"}, None))),
+    *((around(value), "CDX-E-MANIFEST-REFERENCE-MALFORMED") for around in (
+        lambda p: {"provenance": p}, lambda p: {"metadata": {"dublinCore": "metadata/dublin-core.json", "jsonld": p}},
+        lambda p: {"phantoms": {"clusters": p}}, lambda p: {"collaboration": {"comments": p}}, lambda p: {"collaboration": {"changes": p}},
+        lambda p: {"academic": {"numbering": {"path": p}}}, lambda p: {"semantic": {"bibliography": {"path": p}}},
+        lambda p: {"semantic": {"glossary": {"path": p}}}) for value in (None, 5, ["a.json"], {"path": "a.json"})),
+    *(({"security": {member: value}}, None if value is None else "CDX-E-MANIFEST-REFERENCE-MALFORMED")
+      for member in ("signatures", "encryption") for value in (None, 5, {"path": "a.json"})),
+    *(({slot: {name: value}}, None if value == {} else "CDX-E-MANIFEST-REFERENCE-MALFORMED")
+      for slot, name in (("semantic", "bibliography"), ("semantic", "glossary"), ("academic", "numbering")) for value in ({}, None, [], "a.json", 5)),
     *(({"lineage": lineage}, "CDX-E-MANIFEST-LINEAGE-MALFORMED") for lineage in (
         "x", [], {"parent": "pending"}, {"parent": ""}, {"parent": 5}, {"parent": _PROBE_HASH.upper()}, {"ancestors": [_PROBE_HASH, "garbage"]},
         {"ancestors": _PROBE_HASH}, {"ancestors": None}, {"mergedFrom": [None]}, {"mergedFrom": {}})),
@@ -4193,7 +4282,7 @@ MANIFEST_REFERENCE_PROBES = (
 )
 MANIFEST_REFERENCE_CODES = ("CDX-E-MANIFEST-REFERENCE-MALFORMED", "CDX-E-MANIFEST-HASH-MALFORMED", "CDX-E-MANIFEST-LINEAGE-MALFORMED",
                             "CDX-E-MANIFEST-REFERENCE-HASH-CONFLICT", *DECLARATION_CODES.values(), *POLICY_CODES.values())
-MANIFEST_FIELD_CODES = ("CDX-E-MANIFEST-FIELD-MISSING", "CDX-E-MANIFEST-ID-MALFORMED", "CDX-E-MANIFEST-TIMESTAMP-MALFORMED")
+MANIFEST_FIELD_CODES = ("CDX-E-MANIFEST-FIELD-MISSING", "CDX-E-MANIFEST-ID-MALFORMED", "CDX-E-MANIFEST-STATE-UNKNOWN", "CDX-E-MANIFEST-TIMESTAMP-MALFORMED")
 
 # (path in an asset index, whether Asset Embedding section 3.2 forbids it)
 ASSET_PATH_PROBES = (
@@ -4208,6 +4297,27 @@ INDEX_ENTRY_PROBES = (
     *((entry, False) for entry in (None, "a.svg", [], {}, {"path": "a.svg"}, {"hash": _USABLE_ENTRY["hash"]})),
     *(({**_USABLE_ENTRY, "path": path}, False) for path in (None, 5, ["a.svg"])),
     *(({**_USABLE_ENTRY, "hash": value}, False) for value in (None, 5, "garbage", "sha256:abc", "md5:" + "a" * 32)),
+)
+
+# (the `variants` of an asset, whether the index can be used with it)
+VARIANTS_PROBES = (([], True), ([_USABLE_ENTRY], True), (None, False), ({}, False), (_USABLE_ENTRY, False), ("a.svg", False), (0, False))
+
+# (`size` of an asset or a variant, whether it is a number)
+SIZE_TYPE_PROBES = ((61, True), (61.0, True), (None, False), ("61", False), (True, False), ([61], False))
+
+_PROBE_LAYOUT_FILES = {"paginated": {"type": "paginated", "pages": []}, "continuous": {"type": "continuous", "sections": []},
+                       "responsive": {"type": "responsive", "breakpoints": []}, "precise": {"presentationType": "precise", "pages": [{}]}}
+# (type in the manifest, the file as JSON text, whether the file is not a layout of that type)
+LAYOUT_TYPE_PROBES = (
+    *((kind, json.dumps(file), kind != other) for kind in _PROBE_LAYOUT_FILES for other, file in _PROBE_LAYOUT_FILES.items()),
+    *((kind, json.dumps({k: v for k, v in file.items() if k != member}), True) for kind, file in _PROBE_LAYOUT_FILES.items() for member in file),
+    *((kind, json.dumps({k: v if isinstance(v, str) else {} for k, v in file.items()}), True) for kind, file in _PROBE_LAYOUT_FILES.items()),
+    *(("continuous", json.dumps({**_PROBE_LAYOUT_FILES["continuous"], member: None}), True) for member in ("pages", "breakpoints")),
+    ("precise", json.dumps({**_PROBE_LAYOUT_FILES["precise"], "sections": []}), False),
+    ("precise", json.dumps({**_PROBE_LAYOUT_FILES["precise"], "pages": []}), True),
+    *(("continuous", text, True) for text in ("[]", "null", '"continuous"')),
+    *(("continuous", text, False) for text in ("{", '{"type":"paginated","type":"paginated"}')),
+    ("brochure", "{}", False),
 )
 
 # (file, the text in it before which a member with a broken octet goes, the code that this gives)
@@ -4439,12 +4549,15 @@ CASE_PROBES = (
     ("warn-asset-reference-dangling", {"assets/images/index.json": _declaring(hash="sha256:0")},
      ["CDX-E-ASSET-REFERENCE-DANGLING"], 0, "could not independently confirm"),
     ("positive-asset-resolved", {"manifest.json": lambda raw: raw.replace(b'"assets/images/index', b'"./assets/images/index')},
-     ["CDX-E-ASSET-INDEX-PATH-DIVERGENT"], 0, "could not independently confirm"),
+     ["CDX-E-ASSET-INDEX-PATH-DIVERGENT"], 1, None),
+    ("positive-asset-resolved", {}, ["CDX-E-ASSET-INDEX-PATH-DIVERGENT"], 0, "could not independently confirm"),
     ("positive-asset-resolved", {"assets/images/index.json": _declaring(size=61)},
      ["CDX-E-ASSET-INDEX-HASH-MISMATCH"], 1, "does not match the size its index declares"),
     ("positive-asset-resolved", {"assets/images/index.json": _declaring(type="image/png")},
      ["CDX-E-ASSET-INDEX-HASH-MISMATCH"], 1, "does not match the type its index declares"),
-    ("positive-asset-resolved", {"assets/images/index.json": _declaring(size="61", type=7)},
+    ("positive-asset-resolved", {"assets/images/index.json": _declaring(size="61")},
+     ["CDX-E-ASSET-INDEX-HASH-MISMATCH"], 1, "does not match the size its index declares"),
+    ("positive-asset-resolved", {"assets/images/index.json": _declaring(type=7)},
      ["CDX-E-ASSET-INDEX-HASH-MISMATCH"], 1, None),
     ("positive-frozen-signed", {"security/signatures.json": _signature_entries(lambda s: [])},
      ["CDX-E-SIGNATURE-NONE-VALID"], 1, "REQUIRED-SIGNER-UNSATISFIED"),
@@ -4888,6 +5001,22 @@ def selftest():
                     failures.append(f"index entry {json.dumps(entry)}: the usable asset beside it does not count")
                 if asset_index_unusable(data, parse_cd(data)) == usable:
                     failures.append(f"index entry {json.dumps(entry)}: the index should be {'usable' if usable else 'unusable'}")
+        for variants, usable in VARIANTS_PROBES:
+            index = json.dumps({"assets": [{**_USABLE_ENTRY, "variants": variants}]}).encode("utf-8")
+            data = _edited("positive-asset-resolved", {"assets/images/index.json": lambda _: index})
+            if asset_index_unusable(data, parse_cd(data)) == usable or not _counted_assets(data, parse_cd(data)):
+                failures.append(f"`variants` {json.dumps(variants)}: the index should be {'usable' if usable else 'unusable'}, and its asset should count")
+        for size, is_number in SIZE_TYPE_PROBES:
+            for entry in ({"path": "gone.svg", "size": size}, {"path": "gone.svg", "size": 1, "variants": [{"path": "gone.svg", "size": size}]}):
+                data = _edited("positive-asset-resolved", {"assets/images/index.json": lambda _: json.dumps({"assets": [entry]}).encode("utf-8")})
+                if asset_size_mismatch(data, parse_cd(data)) == is_number:
+                    failures.append(f"an index with {json.dumps(entry)} should {'not ' * is_number}be reported for its `size`")
+        for kind, text, differs in LAYOUT_TYPE_PROBES:
+            data = _edited("positive-draft-minimal", {"manifest.json": lambda raw: json.dumps(
+                {**json.loads(raw), "presentation": [{"type": "brochure", "path": "b.dat", "hash": _PROBE_HASH}, {"type": kind, "path": "l.dat", "hash": _PROBE_HASH}]})
+                .encode("utf-8")}, {"l.dat": text})
+            if presentation_type_mismatch(data, parse_cd(data)) != differs:
+                failures.append(f"a file {text} declared as {kind} should {'' if differs else 'not '}be reported")
         for comments, undeclared in (("presentation/c.json", False), ("other.json", True)):
             data = _edited("positive-draft-minimal", {
                 "manifest.json": lambda raw: json.dumps({**json.loads(raw), "collaboration": {"comments": comments}}).encode("utf-8"),

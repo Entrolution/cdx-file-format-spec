@@ -102,6 +102,8 @@ presentation/
 | `type` | string | Yes | Presentation type identifier |
 | `defaults` | object | Yes | Default styling values |
 | `pages` | array | Varies | Page definitions (paginated only) |
+| `sections` | array | Varies | Section definitions (continuous only) |
+| `breakpoints` | array | Varies | Breakpoint definitions (responsive only) |
 | `styles` | object | Yes | Style definitions |
 
 ### 4.3 Selecting a Presentation
@@ -720,7 +722,7 @@ presentation/
 | `contentHash` | string | Yes | Hash of content when layout was generated |
 | `generatedAt` | string | Yes | ISO 8601 timestamp (when layout was generated — distinct from document `created`/`modified` which are lifecycle timestamps) |
 | `pageTemplate` | object | No | Headers, footers, margins for all pages |
-| `pages` | array | Yes | Array of page definitions |
+| `pages` | array | Yes | Array of page definitions, with at least one |
 | `fonts` | object | No | Font metrics for exact reproduction |
 
 In a precise layout the `pageTemplate` header/footer `content` is a single **string** (rendered verbatim with the section 14.2 variables substituted), unlike the reactive/paginated header/footer whose `content` is a `{ left, center, right }` object (section 14.2). The difference is deliberate: a precise layout fixes exact geometry, so it carries one positioned string rather than three flow-aligned zones. The string occupies the content width — from the left to the right page margin (`pageTemplate.margins`) — at the given `y`, and its horizontal alignment within that box follows the `textAlign` of the referenced `style` (section 5.1). Horizontal placement is therefore deterministic without a separate coordinate.
@@ -871,7 +873,7 @@ For content blocks without styling rules:
 
 A presentation's `type` (`paginated`, `continuous`, `responsive`, `precise`) is a **closed** set: it selects the file's entire structure, so unlike a content block it has no defined fallback shape, and the set is intentionally not extensible. A `type` outside this set is a validation failure (State Machine section 5.4), not a forward-compatibility escape, and the `type` MUST agree between the manifest's `presentation` reference and the presentation file's own discriminator — the reactive types with a presentation.schema.json file's `type`, and `precise` with a precise-layout file's `presentationType`.
 
-The `type` further fixes the file's required substructure — a `paginated` file carries `pages`, a `continuous` file carries `sections`, and a `responsive` file carries `breakpoints`. A file whose payload does not match its declared `type` (for example a `paginated` file with no `pages`, or a `continuous` file carrying `pages`) is a validation failure. The JSON Schema does not bind the payload to the discriminator, so a consumer enforces this coupling as a conformance check.
+The `type` further fixes the file's required substructure: a `paginated` or `precise` file MUST have an array `pages`, a `continuous` file an array `sections`, and a `responsive` file an array `breakpoints`. The `pages` of a `precise` file MUST have at least one entry. In a reactive file the array MAY be empty. A reactive file MUST NOT have a `pages`, `sections` or `breakpoints` that its own type does not require. A reader MUST report a file that the manifest declares and that breaks one of the rules in this section (State Machine section 5.4.2). The JSON Schema does not bind the payload of a reactive file to its `type`, so a consumer enforces this coupling as a conformance check.
 
 An implementation that recognizes the `type` but does not implement that presentation mode falls back to default rendering (section 13.1); the document's content is unaffected.
 
@@ -1079,7 +1081,8 @@ If `matrix` is specified, it overrides all other transform properties.
     "paragraph": {
       "marginBottom": "1.2em"
     }
-  }
+  },
+  "sections": []
 }
 ```
 
@@ -1120,6 +1123,7 @@ If `matrix` is specified, it overrides all other transform properties.
       "lineHeight": 1.5,
       "textAlign": "justify"
     }
-  }
+  },
+  "pages": []
 }
 ```

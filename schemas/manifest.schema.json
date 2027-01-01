@@ -130,7 +130,7 @@
       "additionalProperties": false
     },
     "lineage": {
-      "type": "object",
+      "type": ["object", "null"],
       "description": "Version history and parent reference",
       "properties": {
         "parent": {

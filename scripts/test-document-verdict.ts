@@ -471,7 +471,13 @@ test('the size and type of an asset are those of its file, whatever else is wron
   assert.deepEqual(reported([svg], { method: 'deflate' }), []);
   assert.deepEqual(reported([{ ...svg, size: compressed }], { method: 'deflate' }), [SIZE]);
   assert.deepEqual(reported([{ ...svg, size: 61, type: 'image/png', hash: wrongHash }]), [SIZE, TYPE, HASH]);
-  assert.deepEqual(reported([{ ...svg, size: '61', type: 7 }]), []);
+  assert.deepEqual(reported([{ ...svg, type: 7 }]), []);
+  for (const size of [undefined, null, '62', true, [62]]) {
+    for (const path of ['fig1.svg', 'gone.svg', '../fig1.svg', 5]) {
+      assert.deepEqual(reported([{ ...svg, path, size }]), [SIZE], `${String(path)}, size ${JSON.stringify(size)}`);
+      assert.deepEqual(reported([{ ...svg, variants: [{ path, width: 4, size, hash: FIG1_HASH }] }]), [SIZE], `variant ${String(path)}, size ${JSON.stringify(size)}`);
+    }
+  }
   assert.deepEqual(reported([{ ...svg, size: 61, hash: 'sha256:XYZ' }]), [SIZE]);
   assert.deepEqual(reported([svg, { ...svg, id: 'b', type: 'image/png' }]), [TYPE]);
   assert.deepEqual(reported([svg, { ...svg, id: 'b', type: 'text/plain' }]), []);
@@ -2161,26 +2167,39 @@ const WRONG_HASH = `sha256:${'0'.repeat(64)}`;
 const BLAKE3_HASH = `blake3:${'0'.repeat(64)}`;
 const CONFIG_PATH = 'semantic/side-file.json';
 
-/** A clean document whose manifest carries `slots`, with CONFIG_FILE stored at CONFIG_PATH. */
+const LAYOUT_FILES: Record<string, Record<string, unknown>> = {
+  paginated: { version: '0.1', type: 'paginated', pages: [] },
+  continuous: { version: '0.1', type: 'continuous', sections: [] },
+  responsive: { version: '0.1', type: 'responsive', breakpoints: [] },
+  precise: { version: '0.1', presentationType: 'precise', pages: [{}] },
+};
+const sha256Of = (text: string): string => `sha256:${createHash('sha256').update(text).digest('hex')}`;
+/** A manifest entry for the layout of this type that `configDoc` stores. */
+const layoutEntry = (type: string): { type: string; path: string; hash: string } =>
+  ({ type, path: `parts/${type}.json`, hash: sha256Of(JSON.stringify(LAYOUT_FILES[type])) });
+
+/** A clean document whose manifest carries `slots`, with CONFIG_FILE stored at CONFIG_PATH, and a layout of each type. */
 function configDoc(slots: Record<string, unknown>): ZipEntryRecipe[] {
   const [manifestEntry, ...rest] = anchorDoc([para('p1', 'x')]);
   const text = JSON.stringify({ ...JSON.parse(manifestEntry.text ?? '{}'), ...slots });
-  return [{ name: 'manifest.json', text }, ...rest, { name: CONFIG_PATH, text: CONFIG_FILE }];
+  const layouts = Object.entries(LAYOUT_FILES).map(([type, file]) => ({ name: layoutEntry(type).path, text: JSON.stringify(file) }));
+  return [{ name: 'manifest.json', text }, ...rest, { name: CONFIG_PATH, text: CONFIG_FILE }, ...layouts];
 }
 const configCodes = (slots: Record<string, unknown>): string[] => [...codesFor(configDoc(slots))].sort();
 
-for (const [label, member] of [
+for (const [label, member, also = []] of [
   ['a mistyped hash', { path: CONFIG_PATH, hash: 42 }],
   ['a hash one digit short', { path: CONFIG_PATH, hash: CONFIG_FILE_HASH.slice(0, -1) }],
-  ['a mistyped path', { path: 42, hash: CONFIG_FILE_HASH }],
+  ['a mistyped path', { path: 42, hash: CONFIG_FILE_HASH }, ['CDX-E-MANIFEST-REFERENCE-MALFORMED']],
   ['a hash with no path', { hash: CONFIG_FILE_HASH }],
   ['a member beyond path and hash', { path: CONFIG_PATH, hash: CONFIG_FILE_HASH, note: 'y' }],
   ['a null hash', { path: CONFIG_PATH, hash: null }],
-] as Array<[string, unknown]>) {
-  test(`config slot: ${label} is reported as an unbound reference, and as nothing else`, () => {
-    assert.deepEqual(configCodes({ semantic: { glossary: member } }), [CONFIG_UNBOUND]);
+] as Array<[string, unknown, string[]?]>) {
+  test(`config slot: ${label} is reported as an unbound reference`, () => {
+    assert.deepEqual(configCodes({ semantic: { notes: member } }), [CONFIG_UNBOUND]);
+    assert.deepEqual(configCodes({ semantic: { glossary: member } }), [CONFIG_UNBOUND, ...also]);
     const sibling = { numbering: { path: CONFIG_PATH, hash: WRONG_HASH } };
-    assert.deepEqual(configCodes({ academic: sibling, semantic: { glossary: member } }), ['CDX-E-CONFIG-FILE-HASH-MISMATCH', CONFIG_UNBOUND]);
+    assert.deepEqual(configCodes({ academic: sibling, semantic: { glossary: member } }), ['CDX-E-CONFIG-FILE-HASH-MISMATCH', CONFIG_UNBOUND, ...also]);
   });
 }
 
@@ -2222,7 +2241,7 @@ for (const [label, declare] of [
   ['collaboration.changes', (p) => ({ collaboration: { changes: p } })],
   ['security.signatures', (p) => ({ security: { signatures: p } })],
   ['security.encryption', (p) => ({ security: { encryption: p } })],
-  ['a later presentation[] entry', (p) => ({ presentation: [{ type: 'paginated', path: CONFIG_PATH, hash: CONFIG_FILE_HASH }, { type: 'paginated', path: p, hash: WRONG_HASH }] })],
+  ['a later presentation[] entry', (p) => ({ presentation: [layoutEntry('paginated'), { type: 'paginated', path: p, hash: WRONG_HASH }] })],
   ['semantic.bibliography.path', (p) => ({ semantic: { bibliography: { path: p } } })],
   ['semantic.glossary.path', (p) => ({ semantic: { glossary: { path: p } } })],
   ['academic.numbering.path', (p) => ({ academic: { numbering: { path: p } } })],
@@ -2252,11 +2271,11 @@ test('a content reference without a usable path or hash REJECTs', () => {
 
 test('a layout or an access-control reference without a usable path or hash REJECTs', () => {
   const [HASH, REFERENCE] = ['CDX-E-MANIFEST-HASH-MALFORMED', 'CDX-E-MANIFEST-REFERENCE-MALFORMED'];
-  const good = { type: 'paginated', path: CONFIG_PATH, hash: CONFIG_FILE_HASH };
+  const good = layoutEntry('paginated');
   for (const [ref, layout, policy] of [
-    [{ ...good, type: 'continuous' }, [], []],
+    [{ ...good, type: 'continuous' }, ['CDX-E-PRESENTATION-TYPE-MISMATCH'], []],
     [{ ...good, type: undefined }, [REFERENCE], []],
-    ...[undefined, null, 5, 'garbage', CONFIG_FILE_HASH.toUpperCase(), CONFIG_FILE_HASH.slice(0, -1)].map((hash) => [{ ...good, hash }, [HASH], [HASH]] as const),
+    ...[undefined, null, 5, 'garbage', good.hash.toUpperCase(), good.hash.slice(0, -1)].map((hash) => [{ ...good, hash }, [HASH], [HASH]] as const),
     ...[{ ...good, path: undefined }, { ...good, path: 5, hash: 'garbage' }, CONFIG_PATH, []].map((ref) => [ref, [REFERENCE], [REFERENCE]] as const),
   ] as Array<[unknown, string[], string[]]>) {
     assert.deepEqual(configCodes({ presentation: [good, ref] }), layout, JSON.stringify(ref));
@@ -2288,8 +2307,6 @@ test('one path with two different hashes REJECTs across two kinds of reference, 
   for (const members of [
     { presentation: [layout('paginated', WRONG_HASH), layout('continuous', CONFIG_FILE_HASH)] },
     { assets: { images: category(index, WRONG_HASH), fonts: category(index, CONFIG_FILE_HASH) } },
-    { assets: { images: category(`./${index}`, WRONG_HASH) }, semantic: { notes: { path: index, hash: CONFIG_FILE_HASH } } },
-    { assets: { images: category(`assets//x/../images/index.json`, WRONG_HASH) }, semantic: { notes: { path: index, hash: CONFIG_FILE_HASH } } },
   ]) {
     assert.ok(configCodes(members).includes(CONFLICT), JSON.stringify(members));
   }
@@ -2297,7 +2314,7 @@ test('one path with two different hashes REJECTs across two kinds of reference, 
 
 test('a second default and a null member are judged by their exact type', () => {
   const layouts = (...defaults: unknown[]): string[] => configCodes({
-    presentation: defaults.map((value, i) => ({ type: ['paginated', 'continuous', 'precise'][i], path: CONFIG_PATH, hash: CONFIG_FILE_HASH, default: value })),
+    presentation: defaults.map((value, i) => ({ ...layoutEntry(['paginated', 'continuous', 'precise'][i]), default: value })),
   });
   assert.deepEqual(layouts(true, 1, 'true'), []);
   assert.deepEqual(layouts(true, false, true), ['CDX-E-MANIFEST-PRESENTATION-DEFAULT-AMBIGUOUS']);
@@ -2318,8 +2335,8 @@ test('a declaration is judged by itself, wherever it is in its array', () => {
     assert.deepEqual(configCodes({ extensions: [semantic, unusable] }), [EXTENSION], JSON.stringify(unusable));
   }
   assert.deepEqual(configCodes({ extensions: [semantic, { ...semantic, id: 'cdx.legal' }, semantic] }), [TWICE]);
-  const layout = { type: 'paginated', path: CONFIG_PATH, hash: CONFIG_FILE_HASH };
-  const other = { ...layout, type: 'continuous' };
+  const layout = layoutEntry('paginated');
+  const other = layoutEntry('continuous');
   assert.deepEqual(configCodes({ presentation: [layout, other, layout] }), ['CDX-E-MANIFEST-PRESENTATION-DUPLICATE']);
   for (const [unusable, code] of [[{ ...layout, hash: 'garbage' }, 'CDX-E-MANIFEST-HASH-MALFORMED'], [{ ...layout, path: 5 }, 'CDX-E-MANIFEST-REFERENCE-MALFORMED']] as const) {
     assert.deepEqual(configCodes({ presentation: [unusable, unusable] }), [code], code);
@@ -2415,28 +2432,30 @@ const indexCodes = (assets: unknown[], blocks: unknown[] = []): string[] => sort
 ])).filter((code) => code !== 'CDX-E-FILE-HASH-MISMATCH' && code !== 'CDX-E-ASSET-INDEX-HASH-MISMATCH');
 
 test('unsafe path: an asset index', () => {
-  const codes = (entry: Record<string, unknown>): string[] => indexCodes([{ type: 'image/svg+xml', hash: FIG1_HASH, ...entry }]);
+  const file = { size: FIG1.length, hash: FIG1_HASH };
+  const codes = (entry: Record<string, unknown>): string[] => indexCodes([{ type: 'image/svg+xml', ...file, ...entry }]);
   const UNSAFE = 'CDX-E-ASSET-PATH-TRAVERSAL';
   for (const path of ['', '/', '.', '..', '/a.svg', 'a.svg/', 'b//a.svg', './a.svg', 'b/../a.svg', '../images/a.svg', '../../../a.svg', '..\\a.svg', 'b\\a.svg']) {
     assert.deepEqual(codes({ path }), [UNSAFE], path);
-    assert.deepEqual(codes({ path: 'a.svg', variants: [{ path, hash: FIG1_HASH }] }), [UNSAFE], `variant ${path}`);
+    assert.deepEqual(codes({ path: 'a.svg', variants: [{ path, ...file }] }), [UNSAFE], `variant ${path}`);
   }
   for (const path of ['b.svg', '...', '..a', 'a..', 'b/.a', 'a b.svg', 'caf\u00e9.svg', 'a:b.svg', '%2e%2e/a.svg']) {
     assert.deepEqual(codes({ path }), ['CDX-E-PART-MISSING-BOUND'], path);
-    assert.deepEqual(codes({ path: 'a.svg', variants: [{ path, hash: FIG1_HASH }] }), ['CDX-E-ASSET-VARIANT-MISSING'], `variant ${path}`);
+    assert.deepEqual(codes({ path: 'a.svg', variants: [{ path, ...file }] }), ['CDX-E-ASSET-VARIANT-MISSING'], `variant ${path}`);
   }
-  assert.deepEqual(codes({ path: '../b.svg', variants: [{ path: 'b.svg', hash: FIG1_HASH }] }), [UNSAFE, 'CDX-E-ASSET-VARIANT-MISSING']);
-  const safe = { id: 'a', path: 'a.svg', hash: FIG1_HASH };
-  for (const second of [{ path: '../b.svg', hash: FIG1_HASH }, { path: '../b.svg', hash: FIG1_HASH, aliasOf: 'a' }]) {
+  assert.deepEqual(codes({ path: '../b.svg', variants: [{ path: 'b.svg', ...file }] }), [UNSAFE, 'CDX-E-ASSET-VARIANT-MISSING']);
+  const safe = { id: 'a', path: 'a.svg', ...file };
+  for (const second of [{ path: '../b.svg', ...file }, { path: '../b.svg', ...file, aliasOf: 'a' }]) {
     assert.deepEqual(indexCodes([safe, second]), [UNSAFE]);
   }
 });
 
 test('an index entry without a string `path` or a well-formed `hash` makes the index unusable', () => {
   const UNUSABLE = 'CDX-E-ASSET-INDEX-UNUSABLE';
-  const good = { path: 'a.svg', hash: FIG1_HASH };
+  const size = FIG1.length;
+  const good = { path: 'a.svg', size, hash: FIG1_HASH };
   const bad = [
-    null, 'a.svg', [], {},
+    null, 'a.svg', [], { size },
     ...[undefined, null, 5, ['a.svg'], { toString: 1 }].map((path) => ({ ...good, path })),
     ...[undefined, null, 5, '', 'garbage', 'sha256:abc', `md5:${'a'.repeat(32)}`].map((hash) => ({ ...good, hash })),
   ];
@@ -2445,14 +2464,17 @@ test('an index entry without a string `path` or a well-formed `hash` makes the i
     assert.deepEqual(indexCodes([good, { ...good, variants: [good, entry] }]), [UNUSABLE], `variant ${JSON.stringify(entry)}`);
   }
   for (const variants of [undefined, [], [good]]) assert.deepEqual(indexCodes([{ ...good, variants }]), []);
-  assert.deepEqual(indexCodes([{ path: '../b.svg' }]), [UNUSABLE, 'CDX-E-ASSET-PATH-TRAVERSAL'], 'an unsafe path is still reported');
-  assert.deepEqual(indexCodes([good, { ...good, hash: FABRICATED_ID }, {}], [{ type: 'image', src: 'assets/images/a.svg', alt: 'A' }]), [UNUSABLE], 'entries that conflict');
-  assert.deepEqual(indexCodes([{ ...good, hash: FABRICATED_ID }, {}]), ['CDX-E-ASSET-HASH-MISMATCH', UNUSABLE], 'the other files are still checked');
+  for (const variants of [null, {}, good, 'a.svg', 0, false]) {
+    assert.deepEqual(indexCodes([good, { ...good, variants }], [{ type: 'image', src: 'assets/images/a.svg', alt: 'A' }]), [UNUSABLE], `variants ${JSON.stringify(variants)}`);
+  }
+  assert.deepEqual(indexCodes([{ path: '../b.svg', size }]), [UNUSABLE, 'CDX-E-ASSET-PATH-TRAVERSAL'], 'an unsafe path is still reported');
+  assert.deepEqual(indexCodes([good, { ...good, hash: FABRICATED_ID }, { size }], [{ type: 'image', src: 'assets/images/a.svg', alt: 'A' }]), [UNUSABLE], 'entries that conflict');
+  assert.deepEqual(indexCodes([{ ...good, hash: FABRICATED_ID }, { size }]), ['CDX-E-ASSET-HASH-MISMATCH', UNUSABLE], 'the other files are still checked');
 });
 
 test('a reference to an asset is compared after normalization', () => {
   for (const src of ['assets/images/./a.svg', 'assets/images/x/../a.svg']) {
-    assert.deepEqual(indexCodes([{ path: 'a.svg', hash: FIG1_HASH }], [{ type: 'image', src, alt: 'A' }]), [], src);
+    assert.deepEqual(indexCodes([{ path: 'a.svg', size: FIG1.length, hash: FIG1_HASH }], [{ type: 'image', src, alt: 'A' }]), [], src);
   }
 });
 
@@ -2480,7 +2502,103 @@ test('unsafe path: metadata.custom and the declared path of an asset index are o
   const metadata = { dublinCore: 'metadata/dublin-core.json', custom: { notes: '../x.json' } };
   assert.deepEqual(configCodes({ metadata }), ['CDX-E-PART-MISSING-UNBOUND']);
   const images = { count: 0, totalSize: 0, index: 'assets/./images/index.json', hash: WRONG_HASH };
-  assert.deepEqual(configCodes({ assets: { images } }), ['CDX-E-PART-MISSING-BOUND']);
+  assert.deepEqual(configCodes({ assets: { images } }), ['CDX-E-ASSET-INDEX-PATH-DIVERGENT', 'CDX-E-PART-MISSING-BOUND']);
+});
+
+test('the declared path of an asset index is compared character for character', () => {
+  const index = '{"version":"0.1","assets":[]}';
+  const codes = (path: string): string[] => sorted(codesFor([
+    ...configDoc({ assets: { images: { count: 0, totalSize: 0, index: path, hash: sha256Of(index) } } }), { name: 'assets/images/index.json', text: index },
+  ]));
+  assert.deepEqual(codes('assets/images/index.json'), []);
+  for (const path of ['./assets/images/index.json', 'assets/./images/index.json', 'assets//images/index.json', 'assets/fonts/../images/index.json',
+    '/assets/images/index.json', 'assets/images/index.json/', 'assets/Images/index.json', 'assets\\images\\index.json', '']) {
+    assert.deepEqual(codes(path), ['CDX-E-ASSET-INDEX-PATH-DIVERGENT'], path);
+  }
+});
+
+test('a manifest member that must be an object or a path, and is not, REJECTs', () => {
+  const malformed = ['CDX-E-MANIFEST-REFERENCE-MALFORMED'];
+  const everywhere = (slots: Record<string, unknown>): string[] => {
+    const codes = configCodes(slots);
+    assert.deepEqual(sorted(codesFor(configDoc(slots), SIGNED_SUPPORT)), codes, `${JSON.stringify(slots)}, with the security extension`);
+    return codes;
+  };
+  const usual = { dublinCore: 'metadata/dublin-core.json' };
+  for (const [at, slots] of [
+    ...['assets', 'security', 'phantoms', 'academic', 'semantic', 'legal', 'collaboration'].map((name) => [name, (value: unknown) => ({ [name]: value })] as const),
+    ['metadata.custom', (custom: unknown) => ({ metadata: { ...usual, custom } })] as const,
+    ['semantic.bibliography', (bibliography: unknown) => ({ semantic: { bibliography } })] as const,
+    ['semantic.glossary', (glossary: unknown) => ({ semantic: { glossary } })] as const,
+    ['academic.numbering', (numbering: unknown) => ({ academic: { numbering } })] as const,
+  ]) {
+    assert.deepEqual(everywhere(slots({})), at === 'phantoms' ? ['CDX-E-MANIFEST-FIELD-MISSING'] : [], at);
+    for (const value of [null, [], 'x.json', 0, false]) {
+      assert.deepEqual(everywhere(slots(value)), at === 'security' && value === null ? [] : malformed, `${at} ${JSON.stringify(value)}`);
+    }
+  }
+  for (const [at, slots] of [
+    ['metadata.custom', (path) => ({ metadata: { ...usual, custom: { first: CONFIG_PATH, notes: path } } })],
+    ['metadata.jsonld', (path) => ({ metadata: { ...usual, jsonld: path } })],
+    ['provenance', (path) => ({ provenance: path })],
+    ['phantoms.clusters', (path) => ({ phantoms: { clusters: path } })],
+    ['collaboration.comments', (path) => ({ collaboration: { comments: path } })],
+    ['collaboration.changes', (path) => ({ collaboration: { changes: path } })],
+    ['security.signatures', (path) => ({ security: { signatures: path } })],
+    ['security.encryption', (path) => ({ security: { encryption: path } })],
+    ['semantic.bibliography.path', (path) => ({ semantic: { bibliography: { path } } })],
+    ['semantic.glossary.path', (path) => ({ semantic: { glossary: { path } } })],
+    ['academic.numbering.path', (path) => ({ academic: { numbering: { path } } })],
+  ] as Array<[string, (path: unknown) => Record<string, unknown>]>) {
+    assert.deepEqual(configCodes(slots(CONFIG_PATH)), [], at);
+    for (const value of [null, 0, [CONFIG_PATH], { path: CONFIG_PATH }]) {
+      const absent = value === null && at.startsWith('security.');
+      assert.deepEqual(everywhere(slots(value)), absent ? [] : malformed, `${at} ${JSON.stringify(value)}`);
+    }
+  }
+});
+
+test('the `config` of an extension is an object, whether the extension is required or not', () => {
+  const codes = (required: boolean, config: unknown): string[] => configCodes({ extensions: [{ id: 'cdx.semantic', version: '0.1', required, config }] });
+  for (const required of [true, false]) {
+    for (const config of [undefined, {}]) assert.deepEqual(codes(required, config), [], String(required));
+    for (const config of [null, [], 'x', 0, false]) assert.deepEqual(codes(required, config), ['CDX-E-MANIFEST-EXTENSION-MALFORMED'], `${required} ${JSON.stringify(config)}`);
+  }
+});
+
+test('a layout file is of the type that the manifest gives it, and has the structure of that type', () => {
+  const MISMATCH = 'CDX-E-PRESENTATION-TYPE-MISMATCH';
+  const codes = (type: string, text: string, hash = sha256Of(text)): string[] =>
+    sorted(codesFor([...configDoc({ presentation: [{ type, path: 'parts/layout.dat', hash }] }), { name: 'parts/layout.dat', text }]));
+  const arrays = { pages: [], sections: [], breakpoints: [] };
+  for (const [type, file] of Object.entries(LAYOUT_FILES)) {
+    for (const [other, otherFile] of Object.entries(LAYOUT_FILES)) {
+      assert.deepEqual(codes(type, JSON.stringify(otherFile)), type === other ? [] : [MISMATCH], `${other} declared as ${type}`);
+    }
+    for (const member of Object.keys(file).filter((name) => name !== 'version')) {
+      for (const value of [undefined, null, {}, 'x', 0]) {
+        assert.deepEqual(codes(type, JSON.stringify({ ...file, [member]: value })), [MISMATCH], `${type} with ${member} ${JSON.stringify(value)}`);
+      }
+    }
+    assert.deepEqual(codes(type, JSON.stringify({ ...arrays, ...file })), type === 'precise' ? [] : [MISMATCH], `${type} with each array`);
+  }
+  assert.deepEqual(codes('precise', JSON.stringify({ ...LAYOUT_FILES.precise, pages: [] })), [MISMATCH]);
+  for (const text of ['[]', 'null', '"paginated"', '0']) assert.deepEqual(codes('paginated', text), [MISMATCH], text);
+  assert.deepEqual(codes('paginated', '{}', WRONG_HASH), ['CDX-E-PRESENTATION-HASH-MISMATCH', MISMATCH]);
+  assert.deepEqual(codes('brochure', '{}'), ['CDX-E-MANIFEST-PRESENTATION-TYPE-UNKNOWN']);
+  assert.deepEqual(codes('paginated', '{"type":"x","type":"x"}'), ['CDX-E-PART-DUPLICATE-KEYS']);
+  assert.ok(!codes('paginated', '{').includes(MISMATCH), 'a file that is not JSON has its own row');
+  assert.deepEqual(configCodes({ presentation: [{ ...layoutEntry('paginated'), path: 'parts/gone.json' }] }), ['CDX-E-PART-MISSING-BOUND']);
+});
+
+test('the signatures file is checked as the encryption file when the manifest names it as both', () => {
+  const codes = (security: Record<string, string>, support: ReaderSupport): string[] =>
+    sorted(codesFor([...configDoc({ security }), { name: 'parts/x.dat', text: '{' }], support));
+  const unparseable = ['CDX-E-EXTENSION-DATA-PART-UNPARSEABLE'];
+  const both = { signatures: 'parts/x.dat', encryption: 'parts/x.dat' };
+  for (const support of [SUPPORT, SIGNED_SUPPORT]) assert.deepEqual(codes(both, support), unparseable);
+  assert.deepEqual(codes({ signatures: 'parts/x.dat' }, SUPPORT), []);
+  assert.deepEqual(codes({ signatures: 'parts/x.dat' }, SIGNED_SUPPORT), unparseable);
 });
 
 for (const [label, slots] of [
@@ -2505,7 +2623,7 @@ test('config slot: a deeply nested slot is read to the bottom', () => {
   const depth = 20000;
   const nest = (leaf: string): string => '['.repeat(depth) + leaf + ']'.repeat(depth);
   const deep = (leaf: unknown): string[] => {
-    const [manifestEntry, ...rest] = configDoc({ semantic: '@' });
+    const [manifestEntry, ...rest] = configDoc({ semantic: { files: '@' } });
     const text = (manifestEntry.text ?? '').replace('"@"', nest(JSON.stringify(leaf)));
     return [...codesFor([{ name: 'manifest.json', text }, ...rest])];
   };

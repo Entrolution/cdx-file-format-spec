@@ -1667,6 +1667,49 @@
       },
       "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"attributes\":{\"semantic\":{\"@type\":\"Q\",\"note\":{\"marks\":\"bold\",\"type\":\"text\",\"value\":\"x\"}}},\"children\":[],\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
       "expectedId": "sha256:2d5aebb5371d8b1c5855575a2b62f8afad3df8e55e64f7a19ffea3521025d982"
+    },
+    {
+      "name": "extension-data-text-id-spelling-canonical-name",
+      "description": "A `vendor:chart` block has text-shaped objects in its own data, under a member and in an array that is not a block-content array. Their ids are `b1` and `b0`, which are also the canonical names of the two blocks. The ids in the data are kept as authored (§4.3.1 item 5).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"vendor:chart\",\"id\":\"c\",\"label\":{\"type\":\"text\",\"value\":\"Sales\",\"id\":\"b1\"},\"series\":[{\"type\":\"text\",\"value\":\"2024\",\"id\":\"b0\"}],\"children\":[]},{\"type\":\"paragraph\",\"id\":\"p\",\"children\":[]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"children\":[],\"id\":\"b0\",\"label\":{\"id\":\"b1\",\"type\":\"text\",\"value\":\"Sales\"},\"series\":[{\"id\":\"b0\",\"type\":\"text\",\"value\":\"2024\"}],\"type\":\"vendor:chart\"},{\"children\":[],\"id\":\"b1\",\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:ffa84d6bc23a7308936d42c733ebe6851b9f4292e6bb61558b1a8d4fcf53a1d3"
+    },
+    {
+      "name": "mark-data-text-id-spelling-canonical-name",
+      "description": "A `vendor:note` mark has text-shaped objects in its own data, under a member and in an array that is not a block-content array. Their ids are `b0`, which is also the canonical name of the paragraph. They are kept as authored (§4.3.1 item 5).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"id\":\"p\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"marks\":[{\"type\":\"vendor:note\",\"label\":{\"type\":\"text\",\"value\":\"x\",\"id\":\"b0\"},\"notes\":[{\"type\":\"text\",\"value\":\"x\",\"id\":\"b0\"}]}]}]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"children\":[{\"marks\":[{\"label\":{\"id\":\"b0\",\"type\":\"text\",\"value\":\"x\"},\"notes\":[{\"id\":\"b0\",\"type\":\"text\",\"value\":\"x\"}],\"type\":\"vendor:note\"}],\"type\":\"text\",\"value\":\"x\"}],\"id\":\"b0\",\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:b4c741fb2ae99dbf917efa22ba9db0a1f89d90343f0ddde34aa6b02873587dbb"
+    },
+    {
+      "name": "unknown-member-text-id-spelling-canonical-name",
+      "description": "A paragraph has a member that the specification does not define, with a text-shaped object whose id is `b0`. It is kept as authored (§4.3.1 item 5).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"paragraph\",\"id\":\"p\",\"caption\":{\"type\":\"text\",\"value\":\"x\",\"id\":\"b0\"},\"children\":[]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectedCanonicalJcs": "{\"content\":{\"blocks\":[{\"caption\":{\"id\":\"b0\",\"type\":\"text\",\"value\":\"x\"},\"children\":[],\"id\":\"b0\",\"type\":\"paragraph\"}],\"version\":\"0.1\"},\"metadata\":{\"creator\":[\"C\"],\"title\":\"T\"}}",
+      "expectedId": "sha256:1072ecfcafe14c07c8ccece476cb73f43d05655c0b26985e7ce6442e999ceeb4"
+    },
+    {
+      "name": "reject-text-id-spelling-canonical-name-in-extension-children",
+      "description": "A text node in the `children` of a `vendor:chart` block has the id `b0`. `children` is a block-content array, so the id MUST NOT spell a canonical name (§4.3.1 item 5).",
+      "parts": {
+        "manifest": "{}",
+        "content": "{\"version\":\"0.1\",\"blocks\":[{\"type\":\"vendor:chart\",\"id\":\"c\",\"children\":[{\"type\":\"text\",\"value\":\"x\",\"id\":\"b0\"}]}]}",
+        "dublinCore": "{\"version\":\"1.1\",\"terms\":{\"title\":\"T\",\"creator\":\"C\"}}"
+      },
+      "expectReject": true
     }
   ]
 }

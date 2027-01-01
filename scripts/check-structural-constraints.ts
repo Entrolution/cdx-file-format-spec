@@ -25,7 +25,7 @@
  *    manifest asset category's `count`/`totalSize` match the index contents
  *    (count = top-level asset entries; totalSize = every asset and variant size),
  *    and a declared `index` path equals the derived `assets/<category>/index.json`
- *    after normalization (Asset Embedding section 3.1).
+ *    (Asset Embedding section 3.1).
  *  - asset-file-consistency:  each file an asset index lists is present, and has
  *    its declared size and type (Asset Embedding sections 11.1 and 11.3).
  *  - id-uniqueness:  `bibliographyEntry.id` / `glossaryTerm.id` values are unique
@@ -41,7 +41,7 @@ import * as path from 'path';
 import { loadSchema } from './lib/ajv-utils.js';
 import { derivedIndexPath } from './lib/asset-index.js';
 import { isOfDeclaredType } from './lib/asset-type.js';
-import { normalizePath, isValidPathSegment } from './lib/canonicalize.js';
+import { isValidPathSegment } from './lib/canonicalize.js';
 import {
   type Finding,
   ROOT_DOCUMENT,
@@ -141,9 +141,7 @@ function checkAssetIndexPath(
   findings: Finding[],
 ): void {
   const derived = derivedIndexPath(categoryName);
-  // Normalized comparison, matching 05 §3.1 and asset-index.ts: a `.` or `..` segment is
-  // not a divergence.
-  if (typeof category.index === 'string' && normalizePath(category.index) !== derived) {
+  if (typeof category.index === 'string' && category.index !== derived) {
     findings.push({
       rule: 'asset-index-consistency',
       where,
@@ -491,9 +489,9 @@ function selfTest(): string[] {
     indexPathFindings({ index: 'assets/images/index.json' }),
     'asset-index-consistency',
   );
-  expectClean(
-    'declared index path equal after normalization (a `.` segment is not a divergence)',
-    indexPathFindings({ index: 'assets/./images/index.json' }),
+  expectFires(
+    'declared index path equal only after normalization',
+    indexPathFindings({ index: './assets/images/index.json' }),
     'asset-index-consistency',
   );
   // The category key becomes a path segment in the derived location, so an unsafe key would
