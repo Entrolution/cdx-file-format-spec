@@ -46,11 +46,14 @@ import { collectConfigFileReferences, projectManifest, scanConfigFileReferences 
 import { encodeProtectedHeader, jwsSigningInput } from './lib/jws-envelope.js';
 import { jwkThumbprint, selfCertifyingKey } from './lib/keyid-resolution.js';
 import type { SignatureState } from './lib/signature-state.js';
-import { signatureVerdict, type SignatureVerdict, type SignedDocument } from './lib/signature-verdict.js';
+import { signatureVerdict, trustInputs, type SignatureVerdict, type SignedDocument } from './lib/signature-verdict.js';
 import { resolveVerdict } from './lib/verdict.js';
-import { SIGNED_FIXTURES } from './lib/signed-fixtures.js';
+import { SIGNED_FIXTURES, fingerprint } from './lib/signed-fixtures.js';
+import { AUTHORITIES, CERTIFIED_SIGNERS, LONG, SHORT, certificate, party } from './lib/test-pki.js';
 import { TEST_SIGNERS, didJwk } from './lib/test-keys.js';
-import { loadTrustedDids } from './lib/fixtures.js';
+import { readCertificate } from './lib/x509.js';
+import { loadTrustedCertificates, loadTrustedDids, verificationTime } from './lib/fixtures.js';
+import { DerError, elements } from './lib/der.js';
 import { canonicalContent, collectDefinedIds, hashBytes, collectStoredTextViolations, firstNonRepresentableNumber, MAX_CANONICALIZATION_DEPTH } from './lib/canonicalize.js';
 
 let passed = 0;
@@ -69,9 +72,10 @@ function test(name: string, fn: () => void): void {
 
 const VOCAB = deriveContentVocabulary();
 const EXTENSIONS = ['cdx.semantic', 'cdx.academic', 'cdx.forms', 'cdx.legal', 'cdx.presentation'];
-const SUPPORT: ReaderSupport = { major: 0, minor: 1, extensions: new Map(EXTENSIONS.map((e) => [e, 0])), trustedDids: new Set() };
+const TIME = (Date.parse(SHORT.from) + Date.parse(SHORT.to)) / 2;
+const SUPPORT: ReaderSupport = { major: 0, minor: 1, extensions: new Map(EXTENSIONS.map((e) => [e, 0])), trustedDids: new Set(), trustedCertificates: [], time: TIME };
 const PINNED = loadTrustedDids(path.join(__dirname, '..', 'conformance'));
-const SIGNED_SUPPORT: ReaderSupport = { ...SUPPORT, extensions: new Map([...EXTENSIONS, 'cdx.security'].map((e) => [e, 0])), trustedDids: PINNED };
+const SIGNED_SUPPORT: ReaderSupport = { ...SUPPORT, extensions: new Map([...EXTENSIONS, 'cdx.security'].map((e) => [e, 0])), trustedDids: PINNED, trustedCertificates: loadTrustedCertificates(path.join(__dirname, '..', 'conformance')) };
 
 /** Codes the document mapper reports for an archive assembled from these entries. */
 function codesFor(entries: ZipEntryRecipe[], support = SUPPORT): Set<string> {
@@ -531,7 +535,7 @@ function withoutZstandard(entries: ZipEntryRecipe[]): { codes: string[]; states?
       const bytes = readFileSync(${JSON.stringify(archive)});
       const support = {
         major: 0, minor: 1, extensions: new Map(${JSON.stringify([...SIGNED_SUPPORT.extensions])}),
-        trustedDids: new Set(${JSON.stringify([...PINNED])}),
+        trustedDids: new Set(${JSON.stringify([...PINNED])}), trustedCertificates: [], time: ${TIME},
       };
       const v = documentVerdict(bytes, readArchive(bytes), support, deriveContentVocabulary());
       console.log(JSON.stringify({ codes: v.findings.map((f) => f.code), states: v.signatures?.map((s) => s.state) }));
@@ -2916,7 +2920,7 @@ const signedDocument = (overrides: Partial<SignedDocument> = {}, manifestOverrid
     cdx: '0.1', id: WRONG_HASH, state: 'frozen', content: { path: 'content/document.json', hash: WRONG_HASH },
     signaturePolicy: { requiredSigners: [{ did: TEST_SIGNERS.alice.did }] }, ...manifestOverrides,
   };
-  return { manifest: m, manifestText: JSON.stringify(m), file: undefined, fileUnobtained: false, documentId: 'match', checkFile: () => 'match', trustedDids: PINNED, ...overrides };
+  return { manifest: m, manifestText: JSON.stringify(m), file: undefined, fileUnobtained: false, documentId: 'match', checkFile: () => 'match', trustedDids: PINNED, trustedCertificates: SIGNED_SUPPORT.trustedCertificates, time: TIME, ...overrides };
 };
 const signatureBy = (doc: SignedDocument, header: Record<string, unknown> = {}, scope: Record<string, unknown> = {}, signer: typeof TEST_SIGNERS.alice = TEST_SIGNERS.alice): Record<string, unknown> => {
   const protectedHeader = encodeProtectedHeader({ alg: 'ES256', b64: false, crit: ['b64'], kid: signer.did, sigT: '2025-01-15T10:00:00Z', ...header });
@@ -3115,10 +3119,13 @@ test('a signer policy that is malformed is reported once, and no signature cover
   assert.deepEqual(withoutZstandard(unreadable).codes, ['CDX-E-MANIFEST-REQUIRED-SIGNER-SET-INVALID']);
 });
 
+/** The header members of a signature whose `x5c[0]` is these octets. */
+const certifiedBy = (octets: Buffer) => ({ kid: undefined, x5c: [octets.toString('base64')], 'x5t#S256': fingerprint(octets) });
+const UNREADABLE = certifiedBy(Buffer.from('not a certificate', 'utf8'));
+
 test('a certificate or WebAuthn signer that the reader cannot check is matched by its own kind of entry', () => {
   const { alice, bob } = TEST_SIGNERS;
   const thumbprint = jwkThumbprint(alice.jwk);
-  const certificate = { kid: undefined, x5c: ['MIIB'], 'x5t#S256': thumbprint };
   const webauthn = (doc: SignedDocument, publicKey: unknown): Record<string, unknown> => {
     const { id, scope } = signatureBy(doc);
     return { id, scope, webauthn: { algorithm: 'ES256', publicKey } };
@@ -3126,9 +3133,10 @@ test('a certificate or WebAuthn signer that the reader cannot check is matched b
   const requiring = (signer: Record<string, string>): SignedDocument =>
     signedDocument({ documentId: 'indeterminate' }, { signaturePolicy: { requiredSigners: [signer] } });
   for (const kind of ['x5tS256', 'jkt']) {
-    const doc = requiring({ [kind]: thumbprint });
-    assert.deepEqual(verdictWith(doc, signatureBy(doc, certificate)).codes, kind === 'x5tS256' ? [] : [UNSATISFIED], kind);
-    assert.deepEqual(verdictWith(doc, webauthn(doc, alice.jwk)).codes, kind === 'jkt' ? [] : [UNSATISFIED], kind);
+    const byCertificate = requiring({ [kind]: UNREADABLE['x5t#S256'] });
+    assert.deepEqual(verdictWith(byCertificate, signatureBy(byCertificate, UNREADABLE)).codes, kind === 'x5tS256' ? [] : [UNSATISFIED], kind);
+    const byAuthenticator = requiring({ [kind]: thumbprint });
+    assert.deepEqual(verdictWith(byAuthenticator, webauthn(byAuthenticator, alice.jwk)).codes, kind === 'jkt' ? [] : [UNSATISFIED], kind);
   }
   const doc = requiring({ jkt: thumbprint });
   for (const other of [bob.jwk, {}, 'x']) assert.deepEqual(verdictWith(doc, webauthn(doc, other)).codes, [UNSATISFIED]);
@@ -3138,7 +3146,7 @@ test('a credential that this reader cannot evaluate is no valid signature where 
   const doc = signedDocument();
   const { alice } = TEST_SIGNERS;
   const headers = {
-    'a certificate': { kid: undefined, x5c: ['MIIB'], 'x5t#S256': jwkThumbprint(alice.jwk) },
+    'a certificate that cannot be read': UNREADABLE,
     'did:web': { kid: 'did:web:example.com', jkt: jwkThumbprint(alice.jwk) },
     'a did:key of an unknown kind': { kid: 'did:key:zUnknown' },
   };
@@ -3147,6 +3155,72 @@ test('a credential that this reader cannot evaluate is no valid signature where 
   }
   const { id, scope } = signatureBy(doc);
   assert.deepEqual(reported(verdictWith(doc, { id, scope, webauthn: { algorithm: 'ES256', publicKey: alice.jwk } })), [['unknown'], [NONE_VALID, UNSATISFIED]]);
+});
+
+test('the state of a signature with a certificate depends on what the reader trusts and can check', () => {
+  const { dave, carol, underOther } = CERTIFIED_SIGNERS;
+  const doc = signedDocument();
+  const stateOf = (signer: typeof dave, header: Record<string, unknown> = {}, d = doc): string =>
+    statesWith(d, signatureBy(d, { ...certifiedBy(signer.certificate), ...header }, {}, signer.key))[0];
+  assert.deepEqual([stateOf(dave), stateOf(carol)], ['valid', 'unknown']);
+  assert.equal(stateOf(dave, {}, signedDocument({ trustedCertificates: undefined })), 'unknown', 'a reader that evaluates no certificate');
+  assert.equal(stateOf(dave, {}, signedDocument({ documentId: 'indeterminate' })), 'unknown', 'a document ID that the reader cannot compute');
+  assert.equal(stateOf(dave, { 'x5t#S256': fingerprint(carol.certificate) }), 'invalid');
+  assert.equal(stateOf(dave, { x5c: [`${dave.certificate.toString('base64')}\n`] }), 'unknown', 'text that is not base64');
+  const [signer, intermediate, root] = [underOther.certificate, AUTHORITIES.otherIntermediate, AUTHORITIES.otherRoot].map((c) => c.toString('base64'));
+  assert.equal(stateOf(underOther, { x5c: [signer, ...UNREADABLE.x5c, intermediate, root] }), 'untrusted', 'an unreadable certificate among the issuers');
+  assert.equal(stateOf(CERTIFIED_SIGNERS.edwards, { alg: 'EdDSA' }), 'unknown', 'a key that the reader does not verify with');
+});
+
+test('the search for a certificate path ends for authorities that issued each other many certificates', () => {
+  const [a, b, signer] = ['a', 'b', 'signer'].map((name) => party(name, name));
+  const mutual = Array.from({ length: 24 }, (_, i) => certificate(...(i % 2 ? [a, b] as const : [b, a] as const), { serial: i, ...LONG, pathLength: null }));
+  const doc = signedDocument();
+  const end = certificate(a, a, { serial: 101, ...LONG, pathLength: null });
+  const own = certificate(signer, a, { serial: 100, ...LONG });
+  const stateWith = (...issuers: Buffer[]): string => {
+    const x5c = [own, ...issuers];
+    return statesWith(doc, signatureBy(doc, { ...certifiedBy(x5c[0]), x5c: x5c.map((c) => c.toString('base64')) }, {}, signer.key))[0];
+  };
+  const start = process.cpuUsage();
+  assert.equal(stateWith(end), 'untrusted');
+  assert.equal(stateWith(end, ...mutual), 'unknown', 'a wrong path does not decide where the search gave up');
+  const chainWith = (...issuers: Buffer[]): string => trustInputs(readCertificate(own), issuers.map(readCertificate), [readCertificate(end)], TIME).chainResult;
+  assert.deepEqual([chainWith(), chainWith(...mutual)], ['anchored', 'unknown'], 'the paths that it found do not decide either');
+  assert.ok(process.cpuUsage(start).user < 2_000_000, 'the search takes too long');
+});
+
+test('a limit on names that this reader does not evaluate leaves the path undecided', () => {
+  const [signer, authority] = [CERTIFIED_SIGNERS.underNames.certificate, AUTHORITIES.listedNames].map(readCertificate);
+  assert.equal(trustInputs(signer, [], [authority], TIME).chainResult, 'unknown');
+});
+
+test('an authority whose certificate does not have version 3 may not issue, whatever its extensions say', () => {
+  const [signer, authority] = [CERTIFIED_SIGNERS.underListed.certificate, AUTHORITIES.listedAuthority];
+  const version = authority.indexOf(Buffer.from('a003020102', 'hex'));
+  const version2 = Buffer.from(authority);
+  version2[version + 4] = 1;
+  const chainUnder = (anchor: Buffer): string => trustInputs(readCertificate(signer), [], [readCertificate(anchor)], TIME).chainResult;
+  assert.deepEqual([chainUnder(authority), chainUnder(version2)], ['anchored', 'untrusted']);
+});
+
+test('an authority in the path that expired counts, and the anchor does not', () => {
+  const [root, authority, signer] = ['root', 'authority', 'signer'].map((name) => party(name, name));
+  const [expired, current] = [{ from: LONG.from, to: SHORT.from }, LONG];
+  const expiredWith = (ofRoot: typeof LONG, ofAuthority: typeof LONG): boolean => trustInputs(
+    readCertificate(certificate(signer, authority, { serial: 3, ...SHORT })),
+    [readCertificate(certificate(authority, root, { serial: 2, ...ofAuthority, pathLength: null }))],
+    [readCertificate(certificate(root, root, { serial: 1, ...ofRoot, pathLength: null }))], TIME).certCurrentlyExpired;
+  assert.deepEqual([expiredWith(current, current), expiredWith(expired, current), expiredWith(current, expired)], [false, false, true]);
+});
+
+test('a DER tag number above 30 is refused', () => {
+  assert.throws(() => elements(Buffer.from('1f0100', 'hex')), DerError);
+});
+
+test('the time of a case is a real one', () => {
+  assert.equal(verificationTime({ verificationTime: '2025-06-01T00:00:00Z' }), Date.UTC(2025, 5));
+  for (const text of ['2025-02-30T00:00:00Z', '2025-13-01T00:00:00Z', 'x']) assert.throws(() => verificationTime({ verificationTime: text }), text);
 });
 
 test('a did:jwk is a trusted identifier or not, whatever key it encodes', () => {

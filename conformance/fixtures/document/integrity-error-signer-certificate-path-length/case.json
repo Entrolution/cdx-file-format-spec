@@ -1,0 +1,53 @@
+{
+  "description": "The path ends at the trusted root. The path length of an authority in it is 0, and another authority follows it.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document",
+    "ext:security",
+    "cred:x509",
+    "trust:stores",
+    "clock:virtual"
+  ],
+  "clause": "Security Extension sections 3.8, 3.9",
+  "verificationTime": "2025-06-01T00:00:00Z",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"sha256:c4e1d4fa08b3157bfcb5732b50c5e216d60251ec944a539a59fb26e3551f0702\",\"state\":\"frozen\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-15T10:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:5d69e5acc01e8b76df35531f9199eda7f594a972eec7d5718071842062fb39cc\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"security\":{\"signatures\":\"security/signatures.json\"},\"extensions\":[{\"id\":\"cdx.security\",\"version\":\"0.1\",\"required\":true}]}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Signed Document\",\"creator\":\"A. Author\"}}"
+      },
+      {
+        "name": "security/signatures.json",
+        "text": "{\"version\":\"0.1\",\"documentId\":\"sha256:c4e1d4fa08b3157bfcb5732b50c5e216d60251ec944a539a59fb26e3551f0702\",\"signatures\":[{\"id\":\"sig-1\",\"protected\":\"eyJhbGciOiJFUzI1NiIsImI2NCI6ZmFsc2UsImNyaXQiOlsiYjY0Il0sIng1YyI6WyJNSUlCMFRDQ0FYZWdBd0lCQWdJQkZEQUtCZ2dxaGtqT1BRUURBakE5TVRzd09RWURWUVFERERKRFJGZ2dWR1Z6ZENCSmJuUmxjbTFsWkdsaGRHVWdRbVZzYjNjZ1ZHaGxJRXhwYldsME9pQnVaWFpsY2lCMGNuVnpkREFlRncweU5EQXhNREV3TURBd01EQmFGdzB5TnpBeE1ERXdNREF3TURCYU1EQXhMakFzQmdOVkJBTU1KVU5FV0NCVVpYTjBJRlZ1WkdWeUlGUm9aU0JNYVcxcGREb2dibVYyWlhJZ2RISjFjM1F3V1RBVEJnY3Foa2pPUFFJQkJnZ3Foa2pPUFFNQkJ3TkNBQVRUbVhKcThNOGh2SUtaUnF1Q3A1THpVUHI2TUhyNUJpRFdGbUJKVVFEcGFGc0FsdzhYNm54VTEvQXRHNk5mVndobUlOSEJxL250bUx0d3FSSGFKYWh1bzNVd2N6QU1CZ05WSFJNQkFmOEVBakFBTUE0R0ExVWREd0VCL3dRRUF3SUhnREFUQmdOVkhTVUVEREFLQmdnckJnRUZCUWNESkRBZEJnTlZIUTRFRmdRVWs3eDNTd2kyK3pOM1paQWJ1WDdCSHlHRkpsMHdId1lEVlIwakJCZ3dGb0FVOGw0WWZXaTIwR2ZTSlJSZ01LS1BLTTZieUxnd0NnWUlLb1pJemowRUF3SURTQUF3UlFJZ0MzbFpIUHJlMW0vdnl4d0hjd25hZGgvaUQrbnJoLzZPbVlXa1M1Yk9tV3dDSVFDSVRHajJQWlJCM3VxUjZXUW9EVFErem9BVHk0Rk5pRFBhV21xNXJ4VWx5QT09IiwiTUlJQnV6Q0NBV0tnQXdJQkFnSUJBekFLQmdncWhrak9QUVFEQWpBdE1Tc3dLUVlEVlFRRERDSkRSRmdnVkdWemRDQkpiblJsY20xbFpHbGhkR1U2SUc1bGRtVnlJSFJ5ZFhOME1CNFhEVEl3TURFd01UQXdNREF3TUZvWERUUTFNREV3TVRBd01EQXdNRm93UFRFN01Ea0dBMVVFQXd3eVEwUllJRlJsYzNRZ1NXNTBaWEp0WldScFlYUmxJRUpsYkc5M0lGUm9aU0JNYVcxcGREb2dibVYyWlhJZ2RISjFjM1F3V1RBVEJnY3Foa2pPUFFJQkJnZ3Foa2pPUFFNQkJ3TkNBQVF4TE9uVHAyRDhialgzVFZoQ3ZzTGtXODNHVlN5QUFPN1NyU2FiMFExQ3VyUTVQb1FCWVI4VE4vVUJ2RUZiUnZhSFZ2NC85ZjNYQVZkM3F4d3d1NnlLbzJNd1lUQVBCZ05WSFJNQkFmOEVCVEFEQVFIL01BNEdBMVVkRHdFQi93UUVBd0lCQmpBZEJnTlZIUTRFRmdRVThsNFlmV2kyMEdmU0pSUmdNS0tQS002YnlMZ3dId1lEVlIwakJCZ3dGb0FVUkloZ3dRaDZJRmNEaGNVYjRZVm9oWm9mZmhFd0NnWUlLb1pJemowRUF3SURSd0F3UkFJZ2ZsNkdnV2FlK1F4MnhEV2hTNnFSRm5wYVZqQkVaWTJjU0RIbGNqQUFBaWdDSUV2Q1ZBeThjQmVRTy8wbys4ZWpTSk40TEJxSno5Nm10TWlkTVB5UGpzTW8iLCJNSUlCcHpDQ0FVMmdBd0lCQWdJQkFqQUtCZ2dxaGtqT1BRUURBakFsTVNNd0lRWURWUVFEREJwRFJGZ2dWR1Z6ZENCU2IyOTBPaUJ1WlhabGNpQjBjblZ6ZERBZUZ3MHlNREF4TURFd01EQXdNREJhRncwME5UQXhNREV3TURBd01EQmFNQzB4S3pBcEJnTlZCQU1NSWtORVdDQlVaWE4wSUVsdWRHVnliV1ZrYVdGMFpUb2dibVYyWlhJZ2RISjFjM1F3V1RBVEJnY3Foa2pPUFFJQkJnZ3Foa2pPUFFNQkJ3TkNBQVFMYXRjOFBzSmR1N1lrbnZWTHZjTFNuZjRiZ2NCdjZKQzJtYmtMT1VYSmlrVTF2M1M2WDJ6eEQ0QXpVWUd4SGh6eVA1YnZCYjRLWFFiQ280UFk1dW42bzJZd1pEQVNCZ05WSFJNQkFmOEVDREFHQVFIL0FnRUFNQTRHQTFVZER3RUIvd1FFQXdJQkJqQWRCZ05WSFE0RUZnUVVSSWhnd1FoNklGY0RoY1ViNFlWb2hab2ZmaEV3SHdZRFZSMGpCQmd3Rm9BVUt4WDVGbVVnTmtyZnVXY2dJck9yaU1HczlJc3dDZ1lJS29aSXpqMEVBd0lEU0FBd1JRSWdkRGowcGhOOFgwZ3NtbFF6T0k3OXQxUytFd0g1b3JIWWE3S1FHNkZuWGxzQ0lRQ1JCa01UQlBVMmdDc2RwQUxqZGIyTVhwazl4MXluWjk5VGxIcTd2c3FkVFE9PSJdLCJ4NXQjUzI1NiI6Ik15OVdRc2FxU3BBZXNUUEV5RWlYM3RQak1qd2txU1ZRUEpORjQ3b1doZjgiLCJzaWdUIjoiMjAyNS0wMS0xNVQxMDowMDowMFoifQ\",\"signature\":\"VL7w7jeYsxlKvxRtVwn9T0RRnCbEPJCTi-b10A5XzQ7R3zq-TMR1B8ohcuJV2tguGMICWiz3foadu3p80a9dNw\",\"scope\":{\"documentId\":\"sha256:c4e1d4fa08b3157bfcb5732b50c5e216d60251ec944a539a59fb26e3551f0702\",\"manifest\":{\"cdx\":\"0.1\",\"content\":{\"hash\":\"sha256:5d69e5acc01e8b76df35531f9199eda7f594a972eec7d5718071842062fb39cc\",\"path\":\"content/document.json\"},\"extensions\":[{\"id\":\"cdx.security\",\"required\":true,\"version\":\"0.1\"}],\"state\":\"frozen\"}}}]}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "INTEGRITY-ERROR",
+      "atMost": "REJECT"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-SIGNATURE-NONE-VALID",
+        "atLeast": "INTEGRITY-ERROR",
+        "atMost": "REJECT"
+      }
+    ],
+    "signatures": [
+      {
+        "id": "sig-1",
+        "state": "untrusted"
+      }
+    ]
+  }
+}

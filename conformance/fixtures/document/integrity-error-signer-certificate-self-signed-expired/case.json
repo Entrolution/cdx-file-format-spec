@@ -1,0 +1,53 @@
+{
+  "description": "The document of `integrity-error-signer-certificate-self-signed`, checked after the certificate expired. The rule for an untrusted certificate comes first.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document",
+    "ext:security",
+    "cred:x509",
+    "trust:stores",
+    "clock:virtual"
+  ],
+  "clause": "Security Extension sections 3.8, 3.9",
+  "verificationTime": "2028-06-01T00:00:00Z",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"sha256:c4e1d4fa08b3157bfcb5732b50c5e216d60251ec944a539a59fb26e3551f0702\",\"state\":\"frozen\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-15T10:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:5d69e5acc01e8b76df35531f9199eda7f594a972eec7d5718071842062fb39cc\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"security\":{\"signatures\":\"security/signatures.json\"},\"extensions\":[{\"id\":\"cdx.security\",\"version\":\"0.1\",\"required\":true}]}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Signed Document\",\"creator\":\"A. Author\"}}"
+      },
+      {
+        "name": "security/signatures.json",
+        "text": "{\"version\":\"0.1\",\"documentId\":\"sha256:c4e1d4fa08b3157bfcb5732b50c5e216d60251ec944a539a59fb26e3551f0702\",\"signatures\":[{\"id\":\"sig-1\",\"protected\":\"eyJhbGciOiJFUzI1NiIsImI2NCI6ZmFsc2UsImNyaXQiOlsiYjY0Il0sIng1YyI6WyJNSUlCdlRDQ0FXS2dBd0lCQWdJQkdUQUtCZ2dxaGtqT1BRUURBakFzTVNvd0tBWURWUVFERENGRFJGZ2dWR1Z6ZENCVFpXeG1MVk5wWjI1bFpEb2dibVYyWlhJZ2RISjFjM1F3SGhjTk1qUXdNVEF4TURBd01EQXdXaGNOTWpjd01UQXhNREF3TURBd1dqQXNNU293S0FZRFZRUUREQ0ZEUkZnZ1ZHVnpkQ0JUWld4bUxWTnBaMjVsWkRvZ2JtVjJaWElnZEhKMWMzUXdXVEFUQmdjcWhrak9QUUlCQmdncWhrak9QUU1CQndOQ0FBVGpIeEFOUUZUb2w3Q1RSQmJIYU0yOEVPSGJyMkpYN3gyQURUemRaYnRwQ0JMK2ZxYzNQVmsvU2ZCUU1EU0sxKzZVemFlSmxXWi9MQ1pqRXhYNjlXUVhvM1V3Y3pBTUJnTlZIUk1CQWY4RUFqQUFNQTRHQTFVZER3RUIvd1FFQXdJSGdEQVRCZ05WSFNVRUREQUtCZ2dyQmdFRkJRY0RKREFkQmdOVkhRNEVGZ1FVTmpOblh2RS96b1d0Tkl2bmhkQldsQVVuVjFVd0h3WURWUjBqQkJnd0ZvQVVOak5uWHZFL3pvV3ROSXZuaGRCV2xBVW5WMVV3Q2dZSUtvWkl6ajBFQXdJRFNRQXdSZ0loQU91aG5EaFMwa1ZlRXhmSjAzZ0wveVpwVTlDcGtKdFdMbnExM0M2eGtQdXVBaUVBeExWa1hpWnJYZnNPb1Bwc2hLTndYRjFDeU9MVWl2K3llS3I4bWRINkNXOD0iXSwieDV0I1MyNTYiOiJYel9Dc1JEd3JKZlA5ZHFvVjNnalRMQ0xGZU1GdS1kRGFiOWZyMERmSmFRIiwic2lnVCI6IjIwMjUtMDEtMTVUMTA6MDA6MDBaIn0\",\"signature\":\"tXhSrytcuUxNhCfZL132wdl-HrLHQsxNwVudHEtIwAyeSNhvyQnnYdAIU-fF-7n7nQ6ZuSrjqqdZK2xuZQqSlA\",\"scope\":{\"documentId\":\"sha256:c4e1d4fa08b3157bfcb5732b50c5e216d60251ec944a539a59fb26e3551f0702\",\"manifest\":{\"cdx\":\"0.1\",\"content\":{\"hash\":\"sha256:5d69e5acc01e8b76df35531f9199eda7f594a972eec7d5718071842062fb39cc\",\"path\":\"content/document.json\"},\"extensions\":[{\"id\":\"cdx.security\",\"required\":true,\"version\":\"0.1\"}],\"state\":\"frozen\"}}}]}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "INTEGRITY-ERROR",
+      "atMost": "REJECT"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-SIGNATURE-NONE-VALID",
+        "atLeast": "INTEGRITY-ERROR",
+        "atMost": "REJECT"
+      }
+    ],
+    "signatures": [
+      {
+        "id": "sig-1",
+        "state": "untrusted"
+      }
+    ]
+  }
+}

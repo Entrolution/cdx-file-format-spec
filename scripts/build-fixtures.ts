@@ -8,7 +8,8 @@
  * directory: `container` (B1a, the archive layer) or `document` (B1b, the part
  * layer). This is the "generate" half of the kat -> vectors pattern;
  * scripts/check-fixtures.ts is the "verify" half and asserts the committed
- * artifacts still match this source.
+ * artifacts still match this source. It also writes the certificates that the suite trusts,
+ * conformance/trust/stores.json.
  *
  * Run after editing the corpus:  npm run build:fixtures
  */
@@ -16,6 +17,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { FIXTURE_CORPUS, caseJson, type AuthoredCase } from './lib/fixture-corpus.js';
+import { trustStoresJson } from './lib/test-pki.js';
 import { buildZip } from './lib/zip-writer.js';
 
 const fixturesRoot = path.join(__dirname, '..', 'conformance', 'fixtures');
@@ -68,6 +70,8 @@ for (const kind of [...kinds].sort()) {
     total++;
   }
 }
+
+fs.writeFileSync(path.join(fixturesRoot, '..', 'trust', 'stores.json'), trustStoresJson());
 
 const summary = [...byKind.keys()]
   .sort()

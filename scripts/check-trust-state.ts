@@ -11,9 +11,7 @@
  *   input (built by the 3.2a-i envelope helpers) and the signature verifies;
  *   tampering one byte makes it fail. This grounds the abstract `signatureVerifies`
  *   input in an actual ES256 operation — no committed key, no new dependency.
- *   (The chain/trust-store/revocation inputs stay abstract: a spec-repo gate
- *   cannot ship a trust anchor or run OCSP; those are normative verifier
- *   obligations, see §3.9/§7.4.)
+ *   (The chain/trust-store/revocation inputs stay abstract here, see §3.9/§7.4.)
  *
  *   The reader's own ES256 check then runs over the committed known answers, and the signer of the
  *   test fixtures over those of RFC 6979.
@@ -124,7 +122,8 @@ const answersPath = path.join(__dirname, '..', 'conformance', 'oracles', 'es256-
 const { answers } = JSON.parse(fs.readFileSync(answersPath, 'utf8')) as { answers: KnownAnswer[] };
 for (const a of answers) {
   const input = a.signingInput ?? jwsSigningInput(a.protected as string, a.scope);
-  const verdicts = [es256Verifies(a.publicKey, input, a.signature), es256Verifies(a.publicKey, input + '\n', a.signature)];
+  const key = crypto.createPublicKey({ key: a.publicKey as crypto.JsonWebKey, format: 'jwk' });
+  const verdicts = [es256Verifies(key, input, a.signature), es256Verifies(key, input + '\n', a.signature)];
   if (verdicts[0] !== a.verifies || verdicts[1]) fail(`${a.name} — expected ${a.verifies}, and false for an altered input; got ${verdicts.join(', ')}`);
   else console.log(`  ✓ ${a.name} → ${a.verifies ? 'verifies' : 'does not verify'}`);
 }

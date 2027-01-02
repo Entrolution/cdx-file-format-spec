@@ -1,0 +1,53 @@
+{
+  "description": "The path ends at an authority in the trust store whose certificate has a critical extension that no reader knows. Only the limits that section 3.9 lists count for an anchor, and nothing shows whether the certificate of the signer was revoked.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document",
+    "ext:security",
+    "cred:x509",
+    "trust:stores",
+    "clock:virtual"
+  ],
+  "clause": "Security Extension sections 3.9, 7.4",
+  "verificationTime": "2025-06-01T00:00:00Z",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"sha256:c4e1d4fa08b3157bfcb5732b50c5e216d60251ec944a539a59fb26e3551f0702\",\"state\":\"frozen\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-15T10:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:5d69e5acc01e8b76df35531f9199eda7f594a972eec7d5718071842062fb39cc\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"security\":{\"signatures\":\"security/signatures.json\"},\"extensions\":[{\"id\":\"cdx.security\",\"version\":\"0.1\",\"required\":true}]}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Signed Document\",\"creator\":\"A. Author\"}}"
+      },
+      {
+        "name": "security/signatures.json",
+        "text": "{\"version\":\"0.1\",\"documentId\":\"sha256:c4e1d4fa08b3157bfcb5732b50c5e216d60251ec944a539a59fb26e3551f0702\",\"signatures\":[{\"id\":\"sig-1\",\"protected\":\"eyJhbGciOiJFUzI1NiIsImI2NCI6ZmFsc2UsImNyaXQiOlsiYjY0Il0sIng1YyI6WyJNSUlCOWpDQ0FadWdBd0lCQWdJQkpqQUtCZ2dxaGtqT1BRUURBakJPTVV3d1NnWURWUVFEREVORFJGZ2dWR1Z6ZENCTWFYTjBaV1FnU1c1MFpYSnRaV1JwWVhSbElGZHBkR2dnUVc0Z1ZXNXJibTkzYmlCRmVIUmxibk5wYjI0NklHNWxkbVZ5SUhSeWRYTjBNQjRYRFRJME1ERXdNVEF3TURBd01Gb1hEVEkzTURFd01UQXdNREF3TUZvd1F6RkJNRDhHQTFVRUF3dzRRMFJZSUZSbGMzUWdWVzVrWlhJZ1ZHaGxJRXhwYzNSbFpDQlZibXR1YjNkdUlFVjRkR1Z1YzJsdmJqb2dibVYyWlhJZ2RISjFjM1F3V1RBVEJnY3Foa2pPUFFJQkJnZ3Foa2pPUFFNQkJ3TkNBQVFmNFJVL3lyeVEyR1hwcFFhU200eVJkSmkvQ0I1QTRiT3BlYlY0c0RPWGZoUW1TVmxYTFhmTkIrNldVQ21tbFlXK3NYbkV4YkVjNWQzdFZ3d0gyajZXbzNVd2N6QU1CZ05WSFJNQkFmOEVBakFBTUE0R0ExVWREd0VCL3dRRUF3SUhnREFUQmdOVkhTVUVEREFLQmdnckJnRUZCUWNESkRBZEJnTlZIUTRFRmdRVW5zVGEvSFFwME13ZFJOZEFxTjZJM0RldllYUXdId1lEVlIwakJCZ3dGb0FVMG1OdndCSElMd2w2WVZmeWE0dVQ0VVBrdmNvd0NnWUlLb1pJemowRUF3SURTUUF3UmdJaEFLTG0veEpjbUVIN3o1dDhXVkVvUFN0emtpYTZZcnNkSEh0NHBNa0Uxc21SQWlFQXB0STZFdW5LYThnR1Z5ZmJTZnlRS3Q3ckdwTit0ZEJFeFJlU2ZSd3lTL0U9Il0sIng1dCNTMjU2IjoiOG5TSV9kTVpOdXNUZW5TQWFOdVZlU2ZGMl9GWkI4UWN0RzQwN2E5SkRWOCIsInNpZ1QiOiIyMDI1LTAxLTE1VDEwOjAwOjAwWiJ9\",\"signature\":\"AQnz8UayHhSS8Bx4FaJvvxwP6mtpFLhg3AIWR-B60JOobgnyDO2If_zoJolDaT3DrbCdNC1Kv4GILcAhvHKAdw\",\"scope\":{\"documentId\":\"sha256:c4e1d4fa08b3157bfcb5732b50c5e216d60251ec944a539a59fb26e3551f0702\",\"manifest\":{\"cdx\":\"0.1\",\"content\":{\"hash\":\"sha256:5d69e5acc01e8b76df35531f9199eda7f594a972eec7d5718071842062fb39cc\",\"path\":\"content/document.json\"},\"extensions\":[{\"id\":\"cdx.security\",\"required\":true,\"version\":\"0.1\"}],\"state\":\"frozen\"}}}]}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "INTEGRITY-ERROR",
+      "atMost": "REJECT"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-SIGNATURE-NONE-VALID",
+        "atLeast": "INTEGRITY-ERROR",
+        "atMost": "REJECT"
+      }
+    ],
+    "signatures": [
+      {
+        "id": "sig-1",
+        "state": "unknown"
+      }
+    ]
+  }
+}

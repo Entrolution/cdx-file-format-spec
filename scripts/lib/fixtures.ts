@@ -21,6 +21,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import type { FixtureVerdict, SuiteCaseGroup, SuiteVector } from './conformance-suite.js';
+import { readCertificate, type Certificate } from './x509.js';
 
 /** The on-disk case.json shape (subset the loader needs). */
 export interface FixtureCaseFile {
@@ -28,6 +29,7 @@ export interface FixtureCaseFile {
   layer: 'container' | 'document';
   requires?: string[];
   clause?: string;
+  verificationTime?: string;
   recipe: unknown;
   expect: FixtureVerdict;
 }
@@ -38,7 +40,18 @@ export interface FixtureCase {
   dir: string; // absolute path to the case directory
   layer: 'container' | 'document'; // which reader layer evaluates this case
   requires: string[];
+  /** When the archive is checked, in milliseconds of Unix time. Without a time in the case, now. */
+  time: number;
   expect: FixtureVerdict;
+}
+
+/** The time that a case is checked at, in milliseconds of Unix time. */
+export function verificationTime({ verificationTime: text }: { verificationTime?: string }): number {
+  if (text === undefined) return Date.now();
+  const time = new Date(text);
+  // `Date` moves a day that does not exist into the next month.
+  if (Number.isNaN(time.getTime()) || time.toISOString() !== text.replace(/Z$/, '.000Z')) throw new Error(`not a time: ${text}`);
+  return time.getTime();
 }
 
 /** Enumerate every fixture case under `<suiteRoot>/fixtures`. */
@@ -55,7 +68,7 @@ export function loadFixtures(suiteRoot: string): FixtureCase[] {
       const casePath = path.join(dir, 'case.json');
       if (!fs.existsSync(casePath)) continue;
       const doc = JSON.parse(fs.readFileSync(casePath, 'utf8')) as FixtureCaseFile;
-      cases.push({ kind, name: caseName, dir, layer: doc.layer, requires: doc.requires ?? [], expect: doc.expect });
+      cases.push({ kind, name: caseName, dir, layer: doc.layer, requires: doc.requires ?? [], time: verificationTime(doc), expect: doc.expect });
     }
   }
   return cases;
@@ -65,6 +78,12 @@ export function loadFixtures(suiteRoot: string): FixtureCase[] {
 export function loadTrustedDids(suiteRoot: string): ReadonlySet<string> {
   const pins = JSON.parse(fs.readFileSync(path.join(suiteRoot, 'trust', 'pins.json'), 'utf8')) as { trustedDids: string[] };
   return new Set(pins.trustedDids);
+}
+
+/** The certificates that the suite trusts for signatures (conformance/trust/README.md). */
+export function loadTrustedCertificates(suiteRoot: string): Certificate[] {
+  const stores = JSON.parse(fs.readFileSync(path.join(suiteRoot, 'trust', 'stores.json'), 'utf8')) as { signatures: string[] };
+  return stores.signatures.map((text) => readCertificate(Buffer.from(text, 'base64')));
 }
 
 /** Group fixture cases into SuiteCaseGroups the engine can evaluate. */

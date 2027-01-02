@@ -1,0 +1,53 @@
+{
+  "description": "A frozen document with a valid signature by its required signer, and a second one whose certificate the reader cannot decide on.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document",
+    "ext:security",
+    "cred:x509",
+    "trust:stores",
+    "clock:virtual",
+    "did:key",
+    "trust:pins"
+  ],
+  "clause": "State Machine section 5.4.2",
+  "verificationTime": "2025-06-01T00:00:00Z",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"sha256:c4e1d4fa08b3157bfcb5732b50c5e216d60251ec944a539a59fb26e3551f0702\",\"state\":\"frozen\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-15T10:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:5d69e5acc01e8b76df35531f9199eda7f594a972eec7d5718071842062fb39cc\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"security\":{\"signatures\":\"security/signatures.json\"},\"extensions\":[{\"id\":\"cdx.security\",\"version\":\"0.1\",\"required\":true}],\"signaturePolicy\":{\"requiredSigners\":[{\"did\":\"did:key:zDnaeuYgCopKTedgNfqvEsUCn4YLvB8rLMMkavVxi5YwaQ32Q\"}]}}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Signed Document\",\"creator\":\"A. Author\"}}"
+      },
+      {
+        "name": "security/signatures.json",
+        "text": "{\"version\":\"0.1\",\"documentId\":\"sha256:c4e1d4fa08b3157bfcb5732b50c5e216d60251ec944a539a59fb26e3551f0702\",\"signatures\":[{\"id\":\"sig-1\",\"protected\":\"eyJhbGciOiJFUzI1NiIsImI2NCI6ZmFsc2UsImNyaXQiOlsiYjY0Il0sImtpZCI6ImRpZDprZXk6ekRuYWV1WWdDb3BLVGVkZ05mcXZFc1VDbjRZTHZCOHJMTU1rYXZWeGk1WXdhUTMyUSIsInNpZ1QiOiIyMDI1LTAxLTE1VDEwOjAwOjAwWiJ9\",\"signature\":\"PZfoxb0a2O2aQIT_9jtfgqj9sarTUiHwiB2vKK3D3ftXLeZTaMWYkT4JToaE-u9rTyuCLOtsUXMVA9dAFIGsrg\",\"scope\":{\"documentId\":\"sha256:c4e1d4fa08b3157bfcb5732b50c5e216d60251ec944a539a59fb26e3551f0702\",\"manifest\":{\"cdx\":\"0.1\",\"content\":{\"hash\":\"sha256:5d69e5acc01e8b76df35531f9199eda7f594a972eec7d5718071842062fb39cc\",\"path\":\"content/document.json\"},\"extensions\":[{\"id\":\"cdx.security\",\"required\":true,\"version\":\"0.1\"}],\"signaturePolicy\":{\"requiredSigners\":[{\"did\":\"did:key:zDnaeuYgCopKTedgNfqvEsUCn4YLvB8rLMMkavVxi5YwaQ32Q\"}]},\"state\":\"frozen\"}}},{\"id\":\"sig-2\",\"protected\":\"eyJhbGciOiJFUzI1NiIsImI2NCI6ZmFsc2UsImNyaXQiOlsiYjY0Il0sIng1YyI6WyJNSUlCdURDQ0FWMmdBd0lCQWdJQkVEQUtCZ2dxaGtqT1BRUURBakF0TVNzd0tRWURWUVFERENKRFJGZ2dWR1Z6ZENCSmJuUmxjbTFsWkdsaGRHVTZJRzVsZG1WeUlIUnlkWE4wTUI0WERUSTBNREV3TVRBd01EQXdNRm9YRFRJM01ERXdNVEF3TURBd01Gb3dKakVrTUNJR0ExVUVBd3diUTBSWUlGUmxjM1FnUTJGeWIydzZJRzVsZG1WeUlIUnlkWE4wTUZrd0V3WUhLb1pJemowQ0FRWUlLb1pJemowREFRY0RRZ0FFWEYxblZZYnFwSnJXY21xU3MzVUJPNUNtNW9uZy9KWVlDYjBHZGM1TnRwRnoxZGE5QnUxMHczOUE0cDY4L3RhM1NJdktJd3VVcHFPTjEyZ1FxUkdlQUtOMU1ITXdEQVlEVlIwVEFRSC9CQUl3QURBT0JnTlZIUThCQWY4RUJBTUNCNEF3RXdZRFZSMGxCQXd3Q2dZSUt3WUJCUVVIQXlRd0hRWURWUjBPQkJZRUZEdFVhVytLdFBoNXZyY21MSjQ3UkkxY0w3bWdNQjhHQTFVZEl3UVlNQmFBRkVTSVlNRUllaUJYQTRYRkcrR0ZhSVdhSDM0Uk1Bb0dDQ3FHU000OUJBTUNBMGtBTUVZQ0lRRDBnb3I1bXE0Sk5Va09BZlJjMnRCYUlGbVRoQzUrR1R5MEZ6ZFNUWGJMZlFJaEFPZnMwYStaYjJ6OGpERlB2ZXFYb0pBdkJVQit1TTFpdmFpeTBhN3RFb1ZjIiwiTUlJQnB6Q0NBVTJnQXdJQkFnSUJBakFLQmdncWhrak9QUVFEQWpBbE1TTXdJUVlEVlFRRERCcERSRmdnVkdWemRDQlNiMjkwT2lCdVpYWmxjaUIwY25WemREQWVGdzB5TURBeE1ERXdNREF3TURCYUZ3MDBOVEF4TURFd01EQXdNREJhTUMweEt6QXBCZ05WQkFNTUlrTkVXQ0JVWlhOMElFbHVkR1Z5YldWa2FXRjBaVG9nYm1WMlpYSWdkSEoxYzNRd1dUQVRCZ2NxaGtqT1BRSUJCZ2dxaGtqT1BRTUJCd05DQUFRTGF0YzhQc0pkdTdZa252Vkx2Y0xTbmY0YmdjQnY2SkMybWJrTE9VWEppa1UxdjNTNlgyenhENEF6VVlHeEhoenlQNWJ2QmI0S1hRYkNvNFBZNXVuNm8yWXdaREFTQmdOVkhSTUJBZjhFQ0RBR0FRSC9BZ0VBTUE0R0ExVWREd0VCL3dRRUF3SUJCakFkQmdOVkhRNEVGZ1FVUkloZ3dRaDZJRmNEaGNVYjRZVm9oWm9mZmhFd0h3WURWUjBqQkJnd0ZvQVVLeFg1Rm1VZ05rcmZ1V2NnSXJPcmlNR3M5SXN3Q2dZSUtvWkl6ajBFQXdJRFNBQXdSUUlnZERqMHBoTjhYMGdzbWxRek9JNzl0MVMrRXdINW9ySFlhN0tRRzZGblhsc0NJUUNSQmtNVEJQVTJnQ3NkcEFMamRiMk1YcGs5eDF5blo5OVRsSHE3dnNxZFRRPT0iXSwieDV0I1MyNTYiOiJ2OU1mSEkyeFg2b1FWbVY1MFlpdlg3eWRUSjkxaTktbUwwLXNCeDlZRkNVIiwic2lnVCI6IjIwMjUtMDEtMTVUMTA6MDA6MDBaIn0\",\"signature\":\"GY2w8Flt9xJyHam8LtSpsRTBDlkpP0iqMMeW5CgrAEXM26o8c_KzNDzKE3CJAS8NSHRlx57y1WGQHm182ld1Bg\",\"scope\":{\"documentId\":\"sha256:c4e1d4fa08b3157bfcb5732b50c5e216d60251ec944a539a59fb26e3551f0702\",\"manifest\":{\"cdx\":\"0.1\",\"content\":{\"hash\":\"sha256:5d69e5acc01e8b76df35531f9199eda7f594a972eec7d5718071842062fb39cc\",\"path\":\"content/document.json\"},\"extensions\":[{\"id\":\"cdx.security\",\"required\":true,\"version\":\"0.1\"}],\"signaturePolicy\":{\"requiredSigners\":[{\"did\":\"did:key:zDnaeuYgCopKTedgNfqvEsUCn4YLvB8rLMMkavVxi5YwaQ32Q\"}]},\"state\":\"frozen\"}}}]}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "IGNORE",
+      "atMost": "WARNING"
+    },
+    "findings": [],
+    "signatures": [
+      {
+        "id": "sig-1",
+        "state": "valid"
+      },
+      {
+        "id": "sig-2",
+        "state": "unknown"
+      }
+    ]
+  }
+}

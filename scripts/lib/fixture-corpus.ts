@@ -31,6 +31,7 @@ import type { Disposition } from './disposition.js';
 import type { ExpectedSignature } from './conformance-suite.js';
 import { CONTENT_RULE_FIXTURES } from './content-rule-fixtures.js';
 import { MALFORMED_FIXTURES } from './malformed-fixtures.js';
+import { CERTIFICATE_FIXTURES } from './certificate-fixtures.js';
 import { SIGNED_FIXTURES } from './signed-fixtures.js';
 
 export interface AuthoredInterval {
@@ -48,6 +49,8 @@ export interface AuthoredCase {
   layer: 'container' | 'document';
   requires?: string[];
   clause?: string;
+  /** The time that a reader checks the archive at, for a verdict that depends on it. */
+  verificationTime?: string;
   recipe: ZipRecipe;
   expect: AuthoredVerdict;
 }
@@ -4601,6 +4604,7 @@ export const FIXTURE_CORPUS: AuthoredCase[] = [
   ...CONTENT_RULE_FIXTURES,
   ...MALFORMED_FIXTURES,
   ...SIGNED_FIXTURES,
+  ...CERTIFICATE_FIXTURES,
 ];
 
 /** The committed case.json object for a case (key order is the on-disk order). */
@@ -4608,6 +4612,7 @@ export function caseDescriptor(c: AuthoredCase): Record<string, unknown> {
   const obj: Record<string, unknown> = { description: c.description, layer: c.layer };
   if (c.requires) obj.requires = c.requires;
   if (c.clause) obj.clause = c.clause;
+  if (c.verificationTime) obj.verificationTime = c.verificationTime;
   obj.recipe = c.recipe;
   obj.expect = c.expect;
   return obj;

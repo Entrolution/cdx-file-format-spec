@@ -119,6 +119,7 @@ import { resolveVerdict, type LayerVerdict, type VerdictFinding } from './verdic
 import { classifyContent, supportedVocabulary, checkContentRoot, type ContentVocabulary } from './content-classifier.js';
 import { isLocked } from './disposition.js';
 import { SIGNATURE_CODE, signatureVerdict, type Check, type SignatureReport } from './signature-verdict.js';
+import type { Certificate } from './x509.js';
 import type { ArchiveResult } from './zip-reader.js';
 
 /** Document-layer defect codes this mapper assigns (registered in errors.json). */
@@ -248,6 +249,10 @@ export interface ReaderSupport {
   extensions: ReadonlyMap<string, number>;
   /** The self-certifying DIDs that the reader's configuration pins (Security Extension §3.11). */
   trustedDids: ReadonlySet<string>;
+  /** The certificates that the reader trusts for signatures (Security Extension §3.9), or undefined if it evaluates none. */
+  trustedCertificates: readonly Certificate[] | undefined;
+  /** The time of the verification, in milliseconds of Unix time. */
+  time: number;
 }
 
 /** The major version a version string starts with, or null if it starts with none. */
@@ -1023,6 +1028,8 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
     documentId,
     checkFile,
     trustedDids: support.trustedDids,
+    trustedCertificates: support.trustedCertificates,
+    time: support.time,
   });
   for (const code of signed.codes) add(code);
   return { ...resolveVerdict(codes, core.state), signatures: signed.signatures };

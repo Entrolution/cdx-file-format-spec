@@ -91,23 +91,25 @@ export interface TestSigner {
   readonly did: string;
   /** The public key as a JWK. */
   readonly jwk: Readonly<Record<string, string>>;
-  sign(message: string): Buffer;
+  sign(message: string | Buffer): Buffer;
 }
+
+const octetsOf = (message: string | Buffer): Buffer => (typeof message === 'string' ? Buffer.from(message, 'utf8') : message);
 
 const labelled = (name: string): Buffer => sha256(`CDX conformance test key ${name}: public, never trust`);
 
-function es256Signer(name: string): TestSigner {
+export function es256Signer(name: string): TestSigner {
   const privateKey = mod(integer(labelled(name)));
   const publicKey = point(privateKey);
   const [x, y] = [publicKey.subarray(1, 33), publicKey.subarray(33)];
   return {
     did: didKey('8024', Buffer.concat([Buffer.from([2 + (y[31] & 1)]), x])),
     jwk: { crv: 'P-256', kty: 'EC', x: x.toString('base64url'), y: y.toString('base64url') },
-    sign: (message) => signEs256(privateKey, Buffer.from(message, 'utf8')),
+    sign: (message) => signEs256(privateKey, octetsOf(message)),
   };
 }
 
-function ed25519Signer(name: string): TestSigner {
+export function ed25519Signer(name: string): TestSigner {
   // The PKCS #8 wrapping of a raw Ed25519 seed (RFC 8410 section 7).
   const der = Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), labelled(name)]);
   const privateKey = crypto.createPrivateKey({ key: der, format: 'der', type: 'pkcs8' });
@@ -115,7 +117,7 @@ function ed25519Signer(name: string): TestSigner {
   return {
     did: didKey('ed01', Buffer.from(x, 'base64url')),
     jwk: { crv: 'Ed25519', kty: 'OKP', x },
-    sign: (message) => crypto.sign(null, Buffer.from(message, 'utf8'), privateKey),
+    sign: (message) => crypto.sign(null, octetsOf(message), privateKey),
   };
 }
 

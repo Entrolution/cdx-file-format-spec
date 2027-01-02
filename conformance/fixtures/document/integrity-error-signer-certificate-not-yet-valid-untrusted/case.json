@@ -1,0 +1,53 @@
+{
+  "description": "A certificate that is not yet valid and has an untrusted root. The rule for a certificate that is not yet valid comes first.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document",
+    "ext:security",
+    "cred:x509",
+    "trust:stores",
+    "clock:virtual"
+  ],
+  "clause": "Security Extension sections 3.8, 3.9",
+  "verificationTime": "2025-06-01T00:00:00Z",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"sha256:c4e1d4fa08b3157bfcb5732b50c5e216d60251ec944a539a59fb26e3551f0702\",\"state\":\"frozen\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-15T10:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:5d69e5acc01e8b76df35531f9199eda7f594a972eec7d5718071842062fb39cc\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"security\":{\"signatures\":\"security/signatures.json\"},\"extensions\":[{\"id\":\"cdx.security\",\"version\":\"0.1\",\"required\":true}]}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Signed Document\",\"creator\":\"A. Author\"}}"
+      },
+      {
+        "name": "security/signatures.json",
+        "text": "{\"version\":\"0.1\",\"documentId\":\"sha256:c4e1d4fa08b3157bfcb5732b50c5e216d60251ec944a539a59fb26e3551f0702\",\"signatures\":[{\"id\":\"sig-1\",\"protected\":\"eyJhbGciOiJFUzI1NiIsImI2NCI6ZmFsc2UsImNyaXQiOlsiYjY0Il0sIng1YyI6WyJNSUlCd3pDQ0FXbWdBd0lCQWdJQkhEQUtCZ2dxaGtqT1BRUURBakF6TVRFd0x3WURWUVFERENoRFJGZ2dWR1Z6ZENCUGRHaGxjaUJKYm5SbGNtMWxaR2xoZEdVNklHNWxkbVZ5SUhSeWRYTjBNQjRYRFRNd01ERXdNVEF3TURBd01Gb1hEVE16TURFd01UQXdNREF3TUZvd0xERXFNQ2dHQTFVRUF3d2hRMFJZSUZSbGMzUWdSV0Z5YkhrZ1QzUm9aWEk2SUc1bGRtVnlJSFJ5ZFhOME1Ga3dFd1lIS29aSXpqMENBUVlJS29aSXpqMERBUWNEUWdBRW5yaDdrRnNpRjdwaVlxUzBGS3ZpV0FwdEFVQWZFclBUZUVuaHBXcnd3WHQ5SGtKUW1SWkEzcmJFeDFJQ1FYeFU5QVI2Z3I0NDIyRE1oNkZNK2xyWHlhTjFNSE13REFZRFZSMFRBUUgvQkFJd0FEQU9CZ05WSFE4QkFmOEVCQU1DQjRBd0V3WURWUjBsQkF3d0NnWUlLd1lCQlFVSEF5UXdIUVlEVlIwT0JCWUVGRm9JbmVaMWw4aWl1MVcyUWFsZHNzc3FRSlFuTUI4R0ExVWRJd1FZTUJhQUZQdSs4bWNrRFB5NllhUW1ORnJRK0JUdk05V2VNQW9HQ0NxR1NNNDlCQU1DQTBnQU1FVUNJUUM2Z1JLMG43dkt0b2xDcmVjQXRiZ1pvQXhhWE4rSWYyR3NDQU5BWk9OaTJRSWdEcjhFelRaSjFRV3ZFelVQZ3lTY3hoSWtvSUc0TzlUeWZoVDZ1TmRLVlVnPSIsIk1JSUJyekNDQVZhZ0F3SUJBZ0lCQWpBS0JnZ3Foa2pPUFFRREFqQXJNU2t3SndZRFZRUUREQ0JEUkZnZ1ZHVnpkQ0JQZEdobGNpQlNiMjkwT2lCdVpYWmxjaUIwY25WemREQWVGdzB5TURBeE1ERXdNREF3TURCYUZ3MDBOVEF4TURFd01EQXdNREJhTURNeE1UQXZCZ05WQkFNTUtFTkVXQ0JVWlhOMElFOTBhR1Z5SUVsdWRHVnliV1ZrYVdGMFpUb2dibVYyWlhJZ2RISjFjM1F3V1RBVEJnY3Foa2pPUFFJQkJnZ3Foa2pPUFFNQkJ3TkNBQVRyMWpOK21YcG5mdGJucHRlazBMU1NJODVJbllVU05FRldsQktSMkl2UDVBeGxibzJFU1FMb2VSbWF5MklBZzB2d1pSV1d0ZFFtcis1QlRsMGY1eHo3bzJNd1lUQVBCZ05WSFJNQkFmOEVCVEFEQVFIL01BNEdBMVVkRHdFQi93UUVBd0lCQmpBZEJnTlZIUTRFRmdRVSs3N3laeVFNL0xwaHBDWTBXdEQ0Rk84ejFaNHdId1lEVlIwakJCZ3dGb0FVYytUWEtOTmpIS0tKQVhuTE1uMFA5Nk9pNVhnd0NnWUlLb1pJemowRUF3SURSd0F3UkFJZ0V3WDg3ZW1LNi9iVFBLZnBCRUFqV3lWam1HQndZUjFaT0xKcmVMYTdyeWtDSUFRQnJ1WWR2UEwvMTVrZk5idTR6cUhMR2VIQ3dpSWNaZXhxdzBrcFlWVFciLCJNSUlCcURDQ0FVNmdBd0lCQWdJQkFUQUtCZ2dxaGtqT1BRUURBakFyTVNrd0p3WURWUVFERENCRFJGZ2dWR1Z6ZENCUGRHaGxjaUJTYjI5ME9pQnVaWFpsY2lCMGNuVnpkREFlRncweU1EQXhNREV3TURBd01EQmFGdzAwTlRBeE1ERXdNREF3TURCYU1Dc3hLVEFuQmdOVkJBTU1JRU5FV0NCVVpYTjBJRTkwYUdWeUlGSnZiM1E2SUc1bGRtVnlJSFJ5ZFhOME1Ga3dFd1lIS29aSXpqMENBUVlJS29aSXpqMERBUWNEUWdBRTFWSmE4T05DNU41cFE5d2E5QWlFeGlGaWtLMnNXTDBNU3pxbklhcFk3Q0c3S08zZjd3TkJQZ2VZSW1zMlppbHdwZ0J4OWhQaTRHZ2owbEc4SmRqdjBxTmpNR0V3RHdZRFZSMFRBUUgvQkFVd0F3RUIvekFPQmdOVkhROEJBZjhFQkFNQ0FRWXdIUVlEVlIwT0JCWUVGSFBrMXlqVFl4eWlpUUY1eXpKOUQvZWpvdVY0TUI4R0ExVWRJd1FZTUJhQUZIUGsxeWpUWXh5aWlRRjV5eko5RC9lam91VjRNQW9HQ0NxR1NNNDlCQU1DQTBnQU1FVUNJUUMreklHSWdZTDVrVXpIb1F0YlpRMytDa0VRc2ZTWVB5amRGaEZNVXdGTlVRSWdMVi9rV3FudXdCZjkzWk5aWWVEZVZqd3EyTUQxWVdaVThGQ1lvQXVRN0hRPSJdLCJ4NXQjUzI1NiI6IkJBZHhoWlBrOERLWmxNUWQwZEo3TG1nODVFdjZGbjl3UmhEd3FvdUo0OTAiLCJzaWdUIjoiMjAyNS0wMS0xNVQxMDowMDowMFoifQ\",\"signature\":\"23uFPMZmwt_g5jX5TRHCqBgLV0eNCMkUiDXZUsfTqjwU2h_8oOukDdngCV5X1HQYvNUt5ZuWIYyOuhfU66uOkg\",\"scope\":{\"documentId\":\"sha256:c4e1d4fa08b3157bfcb5732b50c5e216d60251ec944a539a59fb26e3551f0702\",\"manifest\":{\"cdx\":\"0.1\",\"content\":{\"hash\":\"sha256:5d69e5acc01e8b76df35531f9199eda7f594a972eec7d5718071842062fb39cc\",\"path\":\"content/document.json\"},\"extensions\":[{\"id\":\"cdx.security\",\"required\":true,\"version\":\"0.1\"}],\"state\":\"frozen\"}}}]}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "INTEGRITY-ERROR",
+      "atMost": "REJECT"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-SIGNATURE-NONE-VALID",
+        "atLeast": "INTEGRITY-ERROR",
+        "atMost": "REJECT"
+      }
+    ],
+    "signatures": [
+      {
+        "id": "sig-1",
+        "state": "invalid"
+      }
+    ]
+  }
+}

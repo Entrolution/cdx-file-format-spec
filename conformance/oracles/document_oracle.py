@@ -39,6 +39,7 @@ import os
 import re
 import struct
 import sys
+import time
 import unicodedata
 import zipfile
 from unittest import mock
@@ -3361,7 +3362,7 @@ def _signatures(data, cd):
             raise OracleUnsupported(f"un-computable hash algorithm {algorithm!r}")
         return _hash_of(algorithm, store_bytes(data, cdm[layout])) if layout in cdm else None
     found, states = signature_oracle.findings(
-        m, file, lambda: _document_id_holds(data, cd), file_hash, signature_oracle.trusted_dids())
+        m, file, lambda: _document_id_holds(data, cd), file_hash, signature_oracle.suite_trust(_checked_at))
     if isinstance(file, dict) and "documentId" in file and is_valid_content_hash(m.get("id")) and file["documentId"] != m["id"]:
         found = found | {"id-copy"}
     ids = [i for i, _ in states if isinstance(i, str)]
@@ -3761,6 +3762,7 @@ def _dispositions():
 # Fixtures without a failure in which a reader has, or may have, something to report, for which
 # section 5.4.2 names no disposition.
 REPORTED = {"positive-frozen-document-id-blake3", "positive-frozen-second-signature-not-valid",
+            "positive-frozen-second-signature-certificate-unknown", "positive-review-signer-certificate-expired",
             "positive-frozen-presentation-document-id-blake3", "positive-frozen-presentation-entry-unchecked", "positive-frozen-signature-rule-order", "positive-frozen-signature-states", "positive-frozen-signing-time-after-timestamp-time",
             "positive-frozen-signing-time-future", "positive-frozen-signing-time-past", "positive-frozen-timestamp-unverifiable",
             "positive-manifest-unchecked-members",
@@ -3776,6 +3778,8 @@ STATE_DEPENDS = {
     ("positive-frozen-presentation-document-id-blake3", "sig-1"): ("valid", "unknown"),
     ("integrity-error-signature-key-type", "sig-1"): ("invalid", "unknown"),
     ("integrity-error-signature-did-jwk-key-type", "sig-1"): ("invalid", "unknown"),
+    ("integrity-error-signature-certificate-key-type", "sig-1"): ("invalid", "unknown"),
+    ("integrity-error-signer-certificate-names-of-anchor", "sig-1"): ("untrusted", "unknown"),
 }
 
 
@@ -3837,10 +3841,17 @@ def check_fixture(name, expect, data, dispositions):
     return confirmed, problems + interval_problems(name, expect, state, dispositions, unlisted)
 
 
+# When the archive is checked, in seconds of Unix time.
+_checked_at = time.time()
+
+
 def _load_case(name):
-    """(expected verdict, archive bytes) of one committed fixture."""
+    """(expected verdict, archive bytes) of one committed fixture. Sets the clock to the time that the case names, or to now."""
+    global _checked_at
     with open(os.path.join(FIXTURES, name, "case.json"), encoding="utf-8") as f:
         case = json.load(f)
+    named = case.get("verificationTime")
+    _checked_at = time.time() if named is None else signature_oracle.unix_time(named)
     with open(os.path.join(FIXTURES, name, "case.cdx"), "rb") as f:
         return case["expect"], f.read()
 

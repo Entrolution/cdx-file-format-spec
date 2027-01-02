@@ -1,0 +1,53 @@
+{
+  "description": "The path ends at the trusted root. The certificate of an authority in it has a critical extension that no reader knows.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document",
+    "ext:security",
+    "cred:x509",
+    "trust:stores",
+    "clock:virtual"
+  ],
+  "clause": "Security Extension sections 3.8, 3.9",
+  "verificationTime": "2025-06-01T00:00:00Z",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"sha256:c4e1d4fa08b3157bfcb5732b50c5e216d60251ec944a539a59fb26e3551f0702\",\"state\":\"frozen\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-15T10:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:5d69e5acc01e8b76df35531f9199eda7f594a972eec7d5718071842062fb39cc\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"security\":{\"signatures\":\"security/signatures.json\"},\"extensions\":[{\"id\":\"cdx.security\",\"version\":\"0.1\",\"required\":true}]}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Signed Document\",\"creator\":\"A. Author\"}}"
+      },
+      {
+        "name": "security/signatures.json",
+        "text": "{\"version\":\"0.1\",\"documentId\":\"sha256:c4e1d4fa08b3157bfcb5732b50c5e216d60251ec944a539a59fb26e3551f0702\",\"signatures\":[{\"id\":\"sig-1\",\"protected\":\"eyJhbGciOiJFUzI1NiIsImI2NCI6ZmFsc2UsImNyaXQiOlsiYjY0Il0sIng1YyI6WyJNSUlCNWpDQ0FZMmdBd0lCQWdJQklqQUtCZ2dxaGtqT1BRUURBakJITVVVd1F3WURWUVFERER4RFJGZ2dWR1Z6ZENCSmJuUmxjbTFsWkdsaGRHVWdWMmwwYUNCQmJpQlZibXR1YjNkdUlFVjRkR1Z1YzJsdmJqb2dibVYyWlhJZ2RISjFjM1F3SGhjTk1qUXdNVEF4TURBd01EQXdXaGNOTWpjd01UQXhNREF3TURBd1dqQThNVG93T0FZRFZRUUREREZEUkZnZ1ZHVnpkQ0JWYm1SbGNpQlVhR1VnVlc1cmJtOTNiaUJGZUhSbGJuTnBiMjQ2SUc1bGRtVnlJSFJ5ZFhOME1Ga3dFd1lIS29aSXpqMENBUVlJS29aSXpqMERBUWNEUWdBRWVCUmFCUW1DT2t5T05sM1V4M1lwa1d1MkVuWUlEV0pFY0VJeU5aWXBuZUZDUVNPZ0JOTXNobHJiL21QaEtxdkl5b1F2bmoxbGRTSnRYZnlJVHM4N0M2TjFNSE13REFZRFZSMFRBUUgvQkFJd0FEQU9CZ05WSFE4QkFmOEVCQU1DQjRBd0V3WURWUjBsQkF3d0NnWUlLd1lCQlFVSEF5UXdIUVlEVlIwT0JCWUVGTFNYZ2N1WlNxcEJyQnlMWG0ySzNBb3VpMmp1TUI4R0ExVWRJd1FZTUJhQUZLblZid0tlL2VKd3pQeXpHdVA4VEdoS1dUSHVNQW9HQ0NxR1NNNDlCQU1DQTBjQU1FUUNJQzdjT1hEcTE3M0JWcng3L3BzWUhSM0UzcXdKaDNVbERjcHZ1QUg0RTF4TUFpQjRQSms1WDZobEVla3JHQWowQlI5NURLOTYwdEVaWjBCNXhVM2I0VTB1cnc9PSIsIk1JSUIwakNDQVhpZ0F3SUJBZ0lCQmpBS0JnZ3Foa2pPUFFRREFqQWxNU013SVFZRFZRUUREQnBEUkZnZ1ZHVnpkQ0JTYjI5ME9pQnVaWFpsY2lCMGNuVnpkREFlRncweU1EQXhNREV3TURBd01EQmFGdzAwTlRBeE1ERXdNREF3TURCYU1FY3hSVEJEQmdOVkJBTU1QRU5FV0NCVVpYTjBJRWx1ZEdWeWJXVmthV0YwWlNCWGFYUm9JRUZ1SUZWdWEyNXZkMjRnUlhoMFpXNXphVzl1T2lCdVpYWmxjaUIwY25WemREQlpNQk1HQnlxR1NNNDlBZ0VHQ0NxR1NNNDlBd0VIQTBJQUJLc2R5MEo4WUtvUExlSE5NTWpiOWtrN1h4VnkydFRxcmlicVlGTzVBWmJZOVdFNVN2YmQ3K1htTTlQbkJDb052RVUxRmVrU1JxRElnMi96bnM1NGlqeWpkekIxTUE4R0ExVWRFd0VCL3dRRk1BTUJBZjh3RGdZRFZSMFBBUUgvQkFRREFnRUdNQklHQ1NzR0FRUUJnZjFaQVFFQi93UUNCQUF3SFFZRFZSME9CQllFRktuVmJ3S2UvZUp3elB5ekd1UDhUR2hLV1RIdU1COEdBMVVkSXdRWU1CYUFGQ3NWK1JabElEWkszN2xuSUNLenE0akJyUFNMTUFvR0NDcUdTTTQ5QkFNQ0EwZ0FNRVVDSUE4R1djcWpFZnlGU040dDZFdURORjZXU29jeEVvKzRHK3RYQW0yYkdtMHFBaUVBdDNCNVRYbklad01RK1RaNnV3OHBxODdoRzBXblVpR0tLSHkwWjk2MGF5bz0iXSwieDV0I1MyNTYiOiI5SDFWVW9rbV9jUXNWbml2MDBaR0N1dGhOazYwRjFFa2VZRXBtdlU2Z0dFIiwic2lnVCI6IjIwMjUtMDEtMTVUMTA6MDA6MDBaIn0\",\"signature\":\"eWUmQ6BmTNCfIHCFO76f778YXdXgBtMv3x6fo_jno1AMLJwUxJz094sySfDZbv6iQvIhRWDgJGPuRv5azOHqCA\",\"scope\":{\"documentId\":\"sha256:c4e1d4fa08b3157bfcb5732b50c5e216d60251ec944a539a59fb26e3551f0702\",\"manifest\":{\"cdx\":\"0.1\",\"content\":{\"hash\":\"sha256:5d69e5acc01e8b76df35531f9199eda7f594a972eec7d5718071842062fb39cc\",\"path\":\"content/document.json\"},\"extensions\":[{\"id\":\"cdx.security\",\"required\":true,\"version\":\"0.1\"}],\"state\":\"frozen\"}}}]}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "INTEGRITY-ERROR",
+      "atMost": "REJECT"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-SIGNATURE-NONE-VALID",
+        "atLeast": "INTEGRITY-ERROR",
+        "atMost": "REJECT"
+      }
+    ],
+    "signatures": [
+      {
+        "id": "sig-1",
+        "state": "untrusted"
+      }
+    ]
+  }
+}

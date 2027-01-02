@@ -2,7 +2,7 @@
   "normative": false,
   "$comment": "NON-NORMATIVE. Catalog of capability keys a conformance adapter may declare support for. This is a suite artifact, not part of the CDX specification; it names optional features so a case that depends on one can be scoped, never a skip in disguise. The `clause` on each entry cites where the specification defines the feature and whether it is mandatory to implement.",
   "suite": "cdx-conformance",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "specVersion": "0.1",
   "model": {
     "summary": "An adapter declares the capabilities it supports; the suite scopes each case to what the adapter can actually run.",
@@ -123,6 +123,24 @@
       "baseline": false,
       "summary": "Before the run, the reader is configured to trust the identifiers in `trust/pins.json`, and no others. Required by each case that depends on which signer a reader trusts.",
       "clause": "Security Extension sections 3.9, 3.11 (verifier-configured trust)"
+    },
+    "trust:stores": {
+      "group": "identity",
+      "baseline": false,
+      "summary": "Before the run, the reader is configured to trust the certificates in `trust/stores.json`, and no others. Required by each case that depends on which certificate a reader trusts.",
+      "clause": "Security Extension section 3.9 (trust anchors)"
+    },
+    "cred:x509": {
+      "group": "identity",
+      "baseline": false,
+      "summary": "Evaluation of a signature with a certificate: the binding of the certificate, the path to a trust anchor, and the validity of each certificate below it.",
+      "clause": "Security Extension sections 3.8 to 3.10 (certificate credentials)"
+    },
+    "clock:virtual": {
+      "group": "clock",
+      "baseline": false,
+      "summary": "The reader can check a document as if the `verificationTime` of the case were the current time. Required by each case whose verdict depends on the time of the check.",
+      "clause": "Security Extension section 3.8 (validity at the time of verification)"
     },
     "webauthn": {
       "group": "identity",
