@@ -48,6 +48,9 @@ export const CLOSED_SCHEMAS: string[] = [
 // A syntactically valid algorithm-prefixed digest for hash-typed fields.
 const HASH = 'sha256:' + 'a'.repeat(64);
 
+/** Each type of reactive layout and the array that holds it (Presentation Layers §13.3). */
+const LAYOUT_ARRAYS = [['paginated', 'pages'], ['continuous', 'sections'], ['responsive', 'breakpoints']];
+
 export const closureVectors: ClosureVector[] = [
   // --- dublin-core ---------------------------------------------------------
   {
@@ -278,9 +281,18 @@ export const closureVectors: ClosureVector[] = [
     schema: 'presentation.schema.json',
     description: 'root closed; defaults + styles map stay open',
     // defaults carries a vendor key and styles carries a custom key — both MUST be accepted (open bags).
-    validInstance: { version: '0.1', type: 'continuous', defaults: { vendorKey: 1 }, styles: { custom: { fontSize: '1pt' } } },
-    invalidInstance: { version: '0.1', type: 'continuous', defaults: {}, styles: {}, bogus: 1 },
+    validInstance: { version: '0.1', type: 'continuous', defaults: { vendorKey: 1 }, styles: { custom: { fontSize: '1pt' } }, sections: [] },
+    invalidInstance: { version: '0.1', type: 'continuous', defaults: {}, styles: {}, sections: [], bogus: 1 },
   },
+  ...LAYOUT_ARRAYS.flatMap(([type, own]) => {
+    const validInstance = { version: '0.1', type, defaults: {}, styles: {}, [own]: [] };
+    return LAYOUT_ARRAYS.map(([, member]) => ({
+      schema: 'presentation.schema.json',
+      description: member === own ? `a ${type} layout without ${own}` : `a ${type} layout with ${member}`,
+      validInstance,
+      invalidInstance: { ...validInstance, [member]: member === own ? undefined : [] },
+    }));
+  }),
   {
     schema: 'presentation.schema.json',
     ref: '#/properties/typography',

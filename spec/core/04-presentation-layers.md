@@ -62,7 +62,7 @@ Presentation precision evolves with document maturity. The presentation layer fo
 When transitioning to FROZEN or PUBLISHED state:
 
 1. If the document asserts page-precise fidelity (e.g. citable pagination or print/legal use), at least one precise layout MUST exist; otherwise a precise layout is RECOMMENDED but not required
-2. Any precise layout present MUST have a `contentHash` matching the current content hash (a staleness guard: it binds the layout to *this* content version, not the layout file's own integrity)
+2. Any precise layout present MUST have a `contentHash` that is the document ID, as section 12.6 says (a staleness guard: it binds the layout to *this* content version, not the layout file's own integrity)
 3. If a present layout is stale, the transition MUST fail
 4. Every presentation file present — reactive (`paginated`, `continuous`, `responsive`) as well as precise — MUST be declared in `manifest.presentation[]`, so no file a renderer could mistake for the document's appearance is left unbound. The precise case carries the sharpest consequence: a precise-layout file MUST be declared with type `precise`, so its file hash is bound into the manifest projection (Security Extension section 9.7) and attested by the mandatory manifest-covering signature. An undeclared precise-layout file is unauthenticated — the signature attests only *declared* layouts — so it could be substituted or injected under a valid signature, and a renderer MUST NOT treat it as authoritative (section 12)
 
@@ -115,7 +115,7 @@ A document MAY declare several presentations in `manifest.presentation[]` — re
 3. Where several precise layouts are eligible and none is singled out by `targetFormat`, the reader uses the first eligible entry, in `manifest.presentation[]` array order, that is marked `default: true`, or the first eligible entry if none is marked.
 4. Absent any of the above signals, the reader uses the first entry in `manifest.presentation[]` of a type that it supports.
 
-Only a declared entry is ever selected (section 12); an undeclared presentation file is never chosen as the default view.
+Only a declared entry is ever selected (section 12); an undeclared presentation file is never chosen as the default view. A stale precise layout of a frozen or published document is not selected either (section 12.6).
 
 ## 5. Styling Model
 
@@ -642,7 +642,7 @@ Recommendation:
 
 When content changes, cached presentation layers become stale.
 
-The manifest's content hash can be compared to detect staleness:
+An entry of `presentation` in the manifest can record, as `contentHash`, the document ID for which the file was generated:
 
 ```json
 {
@@ -658,7 +658,7 @@ The manifest's content hash can be compared to detect staleness:
 }
 ```
 
-If `contentHash` doesn't match current content hash, the presentation should be regenerated.
+If `contentHash` is not the current document ID, the presentation should be regenerated.
 
 The manifest entry's `generated` timestamp and a precise-layout file's own `generatedAt` field (section 12.2) record the same fact — when that presentation was generated — from the manifest side and the file side respectively.
 
@@ -719,7 +719,7 @@ presentation/
 | `presentationType` | string | Yes | Must be `"precise"` |
 | `targetFormat` | string | Yes | Page format name (letter, a4, legal, custom) |
 | `pageSize` | object | Yes | Exact page dimensions |
-| `contentHash` | string | Yes | Hash of content when layout was generated |
+| `contentHash` | string | Yes | Document ID for which the layout was generated (section 12.6) |
 | `generatedAt` | string | Yes | ISO 8601 timestamp (when layout was generated — distinct from document `created`/`modified` which are lifecycle timestamps) |
 | `pageTemplate` | object | No | Headers, footers, margins for all pages |
 | `pages` | array | Yes | Array of page definitions, with at least one |
@@ -828,19 +828,21 @@ Full font files (if needed) are stored in `assets/fonts/` and referenced from th
 
 ### 12.6 Content Hash Validation
 
-The `contentHash` field enables staleness detection:
+The `contentHash` field enables staleness detection. Its value is the document ID (Document Hashing section 4.1) for which the layout was generated, and never `pending`.
 
-1. When generating a precise layout, record the current content hash
-2. Before using a layout, compare its `contentHash` to current content
-3. If they differ, the layout is **stale** and should not be used for frozen documents
+1. When generating a precise layout, record the current document ID. Compute it if the `id` in the manifest is `pending`, or if something that the document ID covers has changed since that `id` was computed
+2. To check a layout, compare its `contentHash` with the `id` in the manifest
+3. If they differ, or if the layout has no `contentHash` or one that is not a hash, such as `pending`, the layout is **stale**
 
 ```
-Content Hash: sha256:abc123...
-Layout Hash:  sha256:abc123...  ✓ Valid
+Document ID:  sha256:abc123...
+contentHash:  sha256:abc123...  ✓ Valid
 
-Content Hash: sha256:xyz789...
-Layout Hash:  sha256:abc123...  ✗ Stale - content has changed
+Document ID:  sha256:xyz789...
+contentHash:  sha256:abc123...  ✗ Stale - content has changed
 ```
+
+A reader MUST report a stale layout that a `frozen` or `published` document declares (State Machine section 5.4.2), and MUST NOT render it. It chooses among the other presentations that the manifest declares (section 4.3). If it can use none of them, it uses default rendering (section 13.1). In a `review` document a reader MAY warn about a stale layout. A reader does not report a stale layout of a `draft`.
 
 ### 12.7 Requirements by State
 
@@ -873,7 +875,7 @@ For content blocks without styling rules:
 
 A presentation's `type` (`paginated`, `continuous`, `responsive`, `precise`) is a **closed** set: it selects the file's entire structure, so unlike a content block it has no defined fallback shape, and the set is intentionally not extensible. A `type` outside this set is a validation failure (State Machine section 5.4), not a forward-compatibility escape, and the `type` MUST agree between the manifest's `presentation` reference and the presentation file's own discriminator — the reactive types with a presentation.schema.json file's `type`, and `precise` with a precise-layout file's `presentationType`.
 
-The `type` further fixes the file's required substructure: a `paginated` or `precise` file MUST have an array `pages`, a `continuous` file an array `sections`, and a `responsive` file an array `breakpoints`. The `pages` of a `precise` file MUST have at least one entry. In a reactive file the array MAY be empty. A reactive file MUST NOT have a `pages`, `sections` or `breakpoints` that its own type does not require. A reader MUST report a file that the manifest declares and that breaks one of the rules in this section (State Machine section 5.4.2). The JSON Schema does not bind the payload of a reactive file to its `type`, so a consumer enforces this coupling as a conformance check.
+The `type` further fixes the file's required substructure: a `paginated` or `precise` file MUST have an array `pages`, a `continuous` file an array `sections`, and a `responsive` file an array `breakpoints`. The `pages` of a `precise` file MUST have at least one entry. In a reactive file the array MAY be empty. A reactive file MUST NOT have a `pages`, `sections` or `breakpoints` that its own type does not require. A reader MUST report a file that the manifest declares and that breaks one of the rules in this section (State Machine section 5.4.2). A reader need not check the other required fields of a presentation file (sections 4.2 and 12.2), except the `contentHash` of a precise layout (section 12.6).
 
 An implementation that recognizes the `type` but does not implement that presentation mode falls back to default rendering (section 13.1); the document's content is unaffected.
 

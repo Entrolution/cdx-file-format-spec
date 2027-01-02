@@ -1,0 +1,59 @@
+{
+  "description": "A frozen document declares two precise layouts. The first, which is the default, was generated for this document, and the `contentHash` of the second is the ID of another document.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document",
+    "ext:security",
+    "did:key",
+    "trust:pins"
+  ],
+  "clause": "Presentation Layers sections 3.4, 12.6; State Machine section 5.4.2",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"sha256:c4e1d4fa08b3157bfcb5732b50c5e216d60251ec944a539a59fb26e3551f0702\",\"state\":\"frozen\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-15T10:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:5d69e5acc01e8b76df35531f9199eda7f594a972eec7d5718071842062fb39cc\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"security\":{\"signatures\":\"security/signatures.json\"},\"extensions\":[{\"id\":\"cdx.security\",\"version\":\"0.1\",\"required\":true}],\"signaturePolicy\":{\"requiredSigners\":[{\"did\":\"did:key:zDnaeuYgCopKTedgNfqvEsUCn4YLvB8rLMMkavVxi5YwaQ32Q\"}]},\"presentation\":[{\"type\":\"precise\",\"path\":\"presentation/layouts/letter.json\",\"hash\":\"sha256:b7d4f174d7915ba71f31b8d40a8d731366a1cbfe726b8ce6429a3281efdabb93\",\"default\":true},{\"type\":\"precise\",\"path\":\"presentation/layouts/a4.json\",\"hash\":\"sha256:f902cbf6808e7f5b09d01e8cdd0b5a2834e30be2655d0bdb93fd366ffbaf01ac\"}]}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Signed Document\",\"creator\":\"A. Author\"}}"
+      },
+      {
+        "name": "presentation/layouts/letter.json",
+        "text": "{\"version\":\"0.1\",\"presentationType\":\"precise\",\"targetFormat\":\"letter\",\"pageSize\":{\"width\":\"8.5in\",\"height\":\"11in\"},\"contentHash\":\"sha256:c4e1d4fa08b3157bfcb5732b50c5e216d60251ec944a539a59fb26e3551f0702\",\"generatedAt\":\"2025-01-14T09:00:00Z\",\"pages\":[{\"number\":1,\"elements\":[]}]}"
+      },
+      {
+        "name": "presentation/layouts/a4.json",
+        "text": "{\"version\":\"0.1\",\"presentationType\":\"precise\",\"targetFormat\":\"a4\",\"pageSize\":{\"width\":\"210mm\",\"height\":\"297mm\"},\"contentHash\":\"sha256:34d8f862fc561be2e9ca4fe379103ab525dd83e97191fed53ff05be3a3355793\",\"generatedAt\":\"2025-01-14T09:00:00Z\",\"pages\":[{\"number\":1,\"elements\":[]}]}"
+      },
+      {
+        "name": "security/signatures.json",
+        "text": "{\"version\":\"0.1\",\"documentId\":\"sha256:c4e1d4fa08b3157bfcb5732b50c5e216d60251ec944a539a59fb26e3551f0702\",\"signatures\":[{\"id\":\"sig-1\",\"protected\":\"eyJhbGciOiJFUzI1NiIsImI2NCI6ZmFsc2UsImNyaXQiOlsiYjY0Il0sImtpZCI6ImRpZDprZXk6ekRuYWV1WWdDb3BLVGVkZ05mcXZFc1VDbjRZTHZCOHJMTU1rYXZWeGk1WXdhUTMyUSIsInNpZ1QiOiIyMDI1LTAxLTE1VDEwOjAwOjAwWiJ9\",\"signature\":\"qP--PtbdKBgt69IY9Tt14LWYBnb4rjXN358DFvOW-vcRmjaZwiOKoxl1RdemOSy11Bbe1UNdmD0XYaOWRKCJwg\",\"scope\":{\"documentId\":\"sha256:c4e1d4fa08b3157bfcb5732b50c5e216d60251ec944a539a59fb26e3551f0702\",\"manifest\":{\"cdx\":\"0.1\",\"content\":{\"hash\":\"sha256:5d69e5acc01e8b76df35531f9199eda7f594a972eec7d5718071842062fb39cc\",\"path\":\"content/document.json\"},\"extensions\":[{\"id\":\"cdx.security\",\"required\":true,\"version\":\"0.1\"}],\"presentation\":[{\"default\":true,\"hash\":\"sha256:b7d4f174d7915ba71f31b8d40a8d731366a1cbfe726b8ce6429a3281efdabb93\",\"path\":\"presentation/layouts/letter.json\",\"type\":\"precise\"},{\"hash\":\"sha256:f902cbf6808e7f5b09d01e8cdd0b5a2834e30be2655d0bdb93fd366ffbaf01ac\",\"path\":\"presentation/layouts/a4.json\",\"type\":\"precise\"}],\"signaturePolicy\":{\"requiredSigners\":[{\"did\":\"did:key:zDnaeuYgCopKTedgNfqvEsUCn4YLvB8rLMMkavVxi5YwaQ32Q\"}]},\"state\":\"frozen\"}}}]}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "INTEGRITY-ERROR",
+      "atMost": "REJECT"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-PRESENTATION-STALE",
+        "atLeast": "INTEGRITY-ERROR",
+        "atMost": "REJECT"
+      }
+    ],
+    "signatures": [
+      {
+        "id": "sig-1",
+        "state": "valid"
+      }
+    ]
+  }
+}

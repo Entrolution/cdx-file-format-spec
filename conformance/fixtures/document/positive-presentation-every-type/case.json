@@ -10,7 +10,7 @@
     "entries": [
       {
         "name": "manifest.json",
-        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:5d69e5acc01e8b76df35531f9199eda7f594a972eec7d5718071842062fb39cc\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"presentation\":[{\"type\":\"paginated\",\"path\":\"presentation/paginated.json\",\"hash\":\"sha256:5e4b290994cf5f627a090cba526b828a33a5bafcef029d375a6ef2d5aacf2ce8\"},{\"type\":\"continuous\",\"path\":\"presentation/continuous.json\",\"hash\":\"sha256:e0a90139687bb683e688195a53bf235c4667adbae7eb98f864b8589bb004fed8\"},{\"type\":\"responsive\",\"path\":\"presentation/responsive.json\",\"hash\":\"sha256:ea0d565106405b4f5719ab63f6f96a896c0555e5268362e4fc97a1e0251d084a\"},{\"type\":\"precise\",\"path\":\"presentation/precise.json\",\"hash\":\"sha256:6d3f25f67a11f07610970ddb5f7da08d3436dee7d0fb23553a9d1399c90fb089\"}]}"
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:5d69e5acc01e8b76df35531f9199eda7f594a972eec7d5718071842062fb39cc\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"presentation\":[{\"type\":\"paginated\",\"path\":\"presentation/paginated.json\",\"hash\":\"sha256:5e4b290994cf5f627a090cba526b828a33a5bafcef029d375a6ef2d5aacf2ce8\"},{\"type\":\"continuous\",\"path\":\"presentation/continuous.json\",\"hash\":\"sha256:e0a90139687bb683e688195a53bf235c4667adbae7eb98f864b8589bb004fed8\"},{\"type\":\"responsive\",\"path\":\"presentation/responsive.json\",\"hash\":\"sha256:ea0d565106405b4f5719ab63f6f96a896c0555e5268362e4fc97a1e0251d084a\"},{\"type\":\"precise\",\"path\":\"presentation/precise.json\",\"hash\":\"sha256:bf18b74a3184e909d80582f2890e35a62140a1ffb409a5498fe481c97eab0cd4\"}]}"
       },
       {
         "name": "content/document.json",
@@ -34,7 +34,7 @@
       },
       {
         "name": "presentation/precise.json",
-        "text": "{\"version\":\"0.1\",\"presentationType\":\"precise\",\"targetFormat\":\"letter\",\"pageSize\":{\"width\":\"8.5in\",\"height\":\"11in\"},\"contentHash\":\"sha256:5d69e5acc01e8b76df35531f9199eda7f594a972eec7d5718071842062fb39cc\",\"generatedAt\":\"2025-01-10T08:00:00Z\",\"pages\":[{\"number\":1,\"elements\":[]}]}"
+        "text": "{\"version\":\"0.1\",\"presentationType\":\"precise\",\"targetFormat\":\"letter\",\"pageSize\":{\"width\":\"8.5in\",\"height\":\"11in\"},\"contentHash\":\"sha256:c4e1d4fa08b3157bfcb5732b50c5e216d60251ec944a539a59fb26e3551f0702\",\"generatedAt\":\"2025-01-10T08:00:00Z\",\"pages\":[{\"number\":1,\"elements\":[]}]}"
       }
     ]
   },

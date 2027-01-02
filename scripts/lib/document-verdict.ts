@@ -153,6 +153,7 @@ export const CODE = {
   PRESENTATION_HASH_MISMATCH: 'CDX-E-PRESENTATION-HASH-MISMATCH',
   PRESENTATION_UNDECLARED: 'CDX-E-PRESENTATION-UNDECLARED',
   PRESENTATION_TYPE_MISMATCH: 'CDX-E-PRESENTATION-TYPE-MISMATCH',
+  PRESENTATION_STALE: 'CDX-E-PRESENTATION-STALE',
   ACCESS_CONTROL_HASH_MISMATCH: 'CDX-E-ACCESS-CONTROL-HASH-MISMATCH',
   MANIFEST_LINEAGE_MALFORMED: 'CDX-E-MANIFEST-LINEAGE-MALFORMED',
   CONFIG_PART_MISSING: 'CDX-E-CONFIG-PART-MISSING',
@@ -259,7 +260,7 @@ function majorVersion(version: unknown): number | null {
 const LAYOUT_ARRAY = { paginated: 'pages', continuous: 'sections', responsive: 'breakpoints' };
 
 /** Whether a layout file has the given type and the structure of that type (Presentation Layers §13.3). */
-function isLayoutOfType(file: unknown, type: string): boolean {
+function isLayoutOfType(file: unknown, type: string): file is Record<string, unknown> {
   if (!isPlainObject(file)) return false;
   if (type === 'precise') return file.presentationType === type && Array.isArray(file.pages) && file.pages.length > 0;
   return file.type === type && Object.entries(LAYOUT_ARRAY).every(([owner, member]) => (owner === type ? Array.isArray(file[member]) : file[member] === undefined));
@@ -874,8 +875,11 @@ export function documentVerdict(bytes: Buffer, archive: ArchiveResult, support: 
           if (!(err instanceof CanonicalizationError)) throw err;
         }
       }
-      if (typeof entry.type === 'string' && PRESENTATION_TYPES.has(entry.type) && !isLayoutOfType(part.value, entry.type)) {
-        add(CODE.PRESENTATION_TYPE_MISMATCH);
+      if (typeof entry.type === 'string' && PRESENTATION_TYPES.has(entry.type)) {
+        if (!isLayoutOfType(part.value, entry.type)) add(CODE.PRESENTATION_TYPE_MISMATCH);
+        else if (entry.type === 'precise' && isLocked(manifest.state) && (!isValidContentHash(part.value.contentHash) || part.value.contentHash !== manifest.id)) {
+          add(CODE.PRESENTATION_STALE);
+        }
       }
       if (contentIds !== null) {
         for (const f of resolvePresentationReferences(part.value, contentIds, entry.path)) add(f.code);

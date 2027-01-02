@@ -272,7 +272,7 @@
           "description": "Whether this is the default presentation"
         },
         "contentHash": {
-          "description": "Content hash when presentation was generated",
+          "description": "Document ID for which the presentation was generated",
           "$ref": "https://cdx.dev/schemas/anchor.schema.json#/$defs/contentHash"
         },
         "generated": {

@@ -10,8 +10,9 @@
  *   those bytes, so a transform or serializer bug is caught, not snapshotted.
  *
  * Part 2 — Example corpus: recomputes every example's document id from its
- *   parts and asserts it equals the frozen `manifest.id`, and that any
- *   `signatures.json` `documentId` binds to it. This closes the document-id
+ *   parts and asserts it equals the frozen `manifest.id`, that a precise
+ *   layout was generated for it, and that any `signatures.json` `documentId`
+ *   binds to it. This closes the document-id
  *   verification that validate-examples.ts intentionally leaves out of scope.
  */
 
@@ -123,6 +124,16 @@ for (const name of fs.readdirSync(examplesDir, { withFileTypes: true }).filter((
     fail(`${name} — document id mismatch`);
     console.log(`      manifest ${manifest.id}`);
     console.log(`      computed ${id}`);
+    continue;
+  }
+  try {
+    for (const entry of manifest.presentation ?? []) {
+      if (entry.type !== 'precise') continue;
+      const layout = JSON.parse(fs.readFileSync(path.join(dir, entry.path), 'utf8'));
+      if (layout.contentHash !== id) throw new Error(`${entry.path} was not generated for this document ID (Presentation Layers §12.6)`);
+    }
+  } catch (err) {
+    fail(`${name} — ${err instanceof Error ? err.message : String(err)}`);
     continue;
   }
   console.log(`  ✓ ${name}`);

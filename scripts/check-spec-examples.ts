@@ -336,7 +336,7 @@ function main(): void {
     selfTestFailures.push('precise-layout missing required pageSize/contentHash/generatedAt/pages ACCEPTED (validation has no teeth)');
   }
   const presentationValidate = getValidator('presentation.schema.json');
-  if (presentationValidate({ version: '0.1', type: 'continuous', defaults: {}, styles: { heading1: { fontWeight: '700' } } })) {
+  if (presentationValidate({ version: '0.1', type: 'continuous', defaults: {}, styles: { heading1: { fontWeight: '700' } }, sections: [] })) {
     selfTestFailures.push('presentation with a string fontWeight ACCEPTED (validation has no teeth)');
   }
 

@@ -2950,9 +2950,9 @@ _LAYOUT_STRUCTURE = {"paginated": ("type", "pages"), "continuous": ("type", "sec
                      "responsive": ("type", "breakpoints"), "precise": ("presentationType", "pages")}
 
 
-def presentation_type_mismatch(data, cd):
-    """A stored file that an entry of `presentation` names and that is not a layout of the entry's type
-    (Presentation Layers section 13.3). A file that is not JSON, or that repeats a key, has its own row."""
+def _declared_layouts(data, cd):
+    """(type, value of the file) for each entry of `presentation` with a type that section 4.7 lists and a file
+    that can be read. A file that is not JSON, or that repeats a key, has its own row."""
     cdm = cd_map(cd)
     for entry in _presentation_entries(data, cd):
         kind, path = entry.get("type"), entry.get("path")
@@ -2962,17 +2962,33 @@ def presentation_type_mismatch(data, cd):
         if text is None or has_duplicate_key(text):
             continue
         try:
-            layout = _loads(text)
+            yield kind, _loads(text)
         except json.JSONDecodeError:
             continue
-        names_type, holds = _LAYOUT_STRUCTURE[kind]
-        if not isinstance(layout, dict) or layout.get(names_type) != kind or not isinstance(layout.get(holds), list):
-            return True
-        if kind == "precise" and not layout[holds]:
-            return True
-        if kind != "precise" and {"pages", "sections", "breakpoints"} & set(layout) != {holds}:
-            return True
-    return False
+
+
+def _is_layout(kind, layout):
+    """Whether a file is a layout of a type, with the structure of that type (Presentation Layers section 13.3)."""
+    names_type, holds = _LAYOUT_STRUCTURE[kind]
+    if not isinstance(layout, dict) or layout.get(names_type) != kind or not isinstance(layout.get(holds), list):
+        return False
+    if kind == "precise":
+        return len(layout[holds]) > 0
+    return {"pages", "sections", "breakpoints"} & set(layout) == {holds}
+
+
+def presentation_type_mismatch(data, cd):
+    """A stored file that an entry of `presentation` names and that is not a layout of the entry's type."""
+    return any(not _is_layout(kind, layout) for kind, layout in _declared_layouts(data, cd))
+
+
+def presentation_stale(data, cd):
+    """A frozen or published document that declares a precise layout whose `contentHash` is missing, is not a hash or is
+    not the `id` in the manifest (Presentation Layers section 12.6)."""
+    m = manifest_obj(data, cd) or {}
+    return m.get("state") in ("frozen", "published") and any(
+        kind == "precise" and _is_layout(kind, layout) and (not is_valid_content_hash(layout.get("contentHash")) or layout["contentHash"] != m.get("id"))
+        for kind, layout in _declared_layouts(data, cd))
 
 
 def presentation_undeclared(data, cd):
@@ -3405,6 +3421,7 @@ CONFIRMERS = {
     "CDX-E-PRESENTATION-HASH-MISMATCH": presentation_hash_mismatch,
     "CDX-E-PRESENTATION-UNDECLARED": presentation_undeclared,
     "CDX-E-PRESENTATION-TYPE-MISMATCH": presentation_type_mismatch,
+    "CDX-E-PRESENTATION-STALE": presentation_stale,
     "CDX-E-PRESENTATION-REFERENCE-DANGLING": _presentation_reference_findings,
     "CDX-E-ACCESS-CONTROL-HASH-MISMATCH": access_control_hash_mismatch,
     "CDX-E-CONFIG-PART-MISSING": config_part_missing,
@@ -3608,6 +3625,8 @@ def confirm_clean(name, data, tolerated=frozenset()):
         return "clean case access-control file does not match its declared hash"
     if presentation_type_mismatch(data, cd):
         return "clean case presentation layer is not of the type its manifest entry declares"
+    if presentation_stale(data, cd):
+        return "clean case declares a precise layout that was generated for another document ID"
     if presentation_undeclared(data, cd):
         return "clean case ships a presentation file no manifest.presentation[] entry declares"
     if _presentation_reference_findings(data, cd):
@@ -3742,9 +3761,10 @@ def _dispositions():
 # Fixtures without a failure in which a reader has, or may have, something to report, for which
 # section 5.4.2 names no disposition.
 REPORTED = {"positive-frozen-document-id-blake3", "positive-frozen-second-signature-not-valid",
-            "positive-frozen-signature-rule-order", "positive-frozen-signature-states", "positive-frozen-timestamp-unverifiable",
+            "positive-frozen-presentation-document-id-blake3", "positive-frozen-presentation-entry-unchecked", "positive-frozen-signature-rule-order", "positive-frozen-signature-states", "positive-frozen-timestamp-unverifiable",
             "positive-manifest-unchecked-members",
             "positive-manifest-unchecked-advisory-members",
+            "positive-review-presentation-stale",
             "positive-review-signature-not-valid", "positive-review-signature-without-manifest"}
 
 
@@ -3752,6 +3772,7 @@ REPORTED = {"positive-frozen-document-id-blake3", "positive-frozen-second-signat
 # recompute the document ID, and one without Ed25519 cannot decode the key.
 STATE_DEPENDS = {
     ("positive-frozen-document-id-blake3", "sig-1"): ("valid", "unknown"),
+    ("positive-frozen-presentation-document-id-blake3", "sig-1"): ("valid", "unknown"),
     ("integrity-error-signature-key-type", "sig-1"): ("invalid", "unknown"),
     ("integrity-error-signature-did-jwk-key-type", "sig-1"): ("invalid", "unknown"),
 }
@@ -4003,6 +4024,8 @@ CLEAN_GUARD_CASES = (
      "an access-control file whose bytes do not match its declared hash"),
     ("warn-presentation-type-differs", "presentation layer is not of the type its manifest entry declares",
      "a presentation layer of another type than its entry says"),
+    ("integrity-error-frozen-presentation-stale", "declares a precise layout that was generated for another document ID",
+     "a precise layout of a frozen document with another `contentHash`"),
     ("warn-presentation-undeclared", "ships a presentation file no manifest.presentation[] entry declares",
      "a presentation file no manifest entry declares"),
     ("warn-presentation-reference-dangling", "presentation targets a block id the content does not define",
@@ -4318,6 +4341,14 @@ LAYOUT_TYPE_PROBES = (
     *(("continuous", text, True) for text in ("[]", "null", '"continuous"')),
     *(("continuous", text, False) for text in ("{", '{"type":"paginated","type":"paginated"}')),
     ("brochure", "{}", False),
+)
+
+# (`id` of the manifest, members of a precise layout, whether the layout is stale once the document is frozen)
+STALE_LAYOUT_PROBES = (
+    (_PROBE_HASH, {"contentHash": _PROBE_HASH}, False), (_PROBE_HASH, {}, True), (_PROBE_HASH, {"contentHash": 5}, True),
+    (_PROBE_HASH, {"contentHash": [_PROBE_HASH]}, True), (_PROBE_HASH, {"contentHash": "pending"}, True),
+    (_PROBE_HASH, {"contentHash": _OTHER_PROBE_HASH}, True), ("pending", {"contentHash": "pending"}, True),
+    (_PROBE_HASH, {"contentHash": _OTHER_PROBE_HASH, "pages": []}, False),
 )
 
 # (file, the text in it before which a member with a broken octet goes, the code that this gives)
@@ -5017,6 +5048,14 @@ def selftest():
                 .encode("utf-8")}, {"l.dat": text})
             if presentation_type_mismatch(data, parse_cd(data)) != differs:
                 failures.append(f"a file {text} declared as {kind} should {'' if differs else 'not '}be reported")
+        for doc_id, members, stale in STALE_LAYOUT_PROBES:
+            for state, locked in (("draft", False), ("review", False), ("frozen", True), ("published", True)):
+                layout = {**_PROBE_LAYOUT_FILES["precise"], **members}
+                data = _edited("positive-draft-minimal", {"manifest.json": lambda raw: json.dumps(
+                    {**json.loads(raw), "id": doc_id, "state": state, "presentation": [{"type": "precise", "path": "l.dat", "hash": _PROBE_HASH}]})
+                    .encode("utf-8")}, {"l.dat": json.dumps(layout)})
+                if presentation_stale(data, parse_cd(data)) != (stale and locked):
+                    failures.append(f"a layout with {json.dumps(members)} in a {state} document with the id {doc_id} gave the wrong result")
         for comments, undeclared in (("presentation/c.json", False), ("other.json", True)):
             data = _edited("positive-draft-minimal", {
                 "manifest.json": lambda raw: json.dumps({**json.loads(raw), "collaboration": {"comments": comments}}).encode("utf-8"),
