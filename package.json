@@ -18,6 +18,7 @@
     "check:manifest-projection": "npx tsx scripts/check-manifest-projection.ts",
     "check:jws-envelope": "npx tsx scripts/check-jws-envelope.ts",
     "check:trust-state": "npx tsx scripts/check-trust-state.ts",
+    "check:certificates": "npx tsx scripts/check-certificates.ts",
     "check:webauthn": "npx tsx scripts/check-webauthn.ts",
     "check:signature-set": "npx tsx scripts/check-signature-set.ts",
     "check:lineage": "npx tsx scripts/check-lineage.ts",

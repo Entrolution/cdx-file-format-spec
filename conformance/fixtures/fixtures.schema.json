@@ -160,11 +160,38 @@
         "clause": {
           "type": "string"
         },
+        "verificationTime": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+          "description": "The time of the check, for a case whose verdict depends on it: the reader works as if this were the current time. Present exactly where `requires` lists `clock:virtual`."
+        },
         "recipe": {
           "$ref": "#/$defs/recipe"
         },
         "expect": {
           "$ref": "#/$defs/expect"
+        }
+      },
+      "if": {
+        "required": [
+          "requires"
+        ],
+        "properties": {
+          "requires": {
+            "contains": {
+              "const": "clock:virtual"
+            }
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "verificationTime"
+        ]
+      },
+      "else": {
+        "properties": {
+          "verificationTime": false
         }
       }
     },

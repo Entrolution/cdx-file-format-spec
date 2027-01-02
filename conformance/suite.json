@@ -2,7 +2,7 @@
   "normative": false,
   "$comment": "NON-NORMATIVE. This is the entry-point manifest for the CDX conformance suite, a testing artifact that references the specification and never extends it. The specification (spec/) and the published schemas (schemas/) are the only normative artifacts. Where anything here appears to disagree with spec/, the specification governs.",
   "suite": "cdx-conformance",
-  "suiteVersion": "0.7.4",
+  "suiteVersion": "0.7.5",
   "specVersion": "0.1",
   "title": "CDX Conformance Suite",
   "description": "An independently-runnable suite that lets a third-party implementation check itself against the CDX specification. This manifest binds a suite version to the specification version its expectations were derived against.",
@@ -17,7 +17,7 @@
     ]
   },
   "levels": {
-    "$comment": "The adapter contract is tiered so the common case is trivial to adopt and the intrusive hooks are only required where a case actually needs them. The capabilities that an adapter declares decide which cases run (capabilities.json). A level describes the `hooks` that a group of cases needs, and an adapter reports the highest level whose shipped hooks it implements.",
+    "$comment": "The adapter contract is tiered so the common case is trivial to adopt and the intrusive hooks are only required where a case actually needs them. The capabilities that an adapter declares decide which cases run (capabilities.json). A level describes the `hooks` that a group of cases needs. An adapter reports the highest level that it runs cases of, and the capabilities that it declares say which hooks of that level it has.",
     "0": {
       "title": "Vectors",
       "summary": "Pure known-answer vectors: deterministic input in, deterministic output out. No document archive, no clock, no trust store, no network. Adoptable in a few dozen lines — load the vectors, run your function, compare.",
@@ -26,13 +26,13 @@
     },
     "1": {
       "title": "Fixtures + clock",
-      "summary": "Whole-document archive fixtures. Adds an archive reader. The `virtual-clock` hook is for cases whose verdict depends on the time of verification, such as the expiry of a certificate, and no shipped case needs it.",
+      "summary": "Whole-document archive fixtures. Adds an archive reader. The `virtual-clock` hook is for cases whose verdict depends on the time of verification, such as the expiry of a certificate. It ships as the capability `clock:virtual`: the reader works at the `verificationTime` of the case.",
       "hooks": ["archive-reader", "virtual-clock"],
-      "status": "partial"
+      "status": "shipped"
     },
     "2": {
       "title": "Trust + resolver injection",
-      "summary": "Fixtures whose verdict depends on whom the reader trusts. The `trust-store-injection` hook ships for keys, as the capability `trust:pins`: the reader pins the identifiers in trust/pins.json. Certificate trust stores and the `resolver-injection` hook, for an identifier whose key has to be fetched, are planned.",
+      "summary": "Fixtures whose verdict depends on whom the reader trusts. The `trust-store-injection` hook ships for keys, as the capability `trust:pins`, and for the certificates of signers, as the capability `trust:stores`: the reader trusts the identifiers in trust/pins.json and the certificates in trust/stores.json. Trusted certificates of timestamp services and the `resolver-injection` hook, for an identifier whose key has to be fetched, are planned.",
       "hooks": ["trust-store-injection", "resolver-injection"],
       "status": "partial"
     }
@@ -50,7 +50,7 @@
       "status": "partial",
       "location": "fixtures/",
       "schema": "fixtures/fixtures.schema.json",
-      "summary": "Whole-document archive fixtures with per-finding verdicts over the disposition lattice (IGNORE < WARNING < INTEGRITY-ERROR < REJECT). The container layer needs the `archive-reader` hook. The document layer covers strict-JSON part loading, the manifest, version and extension REJECTs, the dispositions of State Machine section 5.4.2 in draft and review documents and in frozen and published ones, content-part validity (the root envelope, the stored-byte NFC and well-formed-Unicode invariants, and anchor position validity), and the state of each signature under a `did:key` or `did:jwk`."
+      "summary": "Whole-document archive fixtures with per-finding verdicts over the disposition lattice (IGNORE < WARNING < INTEGRITY-ERROR < REJECT). The container layer needs the `archive-reader` hook. The document layer covers strict-JSON part loading, the manifest, version and extension REJECTs, the dispositions of State Machine section 5.4.2 in draft and review documents and in frozen and published ones, content-part validity (the root envelope, the stored-byte NFC and well-formed-Unicode invariants, and anchor position validity), and the state of each signature under a `did:key`, a `did:jwk` or a certificate."
     }
   },
   "artifacts": {
@@ -63,7 +63,9 @@
     "errorVocabularySchema": "errors.schema.json",
     "reportSchema": "report.schema.json",
     "trustedKeys": "trust/pins.json",
-    "trustedKeysSchema": "trust/pins.schema.json"
+    "trustedKeysSchema": "trust/pins.schema.json",
+    "trustedCertificates": "trust/stores.json",
+    "trustedCertificatesSchema": "trust/stores.schema.json"
   },
   "referenceAdapter": {
     "$comment": "This repository's own adapter, which wraps its reference libraries and is the subject of the check:conformance gate. It is repo-internal test infrastructure, not a redistributable artifact — a third-party implementation writes its own adapter (see ADAPTER.md).",

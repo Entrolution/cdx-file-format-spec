@@ -1,0 +1,53 @@
+{
+  "description": "The path ends at an authority in the trust store that is not a root. The root above it, in `ltv.certificates`, is not in the trust store and does not count. Nothing shows whether the certificate of the signer was revoked.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document",
+    "ext:security",
+    "cred:x509",
+    "trust:stores",
+    "clock:virtual"
+  ],
+  "clause": "Security Extension sections 3.9, 7.4",
+  "verificationTime": "2025-06-01T00:00:00Z",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"sha256:c4e1d4fa08b3157bfcb5732b50c5e216d60251ec944a539a59fb26e3551f0702\",\"state\":\"frozen\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-15T10:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:5d69e5acc01e8b76df35531f9199eda7f594a972eec7d5718071842062fb39cc\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"security\":{\"signatures\":\"security/signatures.json\"},\"extensions\":[{\"id\":\"cdx.security\",\"version\":\"0.1\",\"required\":true}]}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Signed Document\",\"creator\":\"A. Author\"}}"
+      },
+      {
+        "name": "security/signatures.json",
+        "text": "{\"version\":\"0.1\",\"documentId\":\"sha256:c4e1d4fa08b3157bfcb5732b50c5e216d60251ec944a539a59fb26e3551f0702\",\"signatures\":[{\"id\":\"sig-1\",\"protected\":\"eyJhbGciOiJFUzI1NiIsImI2NCI6ZmFsc2UsImNyaXQiOlsiYjY0Il0sIng1YyI6WyJNSUlCeWpDQ0FXK2dBd0lCQWdJQkZqQUtCZ2dxaGtqT1BRUURBakEwTVRJd01BWURWUVFERENsRFJGZ2dWR1Z6ZENCTWFYTjBaV1FnU1c1MFpYSnRaV1JwWVhSbE9pQnVaWFpsY2lCMGNuVnpkREFlRncweU5EQXhNREV3TURBd01EQmFGdzB5TnpBeE1ERXdNREF3TURCYU1ERXhMekF0QmdOVkJBTU1Ka05FV0NCVVpYTjBJRlZ1WkdWeUlGUm9aU0JNYVhOMFpXUTZJRzVsZG1WeUlIUnlkWE4wTUZrd0V3WUhLb1pJemowQ0FRWUlLb1pJemowREFRY0RRZ0FFbXJZcG9LblFyREZ6NTc3amhKWGwvZXYwRy9RR0w1Um81amNwL3B5Mks2aDlFZ2VrQzNzd3B3ZTdkUmFuZHQ5aTJoR2RwMnBIcitvVCtGaVVTN2dQMzZOMU1ITXdEQVlEVlIwVEFRSC9CQUl3QURBT0JnTlZIUThCQWY4RUJBTUNCNEF3RXdZRFZSMGxCQXd3Q2dZSUt3WUJCUVVIQXlRd0hRWURWUjBPQkJZRUZOZ25lMGZpSzUzZ3Z4OXNSZExZbVF2RG1nS2lNQjhHQTFVZEl3UVlNQmFBRkI3bWRQeHg3Vk9leU9wM0UzOWx5MnNJRDJyQU1Bb0dDQ3FHU000OUJBTUNBMGtBTUVZQ0lRQzhnSjNMV0t2U2NqNkFPTWNrTy9NSGM5M2hCOUZrZWRqN044TjVUZjYzc1FJaEFNRmJCRmZaOHVuWEZ0N2pxdStxc2tKbUlxUnArTzVibUhaWVZQTENIUDAzIl0sIng1dCNTMjU2Ijoic3RrZzhKa2s5RmhabUo1OGxOUDlDZVNyZFRaQWJDeHZ0S3dycmFpUWJvOCIsInNpZ1QiOiIyMDI1LTAxLTE1VDEwOjAwOjAwWiJ9\",\"signature\":\"64s0TiKdiUNIhoEKUO9fMBOfjO8qN5qeHW1Sfnb81HsV9oVSDT8r_wUjNfZAvy7nvjPE6hvrTg5Rz5ZLs_3T4w\",\"scope\":{\"documentId\":\"sha256:c4e1d4fa08b3157bfcb5732b50c5e216d60251ec944a539a59fb26e3551f0702\",\"manifest\":{\"cdx\":\"0.1\",\"content\":{\"hash\":\"sha256:5d69e5acc01e8b76df35531f9199eda7f594a972eec7d5718071842062fb39cc\",\"path\":\"content/document.json\"},\"extensions\":[{\"id\":\"cdx.security\",\"required\":true,\"version\":\"0.1\"}],\"state\":\"frozen\"}},\"ltv\":{\"certificates\":[\"MIIBqDCCAU6gAwIBAgIBATAKBggqhkjOPQQDAjArMSkwJwYDVQQDDCBDRFggVGVzdCBPdGhlciBSb290OiBuZXZlciB0cnVzdDAeFw0yMDAxMDEwMDAwMDBaFw00NTAxMDEwMDAwMDBaMCsxKTAnBgNVBAMMIENEWCBUZXN0IE90aGVyIFJvb3Q6IG5ldmVyIHRydXN0MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE1VJa8ONC5N5pQ9wa9AiExiFikK2sWL0MSzqnIapY7CG7KO3f7wNBPgeYIms2ZilwpgBx9hPi4Ggj0lG8Jdjv0qNjMGEwDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwHQYDVR0OBBYEFHPk1yjTYxyiiQF5yzJ9D/ejouV4MB8GA1UdIwQYMBaAFHPk1yjTYxyiiQF5yzJ9D/ejouV4MAoGCCqGSM49BAMCA0gAMEUCIQC+zIGIgYL5kUzHoQtbZQ3+CkEQsfSYPyjdFhFMUwFNUQIgLV/kWqnuwBf93ZNZYeDeVjwq2MD1YWZU8FCYoAuQ7HQ=\"]}}]}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "INTEGRITY-ERROR",
+      "atMost": "REJECT"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-SIGNATURE-NONE-VALID",
+        "atLeast": "INTEGRITY-ERROR",
+        "atMost": "REJECT"
+      }
+    ],
+    "signatures": [
+      {
+        "id": "sig-1",
+        "state": "unknown"
+      }
+    ]
+  }
+}

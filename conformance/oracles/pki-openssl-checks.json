@@ -1,0 +1,237 @@
+{
+  "normative": false,
+  "$comment": "What `openssl verify` says about the certificates of each certificate fixture, for the trust store of the suite and the time of the case. OpenSSL does not look for proof of revocation, and it does not check the signature of the document. `openssl` is written by hand. scripts/check-certificates.ts explains `digest`, and records it after it asked OpenSSL.",
+  "checks": [
+    {
+      "fixture": "positive-frozen-signer-certificate-trusted",
+      "openssl": "OK",
+      "digest": "sha256:9b4c352eb5bf195c3b1f9c24b8ea4fbc37085a4a1db0537df72e1259dd7e26dc"
+    },
+    {
+      "fixture": "reject-frozen-signer-certificate-trusted-expired",
+      "openssl": "certificate has expired",
+      "digest": "sha256:5d83552cd09eaa2bb5a11d12718c840d07514696448c942c5b3f47307cd5d2dd"
+    },
+    {
+      "fixture": "warn-frozen-signer-certificate-trusted",
+      "openssl": "OK",
+      "digest": "sha256:9b4c352eb5bf195c3b1f9c24b8ea4fbc37085a4a1db0537df72e1259dd7e26dc"
+    },
+    {
+      "fixture": "integrity-error-signer-certificate-expired",
+      "openssl": "certificate has expired",
+      "digest": "sha256:5d83552cd09eaa2bb5a11d12718c840d07514696448c942c5b3f47307cd5d2dd"
+    },
+    {
+      "fixture": "positive-review-signer-certificate-expired",
+      "openssl": "certificate has expired",
+      "digest": "sha256:5d83552cd09eaa2bb5a11d12718c840d07514696448c942c5b3f47307cd5d2dd"
+    },
+    {
+      "fixture": "positive-frozen-signer-certificate-trusted-below-untrusted-root",
+      "openssl": "OK",
+      "digest": "sha256:9c76847a6e4204287749730f944924f79812758f19ebb81b696833600b3f07f6"
+    },
+    {
+      "fixture": "warn-frozen-signer-certificate-trusted-critical-extension",
+      "openssl": "unhandled critical extension",
+      "note": "OpenSSL also checks the critical extensions of an anchor.",
+      "digest": "sha256:520d0e6874621cad2c3b3229a4b6523e276555ae84f1de8c61092b2841528c77"
+    },
+    {
+      "fixture": "integrity-error-signer-certificate-not-yet-valid",
+      "openssl": "certificate is not yet valid or the system clock is incorrect",
+      "digest": "sha256:358bbc55f6d450c47646b1f002c9d8da16d2ad6684c77a2ceee03ccfbc942103"
+    },
+    {
+      "fixture": "warn-frozen-signer-certificate-valid-later",
+      "openssl": "OK",
+      "digest": "sha256:1ef1d6c2eced182054770e76742a99815ddcdd6f1de0bc5dc6c14e147239417e"
+    },
+    {
+      "fixture": "integrity-error-signer-certificate-fingerprint",
+      "openssl": "OK",
+      "digest": "sha256:9b4c352eb5bf195c3b1f9c24b8ea4fbc37085a4a1db0537df72e1259dd7e26dc"
+    },
+    {
+      "fixture": "integrity-error-signature-certificate-altered",
+      "openssl": "OK",
+      "digest": "sha256:9b4c352eb5bf195c3b1f9c24b8ea4fbc37085a4a1db0537df72e1259dd7e26dc"
+    },
+    {
+      "fixture": "integrity-error-signature-certificate-key-type",
+      "openssl": "OK",
+      "digest": "sha256:ccf6d90d8cbf055868c4a40bcd54879c706ca1ff48c9aa5ed06ba6828cfd705b"
+    },
+    {
+      "fixture": "integrity-error-signer-certificate-self-signed",
+      "openssl": "self-signed certificate",
+      "digest": "sha256:5b31654650521a2b4a926b464a9512502713225ac0a51c63ea59b40d49c25508"
+    },
+    {
+      "fixture": "integrity-error-signer-certificate-self-signed-expired",
+      "openssl": "self-signed certificate",
+      "digest": "sha256:b84554a7b599a5b14524d5be28b9def39707c88f142457f4b24da706680ef545"
+    },
+    {
+      "fixture": "integrity-error-signer-certificate-untrusted-root",
+      "openssl": "self-signed certificate in certificate chain",
+      "digest": "sha256:3277589f1cd35e5e22ccac0af501bedf6d4f9e43110fa4c736dd1c342c75caf3"
+    },
+    {
+      "fixture": "integrity-error-signer-certificate-issuers-in-ltv",
+      "openssl": "self-signed certificate in certificate chain",
+      "digest": "sha256:3277589f1cd35e5e22ccac0af501bedf6d4f9e43110fa4c736dd1c342c75caf3"
+    },
+    {
+      "fixture": "integrity-error-signer-certificate-issued-by-signer",
+      "openssl": "invalid CA certificate",
+      "digest": "sha256:dd159a5ab24830e4d8f08329b75b35b0c2b010112ed8acdf9f037a164356d2a5"
+    },
+    {
+      "fixture": "integrity-error-signer-certificate-issued-by-signer-below-root",
+      "openssl": "invalid CA certificate",
+      "digest": "sha256:475838f1aefaf8b63af51d392044253958f13cbc004d8a88306fd692615a53b5"
+    },
+    {
+      "fixture": "integrity-error-signer-certificate-issuer-no-authority",
+      "openssl": "invalid CA certificate",
+      "digest": "sha256:b087f55eb437a1770ea00aa59ff352f3edf61360c3e5b078cce7b249c815dae5"
+    },
+    {
+      "fixture": "integrity-error-signer-certificate-issuer-key-usage",
+      "openssl": "invalid CA certificate",
+      "digest": "sha256:d4e0a12939e5d177e07c339e1eb6694ba9589a82f74685825c28081ecda61b9e"
+    },
+    {
+      "fixture": "integrity-error-signer-certificate-signature-of-issuer",
+      "openssl": "certificate signature failure",
+      "digest": "sha256:13f77e5e968cd43f6b29b22f5e0168a225ad53f081848cd000b840e6b1b2c5c1"
+    },
+    {
+      "fixture": "integrity-error-signer-certificate-signature-of-root",
+      "openssl": "certificate signature failure",
+      "digest": "sha256:a0a3616778bf822639e44827add89ec41dc25b94d66f9a109824c9a9cdb6709f"
+    },
+    {
+      "fixture": "integrity-error-signer-certificate-copy-of-trusted",
+      "openssl": "self-signed certificate in certificate chain",
+      "digest": "sha256:1e437053f59358b11309336fa7a0704aa9285e23797cf4fe65ec356bff011ee7"
+    },
+    {
+      "fixture": "integrity-error-signer-certificate-self-issued",
+      "openssl": "unable to get local issuer certificate",
+      "note": "OpenSSL looks for the issuer of every certificate that is not self-signed.",
+      "digest": "sha256:d9cbafe7f1d7364f016edafa8f8da9ae35f4aa3cb52153b32f8f9ab3491f9388"
+    },
+    {
+      "fixture": "integrity-error-signer-certificate-issuer-critical-extension",
+      "openssl": "unhandled critical extension",
+      "digest": "sha256:1dc3dd9029d3a749ff963c767facfd78d866836e28e97b3fb7b1bf58b537a783"
+    },
+    {
+      "fixture": "integrity-error-signer-certificate-version-1-root",
+      "openssl": "invalid CA certificate",
+      "digest": "sha256:f67985e46850e0f0eb65250ddd9ae28fdce88ff691d3c0c8316751bde3ae87ce"
+    },
+    {
+      "fixture": "integrity-error-signer-certificate-path-length",
+      "openssl": "path length constraint exceeded",
+      "digest": "sha256:ed186f3f947b9de7c03d786e34be15a1fd9e197b0c49b37084ca2771df72135a"
+    },
+    {
+      "fixture": "integrity-error-signer-certificate-path-length-of-anchor",
+      "openssl": "path length constraint exceeded",
+      "digest": "sha256:5fce3c1bf1548c3989e0b0aff96b8f27646ba2f95a4a8deb09b65e283efef590"
+    },
+    {
+      "fixture": "integrity-error-signer-certificate-names-of-anchor",
+      "openssl": "permitted subtree violation",
+      "digest": "sha256:61e4d1c9f261fa534bb12a3e3ebb349143ceadbdf18b46e84edc99d1cfd4cb27"
+    },
+    {
+      "fixture": "integrity-error-signer-certificate-untrusted-issuer-not-yet-valid",
+      "openssl": "self-signed certificate in certificate chain",
+      "digest": "sha256:45c7c26dc4129ec58cd5f5b549e577ab703a6b217a20e9a5710e6ef26add61b0"
+    },
+    {
+      "fixture": "integrity-error-signer-certificate-revocation-unknown",
+      "openssl": "OK",
+      "digest": "sha256:570ee1b1fc284755a51f9efdd06ebf95b58349cddcb619b55eed163ce994c964"
+    },
+    {
+      "fixture": "integrity-error-signer-certificate-revocation-unknown-expired",
+      "openssl": "certificate has expired",
+      "digest": "sha256:75246fda5af43b7b771c2ba0fb9e3d1cac8444b2cf79eac4c78784a0ccdddd52"
+    },
+    {
+      "fixture": "integrity-error-signer-certificate-below-trusted-authority",
+      "openssl": "OK",
+      "digest": "sha256:86e59c3b62bbafc6688751d802ccb4827387e6a9c638b57625d647b7463a703b"
+    },
+    {
+      "fixture": "integrity-error-signer-certificate-issuer-not-yet-valid",
+      "openssl": "certificate is not yet valid or the system clock is incorrect",
+      "digest": "sha256:a174128bf012c5d3aa7f74c862fb21800c4c6c40c56d3215c779f1ab262f73db"
+    },
+    {
+      "fixture": "integrity-error-signer-certificate-anchor-not-yet-valid",
+      "openssl": "certificate is not yet valid or the system clock is incorrect",
+      "note": "OpenSSL also checks the dates of an anchor.",
+      "digest": "sha256:2e84b3d4e0206ab4be01c0fedcc0cc9d3f9234c243b4c695fa57c210b3a2bf65"
+    },
+    {
+      "fixture": "integrity-error-signer-certificate-anchor-critical-extension",
+      "openssl": "unhandled critical extension",
+      "note": "OpenSSL also checks the critical extensions of an anchor.",
+      "digest": "sha256:a786bffd9a65b2f6af754bb11f22bb6b3e7bd29b9614b75a22e4f3e7ac53a55d"
+    },
+    {
+      "fixture": "integrity-error-signer-certificate-allowed-name",
+      "openssl": "OK",
+      "digest": "sha256:b537086c134cb3ce173a93039431e7c1a8530441234f5ae15a02e8b7ad7f1254"
+    },
+    {
+      "fixture": "integrity-error-signer-certificate-issuer-missing",
+      "openssl": "unable to get local issuer certificate",
+      "digest": "sha256:459deff3c95c0e1b3db545365ee4ebea3d3170bc4752617ba063754ed440447a"
+    },
+    {
+      "fixture": "integrity-error-signer-certificate-two-paths",
+      "openssl": "self-signed certificate in certificate chain",
+      "note": "With the certificates in this order, OpenSSL follows the path to the root that is not trusted.",
+      "digest": "sha256:ea119fa83815ae6571acf5848a167d0d95992833e15b2805a3c0f602038931d0"
+    },
+    {
+      "fixture": "integrity-error-signer-certificate-unreadable",
+      "openssl": "unreadable",
+      "digest": "sha256:1d89c3c27db4b5e6e9871b4d9697c6e1d1acbcb730e8fe0b6bf886891fede821"
+    },
+    {
+      "fixture": "integrity-error-signer-certificate-not-yet-valid-untrusted",
+      "openssl": "self-signed certificate in certificate chain",
+      "digest": "sha256:675aa34f050368b490ca9f40c6f4f6151e0ae0e7180396018580306440c557aa"
+    },
+    {
+      "fixture": "integrity-error-signer-certificate-not-yet-valid-issuer-missing",
+      "openssl": "unable to get local issuer certificate",
+      "note": "OpenSSL checks dates after it has a path.",
+      "digest": "sha256:56692dd145abb6c9b7e9ffb1813de572e44f52a937ba292fa7ece4a226abdb1f"
+    },
+    {
+      "fixture": "positive-frozen-second-signature-certificate-unknown",
+      "openssl": "OK",
+      "digest": "sha256:570ee1b1fc284755a51f9efdd06ebf95b58349cddcb619b55eed163ce994c964"
+    },
+    {
+      "fixture": "reject-frozen-required-signer-certificate-other",
+      "openssl": "OK",
+      "digest": "sha256:9b4c352eb5bf195c3b1f9c24b8ea4fbc37085a4a1db0537df72e1259dd7e26dc"
+    },
+    {
+      "fixture": "reject-frozen-required-signer-certificate-unknown",
+      "openssl": "OK",
+      "digest": "sha256:570ee1b1fc284755a51f9efdd06ebf95b58349cddcb619b55eed163ce994c964"
+    }
+  ]
+}

@@ -111,6 +111,9 @@ jobs:
       - name: Check trust state
         run: npm run check:trust-state
 
+      - name: Check certificates
+        run: npm run check:certificates
+
       - name: Check WebAuthn
         run: npm run check:webauthn
 

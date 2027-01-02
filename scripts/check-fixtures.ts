@@ -23,10 +23,12 @@
  *      malformation is actually present in the committed bytes.
  *   8. Independent document oracle: document_oracle.py does the same for the part layer,
  *      and its selftest proves its clean-case guards refuse what they check for.
- *   9. Trusted keys: trust/pins.json lists the test keys that the suite means to trust.
- *  10. Capability scoping: a fixture whose expectation the reader misses without an extension, or
- *      without the trusted keys, requires that capability, so an adapter that does not declare it
- *      skips the case. The same holds for the DID method of each signature with an expected state.
+ *   9. Trusted keys and certificates: trust/pins.json and trust/stores.json list what the suite
+ *      means to trust.
+ *  10. Capability scoping: a fixture whose expectation the reader misses without an extension,
+ *      without the trusted keys or certificates, without support for certificates, or at another
+ *      time requires that capability, so an adapter that does not declare it skips the case. The
+ *      same holds for the kind of credential of each signature with an expected state.
  *
  * Plus one unnumbered check between 3 and 4: every authored disposition interval is
  * well-formed (atLeast <= atMost), which the case schema does not constrain.
@@ -41,15 +43,16 @@ import { createAjv } from './lib/ajv-utils.js';
 import { FIXTURE_CORPUS, caseJson } from './lib/fixture-corpus.js';
 import { buildZip, entryBytes } from './lib/zip-writer.js';
 import { readArchive, crcMatches, CODE } from './lib/zip-reader.js';
-import { CODE as DOC_CODE, documentVerdict } from './lib/document-verdict.js';
+import { CODE as DOC_CODE, documentVerdict, type ReaderSupport } from './lib/document-verdict.js';
 import { ASSET_CODE } from './lib/asset-index.js';
 import { CLASSIFIER_CODE, deriveContentVocabulary } from './lib/content-classifier.js';
 import { evaluate } from './lib/conformance-suite.js';
 import { isRegisteredCode } from './lib/error-codes.js';
 import { isWellFormedInterval } from './lib/disposition.js';
-import { loadTrustedDids } from './lib/fixtures.js';
+import { loadTrustedCertificates, loadTrustedDids, verificationTime } from './lib/fixtures.js';
 import { SIGNATURE_CODE } from './lib/signature-verdict.js';
 import { TEST_SIGNERS, didJwk } from './lib/test-keys.js';
+import { LONG, trustStoresJson } from './lib/test-pki.js';
 
 const CONF = path.join(__dirname, '..', 'conformance');
 const fixturesRoot = path.join(CONF, 'fixtures');
@@ -405,8 +408,8 @@ try {
   fail(`document_oracle.py check failed${e.message ? `: ${e.message}` : ''}`);
 }
 
-// 9. The keys that the suite trusts.
-console.log('\nTrusted test keys:');
+// 9. The keys and certificates that the suite trusts.
+console.log('\nTrusted test keys and certificates:');
 {
   const pins = JSON.parse(fs.readFileSync(path.join(CONF, 'trust', 'pins.json'), 'utf8')) as { trustedDids: string[] };
   const validatePins = createAjv().compile(JSON.parse(fs.readFileSync(path.join(CONF, 'trust', 'pins.schema.json'), 'utf8')));
@@ -415,6 +418,12 @@ console.log('\nTrusted test keys:');
   if (!validatePins(pins)) fail(`trust/pins.json fails pins.schema.json: ${JSON.stringify(validatePins.errors)}`);
   else if (jcsOf(pins.trustedDids) !== jcsOf(expected)) fail(`trust/pins.json must list exactly: ${expected.join(', ')}`);
   else ok(`trust/pins.json lists the ${expected.length} identifiers of the trusted test keys`);
+
+  const stores = fs.readFileSync(path.join(CONF, 'trust', 'stores.json'), 'utf8');
+  const validateStores = createAjv().compile(JSON.parse(fs.readFileSync(path.join(CONF, 'trust', 'stores.schema.json'), 'utf8')));
+  if (!validateStores(JSON.parse(stores))) fail(`trust/stores.json fails stores.schema.json: ${JSON.stringify(validateStores.errors)}`);
+  else if (stores !== trustStoresJson()) fail('trust/stores.json is not what test-pki.ts makes — run: npm run build:fixtures');
+  else ok(`trust/stores.json lists the ${loadTrustedCertificates(CONF).length} trusted test certificates`);
 }
 
 // 10. Capability scoping.
@@ -422,28 +431,28 @@ console.log('\nCapability scoping:');
 {
   const vocabulary = deriveContentVocabulary();
   const extensions = [...new Set(['cdx.security', ...[...vocabulary.extensionBlocks.values(), ...vocabulary.extensionMarks.values()].map((t) => t.extension)])].sort();
-  const trustedDids = loadTrustedDids(CONF);
+  const supporting = (supported: string[]): Pick<ReaderSupport, 'extensions'> => ({ extensions: new Map(supported.map((e) => [e, 0] as const)) });
+  const everything = { major: 0, minor: 1, ...supporting(extensions), trustedDids: loadTrustedDids(CONF), trustedCertificates: loadTrustedCertificates(CONF) };
   const cases = FIXTURE_CORPUS.filter((c) => c.layer === 'document');
-  const read = (c: (typeof cases)[number], supported: string[], trusted: ReadonlySet<string>): ReturnType<typeof documentVerdict> => {
+  const read = (c: (typeof cases)[number], changed: Partial<ReaderSupport>): ReturnType<typeof documentVerdict> => {
     const bytes = buildZip(c.recipe);
-    const support = { major: 0, minor: 1, extensions: new Map(supported.map((e) => [e, 0] as const)), trustedDids: trusted };
-    return documentVerdict(bytes, readArchive(bytes), support, vocabulary);
+    return documentVerdict(bytes, readArchive(bytes), { ...everything, time: verificationTime(c), ...changed }, vocabulary);
   };
-  /** Why a reader with this support misses a fixture's expectation, or null. */
-  const miss = (c: (typeof cases)[number], supported: string[], trusted: ReadonlySet<string>): string | null => {
-    const values = read(c, supported, trusted) as unknown as Record<string, unknown>;
+  /** Why a reader with everything but what is `changed` misses a fixture's expectation, or null. */
+  const miss = (c: (typeof cases)[number], changed: Partial<ReaderSupport> = {}): string | null => {
+    const values = read(c, changed) as unknown as Record<string, unknown>;
     const report = { capabilities: ['core'], results: [{ kind: c.layer, name: c.name, outcome: 'value', values }] };
     const [verdict] = evaluate([{ kind: c.layer, vectors: [{ name: c.name, expect: c.expect }] }] as never, report as never).cases;
     return verdict.status === 'pass' ? null : (verdict.detail ?? verdict.status);
   };
   const met = cases.filter((c) => {
-    const why = miss(c, extensions, trustedDids);
+    const why = miss(c);
     if (why !== null) fail(`${c.name} fails with every capability supported: ${why}`);
     return why === null;
   });
   // The comparator lets a reader leave findings out where a case expects a finding at REJECT.
   const incomplete = met.filter((c) => {
-    const reported = new Set(read(c, extensions, trustedDids).findings.map((f) => f.code));
+    const reported = new Set(read(c, {}).findings.map((f) => f.code));
     return c.expect.findings.some((f) => !reported.has(f.code));
   });
   const unread = FIXTURE_CORPUS.filter(({ layer, expect: { findings } }) =>
@@ -453,8 +462,11 @@ console.log('\nCapability scoping:');
   else ok('the reference reader reports every finding that a case lists');
   const lacking: Array<[string, (c: (typeof cases)[number]) => string | null]> = [
     ...extensions.map((extension): (typeof lacking)[number] =>
-      [`ext:${extension.slice('cdx.'.length)}`, (c) => miss(c, extensions.filter((e) => e !== extension), trustedDids)]),
-    ['trust:pins', (c) => miss(c, extensions, new Set())],
+      [`ext:${extension.slice('cdx.'.length)}`, (c) => miss(c, supporting(extensions.filter((e) => e !== extension)))]),
+    ['trust:pins', (c) => miss(c, { trustedDids: new Set() })],
+    ['trust:stores', (c) => miss(c, { trustedCertificates: [] })],
+    ['cred:x509', (c) => miss(c, { trustedCertificates: undefined })],
+    ['clock:virtual', (c) => miss(c, { time: Date.parse(LONG.from) - 1 }) ?? miss(c, { time: Date.parse(LONG.to) + 1 })],
   ];
   for (const [capability, missWithout] of lacking) {
     const missed = met.filter((c) => missWithout(c) !== null);
@@ -473,16 +485,16 @@ console.log('\nCapability scoping:');
   // What a signature needs from a reader is in its header, which the support above does not cover.
   const signatureProblems = ({ name, recipe, requires = [], expect }: (typeof cases)[number]): string[] => {
     const problems: string[] = [];
-    if ((requires.includes('trust:pins') && !refusedUnchecked.includes(name)) !== (expect.signatures !== undefined)) {
-      problems.push('must expect a state for each signature exactly where it requires trust:pins and is not refused before that');
+    if ((requires.some((r) => r.startsWith('trust:')) && !refusedUnchecked.includes(name)) !== (expect.signatures !== undefined)) {
+      problems.push('must expect a state for each signature exactly where it requires trusted keys or certificates and is not refused before that');
     }
     if (expect.signatures === undefined || expect.signatures.length === 0) return problems;
     const file = recipe.entries.find((e) => e.name === 'security/signatures.json')?.text ?? '{}';
     for (const entry of (JSON.parse(file) as { signatures: Array<{ protected: string }> }).signatures) {
       // A header that no reader accepts names its key all the same.
       const { kid } = JSON.parse(Buffer.from(entry.protected, 'base64url').toString('utf8')) as { kid?: unknown };
-      const method = String(kid).split(':', 2).join(':');
-      if (!requires.includes(method)) problems.push(`has a signature under a ${method} and does not require it`);
+      const needed = kid === undefined ? ['cred:x509', 'trust:stores', 'clock:virtual'] : [String(kid).split(':', 2).join(':')];
+      for (const capability of needed) if (!requires.includes(capability)) problems.push(`has a signature that needs ${capability} and does not require it`);
     }
     return problems;
   };
@@ -490,10 +502,11 @@ console.log('\nCapability scoping:');
   const signed = cases.filter((c) => c.expect.signatures !== undefined && c.expect.signatures.length > 0);
   const accepted = signed.flatMap((c) => [
     { ...c, expect: { ...c.expect, signatures: undefined } },
-    { ...c, requires: (c.requires ?? []).filter((r) => r !== 'trust:pins') },
-    { ...c, requires: (c.requires ?? []).filter((r) => !r.startsWith('did:')) },
+    { ...c, requires: (c.requires ?? []).filter((r) => !r.startsWith('trust:')) },
+    { ...c, requires: (c.requires ?? []).filter((r) => !r.startsWith('did:') && r !== 'cred:x509') },
+    ...(c.verificationTime === undefined ? [] : [{ ...c, requires: (c.requires ?? []).filter((r) => r !== 'clock:virtual') }]),
   ]).filter((c) => signatureProblems(c).length === 0);
-  if (signed.length > 0 && accepted.length === 0) ok(`${signed.length} fixture(s) expect a state for each signature, and require the method of its key`);
+  if (signed.length > 0 && accepted.length === 0) ok(`${signed.length} fixture(s) expect a state for each signature, and require the kind of its credential`);
   else fail(`accepted without its states or its requirements: ${accepted.map((c) => c.name).join(', ') || 'no fixture was tested'}`);
 }
 

@@ -1,0 +1,439 @@
+{
+  "normative": false,
+  "$comment": "Certificates that neither implementation here made, each as the base64 of its DER encoding. OpenSSL 4.1.0 made them. Their private keys were not kept. A `state` is the one that Security Extension section 3.8 gives a signature that verifies under `certificate`, for a reader that trusts `store` and has `others` and no proof of revocation. `path` is what the two readers of this repository find: `anchored` for a valid path, `untrusted` for a complete path that fails the path check, and `unknown` otherwise. They evaluate no limits on names or policies, and no signature algorithm but ECDSA with SHA-256. Both are written by hand. `openssl` is the first result of `openssl verify` for the same path, which does not look for such proof. Each entry of `unreadable` is a certificate with an error in it: `remove` octets go from the position `at`, and the hexadecimal `insert` comes in their place.",
+  "certificates": {
+    "root": "MIICbDCCAhKgAwIBAgIUFfkTvfHEaBwdzQni9E282cN5TE8wCgYIKoZIzj0EAwIwgZIxCzAJBgNVBAYTAlpaMUEwPwYDVQQKDDhDRFgga25vd24gYW5zd2VyczogbmV2ZXIgdHJ1c3Qgb3V0c2lkZSBvZiB0aGUgdGVzdCBzdWl0ZTExMC8GA1UECwwoQ2VydGlmaWNhdGVzIHRoYXQgd2VyZSBtYWRlIHdpdGggT3BlblNTTDENMAsGA1UEAwwEUm9vdDAgFw0yMDAxMDEwMDAwMDBaGA8yMDU1MTIzMTIzNTk1OVowgZIxCzAJBgNVBAYTAlpaMUEwPwYDVQQKDDhDRFgga25vd24gYW5zd2VyczogbmV2ZXIgdHJ1c3Qgb3V0c2lkZSBvZiB0aGUgdGVzdCBzdWl0ZTExMC8GA1UECwwoQ2VydGlmaWNhdGVzIHRoYXQgd2VyZSBtYWRlIHdpdGggT3BlblNTTDENMAsGA1UEAwwEUm9vdDBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABA8eqp1LxWi891hl7SlcxklgC0cN6YGncxgfjVtg+3KDPdIPLOtJnyGxOxdAPeOiCk1QM0EB5kPVuhPTRvHSSdKjQjBAMB0GA1UdDgQWBBRilgDd89LdQgoYBA9iV4G8ZsvJ6jAPBgNVHRMBAf8EBTADAQH/MA4GA1UdDwEB/wQEAwIBBjAKBggqhkjOPQQDAgNIADBFAiB1KKfmHv9cAMWyvnxmdTXqK53matFSoQ7Zn5FpDwzVcgIhAP0oQjnOOc8MC85p0W2LARNqEQYSECFbEHnWSgvEdEKI",
+    "otherRoot": "MIIBwjCCAWigAwIBAgIULdi2JklJvMwlODZ1uO1HGqOyQ1AwCgYIKoZIzj0EAwIwPjELMAkGA1UEBhMCWloxGjAYBgNVBAoMEUNEWCBrbm93biBhbnN3ZXJzMRMwEQYDVQQDDApPdGhlciBSb290MCAXDTIwMDEwMTAwMDAwMFoYDzIwNTUxMjMxMjM1OTU5WjA+MQswCQYDVQQGEwJaWjEaMBgGA1UECgwRQ0RYIGtub3duIGFuc3dlcnMxEzARBgNVBAMMCk90aGVyIFJvb3QwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQuJNgJ948oOVi9+nFRFfRgVhOBaiaEzoU0x7mL4g5IkBldvLm1Rdo1M/1BtIO0Y2Fl7PJwlQ99skr7zdouP+wSo0IwQDAdBgNVHQ4EFgQU35Bikj6VzWTMwK5IzQWHIADXdCEwDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAQYwCgYIKoZIzj0EAwIDSAAwRQIhAI/bc8bFZFcyE5+ZvqyVW8ifAFkEw7AYwbwAdZ1udRmIAiADolb9qK6eTOtt0nINnIMWaXWB8NVTmLuMkOI+ximDEQ==",
+    "intermediate": "MIICgDCCAiagAwIBAgIUHiqrqWpyQj1D03ohksRy/SvufIUwCgYIKoZIzj0EAwIwgZIxCzAJBgNVBAYTAlpaMUEwPwYDVQQKDDhDRFgga25vd24gYW5zd2VyczogbmV2ZXIgdHJ1c3Qgb3V0c2lkZSBvZiB0aGUgdGVzdCBzdWl0ZTExMC8GA1UECwwoQ2VydGlmaWNhdGVzIHRoYXQgd2VyZSBtYWRlIHdpdGggT3BlblNTTDENMAsGA1UEAwwEUm9vdDAgFw0yMTAxMDEwMDAwMDBaGA8yMDUwMTIzMTIzNTk1OVowQDELMAkGA1UEBhMCWloxGjAYBgNVBAoMEUNEWCBrbm93biBhbnN3ZXJzMRUwEwYDVQQDDAxJbnRlcm1lZGlhdGUwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQyClAqTbvF36XnSByXkfS25sDkxCh7WlFwgTTNwC0xMgu0KBCrhZ6TsACxb+bvEqy+VtxDmRfbh5FMrvsuwjzio4GoMIGlMBIGA1UdEwEB/wQIMAYBAf8CAQAwDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQWBBRXD2HMwSMVx7ll1HQMQo2Vwps+jTAfBgNVHSMEGDAWgBRilgDd89LdQgoYBA9iV4G8ZsvJ6jARBgNVHSAECjAIMAYGBFUdIAAwLAYDVR0fBCUwIzAhoB+gHYYbaHR0cDovL2NybC5pbnZhbGlkL3Jvb3QuY3JsMAoGCCqGSM49BAMCA0gAMEUCIQC+J07dQO54Y8kcN05Ks8oMEcX7egAdbRRYyHCWueb4vQIgWvgonVurPUE+9wtgaw1EuvDcCk2q8315ZNl5bP9LVmE=",
+    "belowLimit": "MIIByzCCAXGgAwIBAgIURkHVBt26SGwo84yvjLW7I90qplkwCgYIKoZIzj0EAwIwQDELMAkGA1UEBhMCWloxGjAYBgNVBAoMEUNEWCBrbm93biBhbnN3ZXJzMRUwEwYDVQQDDAxJbnRlcm1lZGlhdGUwIBcNMjEwMTAxMDAwMDAwWhgPMjA1MDEyMzEyMzU5NTlaMCQxIjAgBgNVBAMMGUF1dGhvcml0eSBiZWxvdyB0aGUgbGltaXQwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAATXI/mp8B+M86tMpeyk+na5T2Xjky0SuaFk9qShQZAff/3YJBWZlJ/Tcy79LZL6wiGopqPzME0pSKn0ACbWpPHMo2MwYTAPBgNVHRMBAf8EBTADAQH/MA4GA1UdDwEB/wQEAwICBDAdBgNVHQ4EFgQUvRNCLM/l5MRqecCbVdte4fPJZ44wHwYDVR0jBBgwFoAUVw9hzMEjFce5ZdR0DEKNlcKbPo0wCgYIKoZIzj0EAwIDSAAwRQIgLAtKIoUh1WLnF+Df0u9Qq6vT5T+ZUUPMyef7+dnv31sCIQDFULS7CnSZ8mOB0d79hIq08w7vz7p6cPzgBm4W9372GQ==",
+    "signer": "MIICazCCAhKgAwIBAgIUc4tth5CUwuAdc5APcKkXb9O/DTUwCgYIKoZIzj0EAwIwQDELMAkGA1UEBhMCWloxGjAYBgNVBAoMEUNEWCBrbm93biBhbnN3ZXJzMRUwEwYDVQQDDAxJbnRlcm1lZGlhdGUwHhcNMjQwMTAxMDAwMDAwWhcNMjYwMTAxMDAwMDAwWjBhMQswCQYDVQQGEwJaWjEaMBgGA1UECgwRQ0RYIGtub3duIGFuc3dlcnMxDzANBgNVBAMMBlNpZ25lcjElMCMGCSqGSIb3DQEJARYWbm9ib2R5QGV4YW1wbGUuaW52YWxpZDBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABBTCTCHc47PPU+1a9+VyF/s6zjGzAfhHcfzKBnwqujMP30NKIosOCnun7uWRvIaNYHMH4dsKPADUoRAV5nz2r4ujgcgwgcUwCQYDVR0TBAIwADAOBgNVHQ8BAf8EBAMCBsAwEwYDVR0lBAwwCgYIKwYBBQUHAwQwHQYDVR0OBBYEFCEPMtYBznO/AdoprT+3nwaSz+mfMB8GA1UdIwQYMBaAFFcPYczBIxXHuWXUdAxCjZXCmz6NMCEGA1UdEQQaMBiBFm5vYm9keUBleGFtcGxlLmludmFsaWQwMAYIKwYBBQUHAQEEJDAiMCAGCCsGAQUFBzABhhRodHRwOi8vb2NzcC5pbnZhbGlkLzAKBggqhkjOPQQDAgNHADBEAiByyvFhL8BaCmyFWiU5If6JbnFE8WVbhGxaRak8Gwe6xAIgXDVsdgr23X2xL4taLYXOyAwUEHIehCdWvbYaIHtwq+A=",
+    "issuedBySigner": "MIIBsTCCAVagAwIBAgIUVgqO60KxpQsOLByT/b2elo03BoAwCgYIKoZIzj0EAwIwYTELMAkGA1UEBhMCWloxGjAYBgNVBAoMEUNEWCBrbm93biBhbnN3ZXJzMQ8wDQYDVQQDDAZTaWduZXIxJTAjBgkqhkiG9w0BCQEWFm5vYm9keUBleGFtcGxlLmludmFsaWQwHhcNMjQwMTAxMDAwMDAwWhcNMjYwMTAxMDAwMDAwWjAdMRswGQYDVQQDDBJJc3N1ZWQgYnkgYSBzaWduZXIwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQadqCosnS0YhwcLbmKn2wPquVjarIyq+VMvd3fLHOrMa9nMhwwZL5vHHm3+T9VfMWIuJfeupw+YfvKRmCWjLjfozAwLjALBgNVHQ8EBAMCB4AwHwYDVR0jBBgwFoAUIQ8y1gHOc78B2imtP7efBpLP6Z8wCgYIKoZIzj0EAwIDSQAwRgIhAP2fucMOR7wnhQqr1gGRZ/2KwdTSuVpVJSLFagyNqb4QAiEA+tEf4YIO7jhI6S6UK/D8BS3qUx6Xa2s56GfvFttL3b4=",
+    "signerBelowLimit": "MIIBdjCCAR2gAwIBAgIULtKzcLYapI7x2wY/Y3HVkOf0WaQwCgYIKoZIzj0EAwIwJDEiMCAGA1UEAwwZQXV0aG9yaXR5IGJlbG93IHRoZSBsaW1pdDAeFw0yNDAxMDEwMDAwMDBaFw0yNjAxMDEwMDAwMDBaMCExHzAdBgNVBAMMFlNpZ25lciBiZWxvdyB0aGUgbGltaXQwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQFJm1vxgyQaiI7FBgBL7T4SnqWl0VEp5QBnHOubguRo3CdE8K9A3vIeW6IHHqbfH3sLehd18EW96p48+L8R4LOozAwLjALBgNVHQ8EBAMCB4AwHwYDVR0jBBgwFoAUvRNCLM/l5MRqecCbVdte4fPJZ44wCgYIKoZIzj0EAwIDRwAwRAIgedFolkWannuuL6Q31ygrzCNlu7nxcECWBn3/2fWH6WICIB71Mj72MLgD0lvOciM1RE0alEuFbRo7ROF8fH4T824h",
+    "selfSigned": "MIIBVDCB+qADAgECAhQZUduXLVEhtCbuPP7uQ94aUahURjAKBggqhkjOPQQDAjAQMQ4wDAYDVQQDDAVBbG9uZTAeFw0yNDAxMDEwMDAwMDBaFw0yNjAxMDEwMDAwMDBaMBAxDjAMBgNVBAMMBUFsb25lMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEcejuE9d10VOfv85vxDWvUMPyE6pVXi8V6Q15b8Ob+J7HGn2IvCst5Xve2oPbwzceXtDs+XivZdHhXU/Ll/Fw0aMyMDAwHQYDVR0OBBYEFLxcL6HbIy8NuDYXuAgJPZEoTHcRMA8GA1UdEwEB/wQFMAMBAf8wCgYIKoZIzj0EAwIDSQAwRgIhAOkqDqfW/TfHJmgHmrBhIvl8GgmsTtd4pirKNgi5LCfdAiEA5V+noRKflNAYTvqibs41W56Ob6WLe0hRnOsYLO5qOC4=",
+    "laterSigner": "MIIB6DCCAY+gAwIBAgIUWrb4DduL1u54BxRqRjp2WvM5u6YwCgYIKoZIzj0EAwIwgZIxCzAJBgNVBAYTAlpaMUEwPwYDVQQKDDhDRFgga25vd24gYW5zd2VyczogbmV2ZXIgdHJ1c3Qgb3V0c2lkZSBvZiB0aGUgdGVzdCBzdWl0ZTExMC8GA1UECwwoQ2VydGlmaWNhdGVzIHRoYXQgd2VyZSBtYWRlIHdpdGggT3BlblNTTDENMAsGA1UEAwwEUm9vdDAiGA8yMDUxMDEwMTAwMDAwMFoYDzIwNTMwMTAxMDAwMDAwWjAgMR4wHAYDVQQDDBVTaWduZXIgb2YgbGF0ZXIgeWVhcnMwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAQFmWPr5dz+YaT2T4S2VoR/I8yVnXSUwfIfJubf26jtnW9sOuztcg8HFewnMwZiZRDkz0/y/HR0vWM/siVdt8SzozAwLjALBgNVHQ8EBAMCB4AwHwYDVR0jBBgwFoAUYpYA3fPS3UIKGAQPYleBvGbLyeowCgYIKoZIzj0EAwIDRwAwRAIgVqmEWNeNci/r9imJwXgrqUm+kjgz82AkJ9LEComFCtkCIDSnnaLrSgSsk9in0PXv0LaW6e/qveoNBfMJCGU6q8AQ",
+    "signedByAnother": "MIIBqTCCAU+gAwIBAgIUenDjwCavV2LKm/GfiCRexKxdC84wCgYIKoZIzj0EAwIwQDELMAkGA1UEBhMCWloxGjAYBgNVBAoMEUNEWCBrbm93biBhbnN3ZXJzMRUwEwYDVQQDDAxJbnRlcm1lZGlhdGUwHhcNMjQwMTAxMDAwMDAwWhcNMjYwMTAxMDAwMDAwWjA3MTUwMwYDVQQDDCxTaWduZWQgYnkgYW5vdGhlciBhdXRob3JpdHkgb2YgdGhlIHNhbWUgbmFtZTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABEM4z7jw9NohUO3tSF9vUnUxlEi8mzoeKShLOhDCPShp0d5hS/r+imR8+sdtWJTMakF29GEdMMNDQOfinB3P3IqjMDAuMAsGA1UdDwQEAwIHgDAfBgNVHSMEGDAWgBRXD2HMwSMVx7ll1HQMQo2Vwps+jTAKBggqhkjOPQQDAgNIADBFAiEAk8yMZ/m4vJoBZccweOMi5WFk0Qly5N1QTS/D9zPsuDoCIAcKU2dTHObBLVXB0R/Yj7sjn6YygdPb6Id3lTGjLKxp",
+    "intermediateWithNewKey": "MIIB5zCCAY2gAwIBAgIUQekXk7LeJiiKP0Cimrrc7mGIVN0wCgYIKoZIzj0EAwIwQDELMAkGA1UEBhMCWloxGjAYBgNVBAoMEUNEWCBrbm93biBhbnN3ZXJzMRUwEwYDVQQDDAxJbnRlcm1lZGlhdGUwIBcNMjMwMTAxMDAwMDAwWhgPMjA1MDEyMzEyMzU5NTlaMEAxCzAJBgNVBAYTAlpaMRowGAYDVQQKDBFDRFgga25vd24gYW5zd2VyczEVMBMGA1UEAwwMSW50ZXJtZWRpYXRlMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAED5GmBVQHhEr5ec3Uw5nZe0DzdBfdoz3hbkNuQgFY+TWLDi5bMFGHWWKxN5G2Q9Y43ugJmiDCxLEGI4KfyiVVZ6NjMGEwDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAgQwHQYDVR0OBBYEFFdbUa/8/ilqTntVEtCnVJcO/O63MB8GA1UdIwQYMBaAFFcPYczBIxXHuWXUdAxCjZXCmz6NMAoGCCqGSM49BAMCA0gAMEUCIQDZK95knpsnBzJimKM9BdoqpNMHhumxe+bgAdv50H1mzwIgCx8DedIKjGEvAr8LAhT69DfPiV1IKeyL8JLOJNsa75c=",
+    "signerUnderNewKey": "MIIBojCCAUigAwIBAgIUTPOM6GH8ygUJ0EdodeNPEif2s2UwCgYIKoZIzj0EAwIwQDELMAkGA1UEBhMCWloxGjAYBgNVBAoMEUNEWCBrbm93biBhbnN3ZXJzMRUwEwYDVQQDDAxJbnRlcm1lZGlhdGUwHhcNMjQwMTAxMDAwMDAwWhcNMjYwMTAxMDAwMDAwWjAwMS4wLAYDVQQDDCVTaWduZXIgb2YgYW4gYXV0aG9yaXR5IHdpdGggYSBuZXcga2V5MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEI+ECCJ6cBLRIiHp2UySnRiv8ZR7xnwKogq4MLrGhO3vgzAvV/fBbM/9y5ac8n97zqfAHNoLWh0u16UXNVjDGuaMwMC4wCwYDVR0PBAQDAgeAMB8GA1UdIwQYMBaAFFdbUa/8/ilqTntVEtCnVJcO/O63MAoGCCqGSM49BAMCA0gAMEUCIF6MzdLhpKxTgexhA/ysAOj7Gzh38m9HN9byOp5RscGIAiEAvKUvluAzy9IkXGAG5Yrhy+3nI2WgKPXnb6sKfysaCXU=",
+    "signerUnderSelfSigned": "MIIBeDCCAR2gAwIBAgIUE8cFSQeNRznts5NoByQBOc/0nT4wCgYIKoZIzj0EAwIwEDEOMAwGA1UEAwwFQWxvbmUwHhcNMjQwMTAxMDAwMDAwWhcNMjYwMTAxMDAwMDAwWjA1MTMwMQYDVQQDDCpTaWduZXIgb2YgYW4gYXV0aG9yaXR5IHdpdGhvdXQgYSBrZXkgdXNhZ2UwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAT7pjvl+jAb2f6fk8O2Mixug/GFiRLPMcnJy8Ut5lGPttVISV05gDtr1i/louBxK2lc5d934ZBSQ/+egliWdskaozAwLjALBgNVHQ8EBAMCB4AwHwYDVR0jBBgwFoAUvFwvodsjLw24Nhe4CAk9kShMdxEwCgYIKoZIzj0EAwIDSQAwRgIhAPSx6t8+BKl4GQJZiImacsXUAWV1K6pL4wCIPGw7iZ87AiEA8lS3HfDn4uxD8zhqNWGb4ccsQQ37NfEsFT2cWJhtbfE=",
+    "signerWithCriticalExtension": "MIIB0jCCAXigAwIBAgIUaF3Gj+aL79iM7DZLCCoH+TnqNkowCgYIKoZIzj0EAwIwQDELMAkGA1UEBhMCWloxGjAYBgNVBAoMEUNEWCBrbm93biBhbnN3ZXJzMRUwEwYDVQQDDAxJbnRlcm1lZGlhdGUwHhcNMjQwMTAxMDAwMDAwWhcNMjYwMTAxMDAwMDAwWjA0MTIwMAYDVQQDDClTaWduZXIgd2l0aCBhbiB1bmtub3duIGNyaXRpY2FsIGV4dGVuc2lvbjBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABOGJEn6VVIA77FjYNji44CtEM8B6MPHD5JQKaBbnF/lBSfUaKxuC8hpADNfV1mqAZJ79W5lid57kD9yJzo1PbFujXDBaMAsGA1UdDwQEAwIHgDAfBgNVHSMEGDAWgBRXD2HMwSMVx7ll1HQMQo2Vwps+jTAWBgNVHSUBAf8EDDAKBggrBgEFBQcDBDASBgkrBgEEAYH9WQEBAf8EAgUAMAoGCCqGSM49BAMCA0gAMEUCIQDiS7d3KOTpPsgFurbJD3j/xlpt+zEtL4UVb666EVoyOgIgJ1m/Cht0Fz1//Mp6uiTZvw943svmdBsn7jT6cKj6dHY=",
+    "noAuthority": "MIICKzCCAdGgAwIBAgIUD0V+ALLs/jV1wRBA4K0YJx3vxhIwCgYIKoZIzj0EAwIwgZIxCzAJBgNVBAYTAlpaMUEwPwYDVQQKDDhDRFgga25vd24gYW5zd2VyczogbmV2ZXIgdHJ1c3Qgb3V0c2lkZSBvZiB0aGUgdGVzdCBzdWl0ZTExMC8GA1UECwwoQ2VydGlmaWNhdGVzIHRoYXQgd2VyZSBtYWRlIHdpdGggT3BlblNTTDENMAsGA1UEAwwEUm9vdDAgFw0yMTAxMDEwMDAwMDBaGA8yMDUwMTIzMTIzNTk1OVowNDEyMDAGA1UEAwwpTm8gYXV0aG9yaXR5LCB3aXRoIGEga2V5IGZvciBjZXJ0aWZpY2F0ZXMwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAARnur+INt1hrbKD+DZ5z4k0FpY4C0QOkqXTYfT8OA9KUuhRPnhGMDHujO17SrBFIPgmjbiEK5sAEeRvuGI3wrImo2AwXjAMBgNVHRMBAf8EAjAAMA4GA1UdDwEB/wQEAwICBDAdBgNVHQ4EFgQUrMJxJPw/N2xrs/rLP1FNQ9jRppQwHwYDVR0jBBgwFoAUYpYA3fPS3UIKGAQPYleBvGbLyeowCgYIKoZIzj0EAwIDSAAwRQIgfeHto9ThaepAqFGjQHZc2BIgGpGqAPw9IrRuVHyeYM8CIQDleN9zk/bPgv9fLjzieE+DZa8W4OVtH68KRFifVH2Keg==",
+    "issuedByNoAuthority": "MIIBhzCCAS2gAwIBAgIUIOeqkiXckKwHFEsM3ospdjGI25UwCgYIKoZIzj0EAwIwNDEyMDAGA1UEAwwpTm8gYXV0aG9yaXR5LCB3aXRoIGEga2V5IGZvciBjZXJ0aWZpY2F0ZXMwHhcNMjQwMTAxMDAwMDAwWhcNMjYwMTAxMDAwMDAwWjAhMR8wHQYDVQQDDBZJc3N1ZWQgYnkgbm8gYXV0aG9yaXR5MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEytVH+epGQ/4zynDjTSDLmSYVFLbV6kRpCwkcHkCarc4KWDsxFhRmQP++j7U0JeccSnUuZ0uJg9+hq45VYMuE+6MwMC4wCwYDVR0PBAQDAgeAMB8GA1UdIwQYMBaAFKzCcST8Pzdsa7P6yz9RTUPY0aaUMAoGCCqGSM49BAMCA0gAMEUCIQCk/zz+uDkzCrel/YkLfWtvoh05OqglYihoNRP994JyLQIgesnFUFMUcYvMzwcz9LeFGd7qFNMdKSjR5yHrNOUCeKw=",
+    "signerWithStandardCriticalExtensions": "MIICQzCCAemgAwIBAgIUYn85fLR9pQ53tovlkmlV/Pnl9TgwCgYIKoZIzj0EAwIwQDELMAkGA1UEBhMCWloxGjAYBgNVBAoMEUNEWCBrbm93biBhbnN3ZXJzMRUwEwYDVQQDDAxJbnRlcm1lZGlhdGUwHhcNMjQwMTAxMDAwMDAwWhcNMjYwMTAxMDAwMDAwWjA6MTgwNgYDVQQDDC9TaWduZXIgd2l0aCB0aGUgY3JpdGljYWwgZXh0ZW5zaW9ucyBvZiBSRkMgNTI4MDBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABHe0YknzpWGs39jlfAWJSd8sVYRNPB4U97dVfRex77xTTLalUft+f3zXDX/sUFEVbLqlZbvvT+qydyqXCSXvECujgcYwgcMwDgYDVR0PAQH/BAQDAgeAMBYGA1UdJQEB/wQMMAoGCCsGAQUFBwMEMCQGA1UdEQEB/wQaMBiBFm5vYm9keUBleGFtcGxlLmludmFsaWQwGQYDVR0gAQH/BA8wDTALBgkrBgEEAYH9WQIwNwYDVR0fAQH/BC0wKzApoCegJYYjaHR0cDovL2NybC5pbnZhbGlkL2ludGVybWVkaWF0ZS5jcmwwHwYDVR0jBBgwFoAUVw9hzMEjFce5ZdR0DEKNlcKbPo0wCgYIKoZIzj0EAwIDSAAwRQIhAJnQStNv4xxpG6+j5u4VpGf3zzmGCzzA+dpVJCJ4H2yQAiAWQ1kIcIO1H9sziMnhv0v8sPLSITvVziInT21IBJ343A==",
+    "authorityWithPolicies": "MIIClTCCAjqgAwIBAgIUHjw4NUOSQ4MLkmmTzD6N4CNvNY8wCgYIKoZIzj0EAwIwgZIxCzAJBgNVBAYTAlpaMUEwPwYDVQQKDDhDRFgga25vd24gYW5zd2VyczogbmV2ZXIgdHJ1c3Qgb3V0c2lkZSBvZiB0aGUgdGVzdCBzdWl0ZTExMC8GA1UECwwoQ2VydGlmaWNhdGVzIHRoYXQgd2VyZSBtYWRlIHdpdGggT3BlblNTTDENMAsGA1UEAwwEUm9vdDAgFw0yMTAxMDEwMDAwMDBaGA8yMDUwMTIzMTIzNTk1OVowOjE4MDYGA1UEAwwvQXV0aG9yaXR5IHdpdGggY3JpdGljYWwgZXh0ZW5zaW9ucyBmb3IgcG9saWNpZXMwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAAR4J6rti5UVSzXL0OJIUFZ9aza1mhq1G3hViCrJWOrzUs87RQl4eJ7crM+fsVHy/eTTFQaoSDMcb2LGExwCqj1xo4HCMIG/MA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgIEMBYGA1UdIAQPMA0wCwYJKwYBBAGB/VkCMCQGA1UdIQEB/wQaMBgwFgYJKwYBBAGB/VkCBgkrBgEEAYH9WQMwDwYDVR0kAQH/BAUwA4EBATANBgNVHTYBAf8EAwIBATAdBgNVHQ4EFgQUiW0h5IPJe+Kzh1jkrkw6nC/c2scwHwYDVR0jBBgwFoAUYpYA3fPS3UIKGAQPYleBvGbLyeowCgYIKoZIzj0EAwIDSQAwRgIhAL+NaD+mLrxP+Jsnw+o2ywJzc618jKaw55OALXEtb6PLAiEAvMIXu0Sy+NkukKSyDhgiMsJMNzcvRg08MwtYsuyeCp8=",
+    "signerUnderPolicies": "MIIBnTCCAUKgAwIBAgIUMr6+YrwQP/2ArpQpKJyZDZdrLVkwCgYIKoZIzj0EAwIwOjE4MDYGA1UEAwwvQXV0aG9yaXR5IHdpdGggY3JpdGljYWwgZXh0ZW5zaW9ucyBmb3IgcG9saWNpZXMwHhcNMjQwMTAxMDAwMDAwWhcNMjYwMTAxMDAwMDAwWjAwMS4wLAYDVQQDDCVTaWduZXIgb2YgdGhlIGF1dGhvcml0eSB3aXRoIHBvbGljaWVzMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEB+zj1cbyRZ5SSS073Ex6Hoz52EkAaYTiz6aASEI8gycptv2PfNDNdq+vMY8lhnubDQm3xqLS6i/0yTQ/wI/GeqMwMC4wCwYDVR0PBAQDAgeAMB8GA1UdIwQYMBaAFIltIeSDyXvis4dY5K5MOpwv3NrHMAoGCCqGSM49BAMCA0kAMEYCIQDXwa3EB0pRAxQezDH7eG1G47e6k7mLmXygq2xYvV40CwIhAJa+puxIcLbK2PS//Fzc2+jkQpeFZKjljQbIDi+Yf+N4",
+    "authorityForNames": "MIICQzCCAemgAwIBAgIUBfSdVpDB/nDfdRQVB4e4C1P3u3gwCgYIKoZIzj0EAwIwgZIxCzAJBgNVBAYTAlpaMUEwPwYDVQQKDDhDRFgga25vd24gYW5zd2VyczogbmV2ZXIgdHJ1c3Qgb3V0c2lkZSBvZiB0aGUgdGVzdCBzdWl0ZTExMC8GA1UECwwoQ2VydGlmaWNhdGVzIHRoYXQgd2VyZSBtYWRlIHdpdGggT3BlblNTTDENMAsGA1UEAwwEUm9vdDAgFw0yMTAxMDEwMDAwMDBaGA8yMDUwMTIzMTIzNTk1OVowJDEiMCAGA1UEAwwZQXV0aG9yaXR5IGZvciBvbmUgY291bnRyeTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABHX+ZAtF5C0381Svmzjfe05ZvW+KWoMrSGEIWWFvubbLFsdEDR0ceZBL2w/b7pUjmRY1e3RJ/MQVbQ7nE65jTfmjgYcwgYQwDwYDVR0TAQH/BAUwAwEB/zAOBgNVHQ8BAf8EBAMCAgQwIQYDVR0eAQH/BBcwFaATMBGkDzANMQswCQYDVQQGEwJaWjAdBgNVHQ4EFgQU+S5B6+T1X6F6jpEQE1GlaEAj9TIwHwYDVR0jBBgwFoAUYpYA3fPS3UIKGAQPYleBvGbLyeowCgYIKoZIzj0EAwIDSAAwRQIhALrzFyzL3TpGB7MjjdK7B/EgLQ5uvajdYDWENX8uQe8+AiAEAbzy+ApI5IABV1zU58LUwEKo6S/dBqc08sfyAFWzgg==",
+    "signerUnderNames": "MIIBiDCCAS2gAwIBAgIUAXQpHwjO3iE64JegDAO+OWDNCwswCgYIKoZIzj0EAwIwJDEiMCAGA1UEAwwZQXV0aG9yaXR5IGZvciBvbmUgY291bnRyeTAeFw0yNDAxMDEwMDAwMDBaFw0yNjAxMDEwMDAwMDBaMDExCzAJBgNVBAYTAlpaMSIwIAYDVQQDDBlTaWduZXIgb2YgdGhlIG9uZSBjb3VudHJ5MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEvX0jSXnxlx4K5QKTPN4yyEJgzbpsHkKGt/1jT+dGjLQ8qPYgbqa3o/dLtjx1I84zaWnIU8gsL4eeM/SUZvnzS6MwMC4wCwYDVR0PBAQDAgeAMB8GA1UdIwQYMBaAFPkuQevk9V+heo6REBNRpWhAI/UyMAoGCCqGSM49BAMCA0kAMEYCIQCVADGlOntIiLzcYcEpfYdq3gDQhZDjseFHGZx8z3RklgIhAPdW9kYv9eFEGMnfVydoMGXVcQNHmmMcVAOE1RT4b2fv",
+    "signerWithSha384": "MIIBkTCCATagAwIBAgIUe5rntTWVIn7s0S07ZJgcEwz/BxgwCgYIKoZIzj0EAwMwQDELMAkGA1UEBhMCWloxGjAYBgNVBAoMEUNEWCBrbm93biBhbnN3ZXJzMRUwEwYDVQQDDAxJbnRlcm1lZGlhdGUwHhcNMjQwMTAxMDAwMDAwWhcNMjYwMTAxMDAwMDAwWjAeMRwwGgYDVQQDDBNTaWduZWQgd2l0aCBTSEEtMzg0MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEuLQsx+wXQ2Vmr3tAF5r5CnSkZ0co5LbGCyeUnV5PtBxDDmCzG/5Ng5vQHq/lGDRlCmIJrmDNGqHNg1KqsEs4aqMwMC4wCwYDVR0PBAQDAgeAMB8GA1UdIwQYMBaAFFcPYczBIxXHuWXUdAxCjZXCmz6NMAoGCCqGSM49BAMDA0kAMEYCIQDuM5avUA7Kv6uRU9dA8cS2fMVIYSEovkl4eWinEZ6/IAIhAPMF5mykAJM5KIMh942OSYAdG/V6/0tQmUTwEU2NyX8N",
+    "signerOfTwoCenturies": "MIIBajCCARCgAwIBAgIUf/B7rAo+MRNPAcaoxHbtw8Fz/u0wCgYIKoZIzj0EAwIwGzEZMBcGA1UEAwwQT2YgdHdvIGNlbnR1cmllczAeFw05OTAxMDEwMDAwMDBaFw0yNjAxMDEwMDAwMDBaMBsxGTAXBgNVBAMMEE9mIHR3byBjZW50dXJpZXMwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAARBoyu32LyvkuVIT7sGg7QPympULMbGXGeqmXS7EiflwAchE0H71DcZVWn4CaarwEK/lKfVdUTLrJs9PQsK3f/zozIwMDAdBgNVHQ4EFgQUMshElaZpll4mMLqTEe3UdR7+yaYwDwYDVR0TAQH/BAUwAwEB/zAKBggqhkjOPQQDAgNIADBFAiBpxWsGlAeKynC+Zmr9SSwlWP3tTd/5kAwvstHpP0H+SQIhAN6nuZNHgLBbcd+Mj8y02GT9Ex5RlHemlpVOMxsQ6bB6"
+  },
+  "answers": [
+    {
+      "name": "a trusted signer",
+      "certificate": "signer",
+      "others": [],
+      "store": [
+        "signer"
+      ],
+      "time": "2025-01-01T00:00:00Z",
+      "path": "anchored",
+      "state": "valid",
+      "openssl": "OK"
+    },
+    {
+      "name": "a trusted signer, after the end of its validity",
+      "certificate": "signer",
+      "others": [],
+      "store": [
+        "signer"
+      ],
+      "time": "2027-01-01T00:00:00Z",
+      "path": "anchored",
+      "state": "expired",
+      "openssl": "certificate has expired"
+    },
+    {
+      "name": "a trusted signer, before the start of its validity",
+      "certificate": "signer",
+      "others": [],
+      "store": [
+        "signer"
+      ],
+      "time": "2023-01-01T00:00:00Z",
+      "path": "anchored",
+      "state": "invalid",
+      "openssl": "certificate is not yet valid or the system clock is incorrect"
+    },
+    {
+      "name": "a trusted signer with dates after 2050",
+      "certificate": "laterSigner",
+      "others": [],
+      "store": [
+        "laterSigner"
+      ],
+      "time": "2052-01-01T00:00:00Z",
+      "path": "anchored",
+      "state": "valid",
+      "openssl": "OK"
+    },
+    {
+      "name": "a trusted signer with dates after 2050, before the start of its validity",
+      "certificate": "laterSigner",
+      "others": [],
+      "store": [
+        "laterSigner"
+      ],
+      "time": "2025-01-01T00:00:00Z",
+      "path": "anchored",
+      "state": "invalid",
+      "openssl": "certificate is not yet valid or the system clock is incorrect"
+    },
+    {
+      "name": "a path to a trusted root",
+      "certificate": "signer",
+      "others": [
+        "intermediate"
+      ],
+      "store": [
+        "root"
+      ],
+      "time": "2025-01-01T00:00:00Z",
+      "path": "anchored",
+      "state": "unknown",
+      "openssl": "OK"
+    },
+    {
+      "name": "a path to a trusted intermediate",
+      "certificate": "signer",
+      "others": [
+        "root"
+      ],
+      "store": [
+        "intermediate"
+      ],
+      "time": "2025-01-01T00:00:00Z",
+      "path": "anchored",
+      "state": "unknown",
+      "openssl": "OK"
+    },
+    {
+      "name": "a path to a root that is not trusted",
+      "certificate": "signer",
+      "others": [
+        "intermediate",
+        "root"
+      ],
+      "store": [
+        "otherRoot"
+      ],
+      "time": "2025-01-01T00:00:00Z",
+      "path": "untrusted",
+      "state": "untrusted",
+      "openssl": "self-signed certificate in certificate chain"
+    },
+    {
+      "name": "a self-signed certificate",
+      "certificate": "selfSigned",
+      "others": [],
+      "store": [
+        "root"
+      ],
+      "time": "2025-01-01T00:00:00Z",
+      "path": "untrusted",
+      "state": "untrusted",
+      "openssl": "self-signed certificate"
+    },
+    {
+      "name": "a missing intermediate",
+      "certificate": "signer",
+      "others": [],
+      "store": [
+        "root"
+      ],
+      "time": "2025-01-01T00:00:00Z",
+      "path": "unknown",
+      "state": "unknown",
+      "openssl": "unable to get local issuer certificate"
+    },
+    {
+      "name": "an issuer that is a signer",
+      "certificate": "issuedBySigner",
+      "others": [
+        "signer",
+        "intermediate"
+      ],
+      "store": [
+        "root"
+      ],
+      "time": "2025-01-01T00:00:00Z",
+      "path": "untrusted",
+      "state": "untrusted",
+      "openssl": "invalid CA certificate"
+    },
+    {
+      "name": "an issuer that is no authority, with a key for certificates",
+      "certificate": "issuedByNoAuthority",
+      "others": [
+        "noAuthority"
+      ],
+      "store": [
+        "root"
+      ],
+      "time": "2025-01-01T00:00:00Z",
+      "path": "untrusted",
+      "state": "untrusted",
+      "openssl": "invalid CA certificate"
+    },
+    {
+      "name": "an authority beyond the path length",
+      "certificate": "signerBelowLimit",
+      "others": [
+        "belowLimit",
+        "intermediate"
+      ],
+      "store": [
+        "root"
+      ],
+      "time": "2025-01-01T00:00:00Z",
+      "path": "untrusted",
+      "state": "untrusted",
+      "openssl": "path length constraint exceeded"
+    },
+    {
+      "name": "a signature by another authority of the same name",
+      "certificate": "signedByAnother",
+      "others": [
+        "intermediate"
+      ],
+      "store": [
+        "root"
+      ],
+      "time": "2025-01-01T00:00:00Z",
+      "path": "untrusted",
+      "state": "untrusted",
+      "openssl": "certificate signature failure"
+    },
+    {
+      "name": "an authority that has a new key from itself",
+      "certificate": "signerUnderNewKey",
+      "others": [
+        "intermediateWithNewKey",
+        "intermediate"
+      ],
+      "store": [
+        "root"
+      ],
+      "time": "2025-01-01T00:00:00Z",
+      "path": "anchored",
+      "state": "unknown",
+      "openssl": "OK"
+    },
+    {
+      "name": "an authority whose certificate has no key usage",
+      "certificate": "signerUnderSelfSigned",
+      "others": [],
+      "store": [
+        "selfSigned"
+      ],
+      "time": "2025-01-01T00:00:00Z",
+      "path": "anchored",
+      "state": "unknown",
+      "openssl": "OK"
+    },
+    {
+      "name": "a critical extension that no reader knows",
+      "certificate": "signerWithCriticalExtension",
+      "others": [
+        "intermediate"
+      ],
+      "store": [
+        "root"
+      ],
+      "time": "2025-01-01T00:00:00Z",
+      "path": "untrusted",
+      "state": "untrusted",
+      "openssl": "unhandled critical extension"
+    },
+    {
+      "name": "a trusted signer with a date before 2000",
+      "certificate": "signerOfTwoCenturies",
+      "others": [],
+      "store": [
+        "signerOfTwoCenturies"
+      ],
+      "time": "2025-01-01T00:00:00Z",
+      "path": "anchored",
+      "state": "valid",
+      "openssl": "OK"
+    },
+    {
+      "name": "critical extensions of RFC 5280 in the certificate of a signer",
+      "certificate": "signerWithStandardCriticalExtensions",
+      "others": [
+        "intermediate"
+      ],
+      "store": [
+        "root"
+      ],
+      "time": "2025-01-01T00:00:00Z",
+      "path": "unknown",
+      "state": "unknown",
+      "openssl": "OK"
+    },
+    {
+      "name": "critical extensions of RFC 5280 in the certificate of an authority",
+      "certificate": "signerUnderPolicies",
+      "others": [
+        "authorityWithPolicies"
+      ],
+      "store": [
+        "root"
+      ],
+      "time": "2025-01-01T00:00:00Z",
+      "path": "unknown",
+      "state": "unknown",
+      "openssl": "OK"
+    },
+    {
+      "name": "a limit on names that the signer meets",
+      "certificate": "signerUnderNames",
+      "others": [
+        "authorityForNames"
+      ],
+      "store": [
+        "root"
+      ],
+      "time": "2025-01-01T00:00:00Z",
+      "path": "unknown",
+      "state": "unknown",
+      "openssl": "OK"
+    },
+    {
+      "name": "a signature algorithm that the readers do not support",
+      "certificate": "signerWithSha384",
+      "others": [
+        "intermediate"
+      ],
+      "store": [
+        "root"
+      ],
+      "time": "2025-01-01T00:00:00Z",
+      "path": "unknown",
+      "state": "unknown",
+      "openssl": "OK"
+    }
+  ],
+  "unreadable": [
+    {
+      "name": "an octet after the end",
+      "certificate": "signer",
+      "at": 623,
+      "remove": 0,
+      "insert": "00"
+    },
+    {
+      "name": "an octet too few",
+      "certificate": "signer",
+      "at": 622,
+      "remove": 1,
+      "insert": ""
+    },
+    {
+      "name": "a length that is not minimal",
+      "certificate": "signer",
+      "at": 0,
+      "remove": 4,
+      "insert": "308300026b"
+    },
+    {
+      "name": "an indefinite length",
+      "certificate": "signer",
+      "at": 0,
+      "remove": 4,
+      "insert": "3080"
+    },
+    {
+      "name": "another signature algorithm inside than outside",
+      "certificate": "signer",
+      "at": 549,
+      "remove": 1,
+      "insert": "03"
+    },
+    {
+      "name": "a day that does not exist",
+      "certificate": "signer",
+      "at": 117,
+      "remove": 13,
+      "insert": "3234303233303030303030305a"
+    },
+    {
+      "name": "a time without a Z",
+      "certificate": "signer",
+      "at": 117,
+      "remove": 13,
+      "insert": "32343031303130303030303030"
+    },
+    {
+      "name": "a serial number that is not minimal",
+      "certificate": "signer",
+      "at": 15,
+      "remove": 2,
+      "insert": "003e"
+    },
+    {
+      "name": "an extension twice",
+      "certificate": "signer",
+      "at": 347,
+      "remove": 1,
+      "insert": "0f"
+    },
+    {
+      "name": "a boolean that is neither true nor false",
+      "certificate": "signer",
+      "at": 361,
+      "remove": 1,
+      "insert": "01"
+    },
+    {
+      "name": "a point that is not on the curve",
+      "certificate": "signer",
+      "at": 334,
+      "remove": 1,
+      "insert": "8a"
+    },
+    {
+      "name": "a signature with an unused bit",
+      "certificate": "signer",
+      "at": 552,
+      "remove": 71,
+      "insert": "013044022072caf1612fc05a0a6c855a253921fe896e7144f1655b846c5a45a93c1b07bac402205c356c760af6dd7db12f8b5a2d85cec80c1410721e842756bdb61a207b70abe0"
+    },
+    {
+      "name": "an unknown version",
+      "certificate": "signer",
+      "at": 12,
+      "remove": 1,
+      "insert": "03"
+    },
+    {
+      "name": "a path length below 0",
+      "certificate": "intermediate",
+      "at": 412,
+      "remove": 1,
+      "insert": "ff"
+    },
+    {
+      "name": "a key usage with an unused bit that is set",
+      "certificate": "intermediate",
+      "at": 428,
+      "remove": 1,
+      "insert": "07"
+    },
+    {
+      "name": "a public key with an unused bit",
+      "certificate": "root",
+      "at": 404,
+      "remove": 1,
+      "insert": "01"
+    }
+  ]
+}

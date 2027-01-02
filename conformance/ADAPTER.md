@@ -26,13 +26,13 @@ required only where a case genuinely needs them. The **capabilities** that an
 adapter declares decide which cases run (see
 [Capabilities and scoping](#capabilities-and-scoping)). A **level** describes the
 hooks that a group of cases needs, and `adapter.level` in the report is the
-highest level whose shipped hooks your adapter implements.
+highest level that your adapter runs cases of.
 
 | Level | Adds | Status |
 |-------|------|--------|
 | **0 — Vectors** | Pure known-answer vectors: deterministic input → deterministic output. No archive, no clock, no trust store, no network. | **shipped** |
-| 1 — Fixtures + clock | Whole-document archive fixtures. A virtual clock, for cases whose verdict depends on the time of verification. | partial (the clock is planned) |
-| 2 — Trust + resolver injection | Fixtures whose verdict depends on whom the reader trusts. A resolver, for signers whose key has to be fetched. | partial (pinned keys ship; certificates and the resolver are planned) |
+| 1 — Fixtures + clock | Whole-document archive fixtures. A virtual clock, for cases whose verdict depends on the time of verification. | **shipped** |
+| 2 — Trust + resolver injection | Fixtures whose verdict depends on whom the reader trusts. A resolver, for signers whose key has to be fetched. | partial (pinned keys and the certificates of signers ship; the certificates of timestamp services and the resolver are planned) |
 
 See [Level 1 — Document fixtures](#level-1--document-fixtures-container--document-layers)
 and [Level 2 — Trusted keys](#level-2--trusted-keys).
@@ -246,13 +246,14 @@ case-only collisions, and symlink entries. An adapter — or test harness — th
 extracts a fixture to disk attacks its own checkout; never materialize one.
 
 **Level reporting.** Report `adapter.level: 1` once you read fixtures, and `2` once
-your reader also uses the trusted keys below. No shipped case needs the
-`virtual-clock` hook.
+your reader also uses the trusted keys or the trusted certificates below. The
+`virtual-clock` hook is the capability `clock:virtual`, which has its own section
+below.
 
 | Fixture kind | Reads | Outcome | `values` |
 |--------------|-------|---------|----------|
 | `container` | `case.cdx` (archive bytes), `case.json` (`requires?`) | value | `documentDisposition` (a disposition); `findings[]` (`{code, disposition}`) |
-| `document` | `case.cdx` (archive bytes), `case.json` (`requires?`) | value | `documentDisposition` (a disposition); `findings[]` (`{code, disposition}`) — same shape; the container verdict is composed with the part-loader verdict; `signatures[]` (`{id, state}`), where your reader checks signatures (Level 2) |
+| `document` | `case.cdx` (archive bytes), `case.json` (`requires?`, `verificationTime?`) | value | `documentDisposition` (a disposition); `findings[]` (`{code, disposition}`) — same shape; the container verdict is composed with the part-loader verdict; `signatures[]` (`{id, state}`), where your reader checks signatures (Level 2) |
 
 ## Level 2 — Trusted keys
 
@@ -261,8 +262,10 @@ depends on whom the reader trusts (Security Extension §3.8, §3.9), so the suit
 says whom: [`trust/pins.json`](trust/pins.json) lists the trusted identifiers.
 
 1. Before the run, configure your implementation to trust the identifiers in
-   `trustedDids`, and nothing else. One configuration serves every case. A case
-   about a signer that is not trusted uses one that the list leaves out.
+   `trustedDids`, and no others. One configuration serves every case. It also has
+   the certificates [below](#trusted-certificates), if you run cases that need
+   them. A case about a signer that is not trusted uses one that the list leaves
+   out.
 2. Declare `trust:pins`, `ext:security`, `sig:es256`, and `did:key`, `did:jwk` or
    both.
 3. Report the state of each signature as `signatures`, a list of `{id, state}`.
@@ -293,8 +296,33 @@ and never trust these identifiers outside the suite.
   in its `requires`. Without that capability, a run says of frozen and published
   documents only that a reader reports one with no signatures file (State Machine
   §5.4.2, note 1).
-- A signature in these fixtures has no trusted time. Its state never depends on
-  when you run the suite.
+
+### Trusted certificates
+
+A signature can have a certificate instead of a `kid`. Whether the certificate is
+trusted depends on the reader's trust store (Security Extension §3.9), so the suite
+says what is in it: [`trust/stores.json`](trust/stores.json) lists the trusted
+certificates, each as the base64 of its DER encoding.
+
+1. Before the run, configure your implementation to trust the certificates in
+   `signatures`, and no others. Some are not roots, and some are certificates of
+   signers.
+2. Declare `cred:x509`, `trust:stores`, `clock:virtual`, `ext:security` and
+   `sig:es256`.
+3. Report the states as above.
+
+The documents have no proof of revocation, and the certificates name no address
+to get it from. So a signature is `valid` only if the certificate of its signer is
+itself in the list (Security Extension §7.4).
+
+### The time of the check
+
+The state of a signature with a certificate depends on when it is checked. Such a
+case has a `verificationTime` in `case.json`, a UTC time. If you declare
+`clock:virtual`, run your reader as if that were the current time. Two cases can
+have the same document and different times.
+
+A case without a `verificationTime` has the same result whenever you run the suite.
 
 ## Capabilities and scoping
 

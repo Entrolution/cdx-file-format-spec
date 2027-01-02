@@ -2,8 +2,8 @@
 """
 Independent signature oracle for the document fixtures. NON-NORMATIVE testing artifact.
 
-A second implementation of the signature rules of the Security Extension (sections 3.4, 3.7, 3.8,
-3.11, 3.12, 9.5 and 9.7), for ES256 under a `did:key` or `did:jwk`. It shares no code with
+A second implementation of the signature rules of the Security Extension (sections 3.4, 3.7 to 3.12,
+7.4, 9.5 and 9.7), for ES256 under a `did:key`, a `did:jwk` or a certificate. It shares no code with
 scripts/lib/.
 
 Python + standard library only.
@@ -13,6 +13,7 @@ Usage: signature_oracle.py check
 
 import base64
 import calendar
+import collections
 import decimal
 import hashlib
 import json
@@ -20,12 +21,17 @@ import math
 import os
 import re
 import sys
+import time
 import unicodedata
+
+import pki_oracle
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 VECTORS = os.path.join(HERE, "..", "vectors")
 KNOWN_ANSWERS = os.path.join(HERE, "es256-known-answers.json")
 PINS = os.path.join(HERE, "..", "trust", "pins.json")
+STORES = os.path.join(HERE, "..", "trust", "stores.json")
+PKI_KNOWN_ANSWERS = os.path.join(HERE, "pki-known-answers.json")
 
 
 class Refused(Exception):
@@ -429,7 +435,9 @@ def _credential(header):
     if ("kid" in header) == ("x5c" in header or "x5t#S256" in header):
         raise Refused("not exactly one credential path")
     if "kid" not in header:
-        if not header.get("x5c") or "x5t#S256" not in header or "jkt" in header:
+        chain, fingerprint = header.get("x5c"), header.get("x5t#S256")
+        if (not isinstance(chain, list) or not chain or not all(isinstance(c, str) and c for c in chain)
+                or not isinstance(fingerprint, str) or not re.fullmatch("[A-Za-z0-9_-]{43}", fingerprint) or "jkt" in header):
             raise Refused("malformed certificate credential")
         return "x5c"
     if not isinstance(header["kid"], str) or not _KID.fullmatch(header["kid"]):
@@ -450,8 +458,46 @@ def _scope_holds(scope, manifest, projection, file_hash):
         for path, declared in layouts.items())
 
 
-def signature_state(entry, manifest, projection, id_holds, file_hash, trusted):
-    """(state, signer): the state of section 3.8, and the DID that signed, if any did."""
+def _octets(text):
+    """The octets of a base64 text, or None for anything else."""
+    try:
+        raw = base64.b64decode(text, validate=True)
+    except (TypeError, ValueError):
+        return None
+    return raw if base64.b64encode(raw).decode("ascii") == text else None
+
+
+def _certificate(text):
+    """The certificate in an `x5c` or an `ltv.certificates`, or None if this oracle cannot read it."""
+    raw = _octets(text)
+    return None if raw is None else pki_oracle.read_certificate(raw, _on_curve)
+
+
+def _certified_state(entry, header, message, trust):
+    """The state of a signature with a certificate (sections 3.9 and 3.10), from what the document has."""
+    chain = header["x5c"]
+    raw = _octets(chain[0])
+    if raw is None:
+        return "unknown"
+    if b64url(hashlib.sha256(raw).digest()) != header["x5t#S256"]:
+        raise Refused("the fingerprint of another certificate")
+    certificate = _certificate(chain[0])
+    if certificate is None:
+        return "unknown"
+    if " ".join(filter(None, _ALGORITHM_KEY[header["alg"]] or ())) != certificate.key[0]:
+        raise Refused("the key does not fit the algorithm")
+    if header["alg"] != "ES256":
+        return "unknown"
+    if not es256_verifies(*certificate.key[1:], message, b64url_decode(entry["signature"])):
+        raise Refused("the signature does not verify")
+    ltv = entry["ltv"].get("certificates") if isinstance(entry.get("ltv"), dict) else None
+    others = [c for c in map(_certificate, chain[1:] + (ltv if isinstance(ltv, list) else [])) if c is not None]
+    states = pki_oracle.certificate_states(certificate, others, trust.certificates, trust.now, es256_verifies)
+    return sorted(states)[0]
+
+
+def signature_state(entry, manifest, projection, id_holds, file_hash, trust):
+    """(state, signer): the state of section 3.8, and who signed, as an entry of `requiredSigners` names them (section 3.12), or None."""
     try:
         if not isinstance(entry, dict) or not isinstance(entry.get("scope"), dict):
             raise Refused("no scope")
@@ -467,7 +513,10 @@ def signature_state(entry, manifest, projection, id_holds, file_hash, trusted):
         header = parse(b64url_decode(entry["protected"]).decode("utf-8"))
         if not isinstance(header, dict):
             raise Refused("the header is not an object")
-        if _credential(header) != "kid" or header["kid"].startswith("did:web:"):
+        message = f"{entry['protected']}.{jcs(entry['scope'])}".encode("utf-8", "surrogatepass")
+        if _credential(header) == "x5c":
+            return _certified_state(entry, header, message, trust), ("x5tS256", header["x5t#S256"])
+        if header["kid"].startswith("did:web:"):
             return "unknown", None
         did = header["kid"].split("#")[0]
         try:
@@ -478,18 +527,17 @@ def signature_state(entry, manifest, projection, id_holds, file_hash, trusted):
             raise Refused("the key does not fit the algorithm")
         if header["alg"] != "ES256":
             return "unknown", None
-        message = f"{entry['protected']}.{jcs(entry['scope'])}".encode("utf-8", "surrogatepass")
         x, y = (int.from_bytes(b64url_decode(jwk[k]), "big") for k in "xy")
         if not es256_verifies(x, y, message, b64url_decode(entry["signature"])):
             raise Refused("the signature does not verify")
     except (Refused, RecursionError, UnicodeDecodeError):
         return "invalid", None
-    return ("valid" if did in trusted else "untrusted"), did
+    return ("valid" if did in trust.dids else "untrusted"), ("did", did)
 
 
 # --- the document (State Machine section 5.4.2) --------------------------------
 
-def findings(manifest, file, id_holds, file_hash, trusted):
+def findings(manifest, file, id_holds, file_hash, trust):
     """(the defects among the signature rows of section 5.4.2, the id and state of each signature)."""
     locked = manifest.get("state") in ("frozen", "published")
     try:
@@ -499,8 +547,8 @@ def findings(manifest, file, id_holds, file_hash, trusted):
         projection = None
     entries = file.get("signatures") if isinstance(file, dict) else None
     entries = entries if isinstance(entries, list) else []
-    results = [signature_state(e, manifest, projection, id_holds, file_hash, trusted) for e in entries]
-    signers = {did for state, did in results if state == "valid"}
+    results = [signature_state(e, manifest, projection, id_holds, file_hash, trust) for e in entries]
+    signers = {signer for state, signer in results if state == "valid"}
 
     out = set()
     if locked and not signers:
@@ -516,15 +564,32 @@ def findings(manifest, file, id_holds, file_hash, trusted):
             required = required_signers(manifest["signaturePolicy"])
         except Refused:
             required = []  # State Machine section 5.4.2 has a row for a malformed policy.
-        if any(r.get("did") not in signers for r in required):
+        if any(next(iter(r.items())) not in signers for r in required):
             out.add("signer-unsatisfied" if locked else "signer-pending")
     ids = [e.get("id") if isinstance(e, dict) else None for e in entries]
     return out, list(zip(ids, (state for state, _ in results)))
 
 
-def trusted_dids():
+# What a verifier trusts, and the time that it checks at in seconds of Unix time.
+Trust = collections.namedtuple("Trust", "dids certificates now")
+
+
+def unix_time(text):
+    form = "%Y-%m-%dT%H:%M:%SZ"
+    seconds = calendar.timegm(time.strptime(text, form))
+    if time.strftime(form, time.gmtime(seconds)) != text:  # strptime reads 61 seconds
+        raise ValueError(f"not a time: {text}")
+    return seconds
+
+
+def suite_trust(now):
     with open(PINS, encoding="utf-8") as f:
-        return frozenset(json.load(f)["trustedDids"])
+        dids = frozenset(json.load(f)["trustedDids"])
+    with open(STORES, encoding="utf-8") as f:
+        certificates = [_certificate(text) for text in json.load(f)["signatures"]]
+    if None in certificates:
+        raise ValueError(f"stores.json: this oracle cannot read certificate {certificates.index(None)} of `signatures`")
+    return Trust(dids, certificates, now)
 
 
 # --- this oracle against answers it did not compute ----------------------------
@@ -578,7 +643,7 @@ def _state_under(alg, kid, **members):
     """The state of a signature that does not verify, under a header with this algorithm and `kid`."""
     header = {"alg": alg, "b64": False, "crit": ["b64"], "sigT": "2025-01-15T10:00:00Z", "kid": kid, **members}
     entry = {"protected": b64url(jcs(header).encode("utf-8")), "signature": "AA", "scope": {"documentId": "x"}}
-    return signature_state(entry, {"id": "x"}, None, lambda: True, lambda *_: None, frozenset())[0]
+    return signature_state(entry, {"id": "x"}, None, lambda: True, lambda *_: None, Trust(frozenset(), [], 0))[0]
 
 
 def _header_checks():
@@ -593,6 +658,45 @@ def _header_checks():
             ("invalid", "ES384", "did:peer:0", {}), ("invalid", "ES384", p384, jkt),
             ("unknown", "ES384", "did:web:example.com:a#0", jkt), ("invalid", "ES384", "did:web:example.com", {})):
         yield f"{alg} under {kid[:20]}...{kid[-4:]} {members}", _state_under(alg, kid, **members) == want
+
+
+def _no_time(text):
+    try:
+        unix_time(text)
+    except ValueError:
+        return True
+    return False
+
+
+def _gives_up(signer, authority):
+    """Whether the search ends with an error where two authorities issued each other many certificates."""
+    there = [authority._replace(raw=bytes([n]), issuer=b"other") for n in range(20)]
+    back = [authority._replace(raw=bytes([n, n]), issuer=authority.subject, subject=b"other") for n in range(20)]
+    try:
+        pki_oracle.find_paths(signer, there + back, [], es256_verifies)
+    except pki_oracle.TooManyPaths:
+        return True
+    return False
+
+
+def _certificate_checks():
+    with open(PKI_KNOWN_ANSWERS, encoding="utf-8") as f:
+        known = json.load(f)
+    made = {name: _certificate(text) for name, text in known["certificates"].items()}
+    for a in known["answers"]:
+        certificate, others, store = made[a["certificate"]], [made[n] for n in a["others"]], [made[n] for n in a["store"]]
+        valid, failed = pki_oracle.find_paths(certificate, others, store, es256_verifies)
+        yield f"{a['name']}: path", ("anchored" if valid else "untrusted" if failed else "unknown") == a["path"]
+        yield a["name"], pki_oracle.certificate_states(certificate, others, store, unix_time(a["time"]), es256_verifies) == {a["state"]}
+    path = [made["signer"], made["intermediate"]]
+    yield "a path to an authority", pki_oracle.path_holds(path, es256_verifies) is True
+    yield "an authority with a certificate of version 2", pki_oracle.path_holds([path[0], path[1]._replace(version=2)], es256_verifies) is False
+    yield "a time with 61 seconds", _no_time("2025-06-01T00:00:61Z") and unix_time("2025-06-01T00:01:01Z") == 1748736061
+    yield "two authorities with many certificates", _gives_up(made["signer"], made["intermediate"])
+    for u in known["unreadable"]:
+        raw = base64.b64decode(known["certificates"][u["certificate"]])
+        damaged = raw[:u["at"]] + bytes.fromhex(u["insert"]) + raw[u["at"] + u["remove"]:]
+        yield f"a certificate with {u['name']}", pki_oracle.read_certificate(damaged, _on_curve) is None
 
 
 def _checks():
@@ -636,7 +740,7 @@ def _checks():
 
 
 def check():
-    results = list(_checks())
+    results = [*_checks(), *_certificate_checks()]
     failures = [name for name, holds in results if not holds]
     for name in failures:
         print(f"FAIL {name}")

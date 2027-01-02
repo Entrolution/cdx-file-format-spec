@@ -47,7 +47,7 @@ import { documentVerdict, type DocumentVerdict } from './lib/document-verdict.js
 import { deriveContentVocabulary } from './lib/content-classifier.js';
 import { maxDisposition } from './lib/disposition.js';
 import type { LayerVerdict } from './lib/verdict.js';
-import { loadFixtures, loadTrustedDids } from './lib/fixtures.js';
+import { loadFixtures, loadTrustedCertificates, loadTrustedDids } from './lib/fixtures.js';
 import type { AdapterReport, AdapterResult } from './lib/conformance-suite.js';
 
 const sha256Of = (s: string): string => 'sha256:' + crypto.createHash('sha256').update(s, 'utf8').digest('hex');
@@ -89,6 +89,8 @@ function nestDeep(depth: number, leaf: unknown): unknown {
  *     JWS protected header / signing input, JWK thumbprint, multibase key), and
  *     the check of ES256 signatures on a document (signature-verdict.ts).
  *   - `sig:es256`, `did:key`, `did:jwk`, `trust:pins` — what those signatures need.
+ *   - `cred:x509`, `trust:stores`, `clock:virtual` — what a signature with a certificate needs:
+ *     the path to a trusted certificate (cert-path.ts), and its validity at the time of a case.
  *   - `ext:semantic`, `ext:academic`, `ext:forms`, `ext:legal`, `ext:presentation` — what
  *     capabilities.json gives for each. Rendering them is out of this adapter's scope.
  *   - `provenance` — cdx-bmt-1 block-Merkle and RFC 3161 timestamp binding.
@@ -107,7 +109,7 @@ function nestDeep(depth: number, leaf: unknown): unknown {
 const CAPABILITIES = [
   'core', 'container', 'document', 'ext:security', 'provenance',
   'ext:semantic', 'ext:academic', 'ext:forms', 'ext:legal', 'ext:presentation',
-  'sig:es256', 'did:key', 'did:jwk', 'trust:pins',
+  'sig:es256', 'did:key', 'did:jwk', 'trust:pins', 'cred:x509', 'trust:stores', 'clock:virtual',
   'hash:sha-384', 'hash:sha-512', 'hash:sha3-256', 'hash:sha3-512',
   ...(canDecompress(METHOD_ZSTD) ? ['compression:zstd'] : []),
 ];
@@ -300,7 +302,7 @@ function main(): void {
   const suiteRoot = process.argv[2] ?? path.join(__dirname, '..', 'conformance');
   const suite = JSON.parse(fs.readFileSync(path.join(suiteRoot, 'suite.json'), 'utf8'));
   const vectorsDir = path.join(suiteRoot, 'vectors');
-  const support = { ...READER_SUPPORT, trustedDids: loadTrustedDids(suiteRoot) };
+  const support = { ...READER_SUPPORT, trustedDids: loadTrustedDids(suiteRoot), trustedCertificates: loadTrustedCertificates(suiteRoot) };
 
   const results: AdapterResult[] = [];
   for (const file of fs.readdirSync(vectorsDir).filter((f) => f.endsWith('.json') && !f.endsWith('.schema.json')).sort()) {
@@ -339,7 +341,7 @@ function main(): void {
       // part-layer verdict, composed with the container verdict so a container
       // REJECT still blocks a document fixture.
       const verdict: LayerVerdict = c.layer === 'document'
-        ? composeLevel1Verdict(archiveVerdict(archive.findings), documentVerdict(bytes, archive, support, CONTENT_VOCAB))
+        ? composeLevel1Verdict(archiveVerdict(archive.findings), documentVerdict(bytes, archive, { ...support, time: c.time }, CONTENT_VOCAB))
         : archiveVerdict(archive.findings);
       results.push({ kind: c.kind, name: c.name, outcome: 'value', values: verdict as unknown as Record<string, unknown> });
     } catch (err) {

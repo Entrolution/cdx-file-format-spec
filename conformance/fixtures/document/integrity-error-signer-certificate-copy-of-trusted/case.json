@@ -1,0 +1,53 @@
+{
+  "description": "A certificate with the names and the serial number of one in the trust store, and with another key. Its issuer did not sign it.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document",
+    "ext:security",
+    "cred:x509",
+    "trust:stores",
+    "clock:virtual"
+  ],
+  "clause": "Security Extension sections 3.8, 3.9",
+  "verificationTime": "2025-06-01T00:00:00Z",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"sha256:c4e1d4fa08b3157bfcb5732b50c5e216d60251ec944a539a59fb26e3551f0702\",\"state\":\"frozen\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-15T10:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:5d69e5acc01e8b76df35531f9199eda7f594a972eec7d5718071842062fb39cc\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"security\":{\"signatures\":\"security/signatures.json\"},\"extensions\":[{\"id\":\"cdx.security\",\"version\":\"0.1\",\"required\":true}]}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Signed Document\",\"creator\":\"A. Author\"}}"
+      },
+      {
+        "name": "security/signatures.json",
+        "text": "{\"version\":\"0.1\",\"documentId\":\"sha256:c4e1d4fa08b3157bfcb5732b50c5e216d60251ec944a539a59fb26e3551f0702\",\"signatures\":[{\"id\":\"sig-1\",\"protected\":\"eyJhbGciOiJFUzI1NiIsImI2NCI6ZmFsc2UsImNyaXQiOlsiYjY0Il0sIng1YyI6WyJNSUlCc3pDQ0FWcWdBd0lCQWdJQkVUQUtCZ2dxaGtqT1BRUURBakFyTVNrd0p3WURWUVFERENCRFJGZ2dWR1Z6ZENCUGRHaGxjaUJTYjI5ME9pQnVaWFpsY2lCMGNuVnpkREFlRncweU5EQXhNREV3TURBd01EQmFGdzB5TnpBeE1ERXdNREF3TURCYU1DVXhJekFoQmdOVkJBTU1Ha05FV0NCVVpYTjBJRVJoZG1VNklHNWxkbVZ5SUhSeWRYTjBNRmt3RXdZSEtvWkl6ajBDQVFZSUtvWkl6ajBEQVFjRFFnQUVRMEVRVUxpQkNxdnlJV3h3ZHNPTEgrWHFraHp3SFQxb1JmRmJXYVV6M0NlYTU1OEp1Ni9tSnArR293V09xQ0ZTMzZ0eFpZbWtsYUd4MzBuZ3FwZlhYYU4xTUhNd0RBWURWUjBUQVFIL0JBSXdBREFPQmdOVkhROEJBZjhFQkFNQ0I0QXdFd1lEVlIwbEJBd3dDZ1lJS3dZQkJRVUhBeVF3SFFZRFZSME9CQllFRkc1YmxzSkorSVdXejI0MXZJMHltN00rVCsvWE1COEdBMVVkSXdRWU1CYUFGSFBrMXlqVFl4eWlpUUY1eXpKOUQvZWpvdVY0TUFvR0NDcUdTTTQ5QkFNQ0EwY0FNRVFDSUhDWHRvZ3JYbEp3T1FQSE85UnBPWmVuZFFpYVdNakJteVNDL00weWVlelVBaUFkeUFlRldpN0VJSitISlZJYmtrMjFSR2dCc3FrRHBuU2w4THVrUlgwLzB3PT0iLCJNSUlCcURDQ0FVNmdBd0lCQWdJQkFUQUtCZ2dxaGtqT1BRUURBakFyTVNrd0p3WURWUVFERENCRFJGZ2dWR1Z6ZENCUGRHaGxjaUJTYjI5ME9pQnVaWFpsY2lCMGNuVnpkREFlRncweU1EQXhNREV3TURBd01EQmFGdzAwTlRBeE1ERXdNREF3TURCYU1Dc3hLVEFuQmdOVkJBTU1JRU5FV0NCVVpYTjBJRTkwYUdWeUlGSnZiM1E2SUc1bGRtVnlJSFJ5ZFhOME1Ga3dFd1lIS29aSXpqMENBUVlJS29aSXpqMERBUWNEUWdBRTFWSmE4T05DNU41cFE5d2E5QWlFeGlGaWtLMnNXTDBNU3pxbklhcFk3Q0c3S08zZjd3TkJQZ2VZSW1zMlppbHdwZ0J4OWhQaTRHZ2owbEc4SmRqdjBxTmpNR0V3RHdZRFZSMFRBUUgvQkFVd0F3RUIvekFPQmdOVkhROEJBZjhFQkFNQ0FRWXdIUVlEVlIwT0JCWUVGSFBrMXlqVFl4eWlpUUY1eXpKOUQvZWpvdVY0TUI4R0ExVWRJd1FZTUJhQUZIUGsxeWpUWXh5aWlRRjV5eko5RC9lam91VjRNQW9HQ0NxR1NNNDlCQU1DQTBnQU1FVUNJUUMreklHSWdZTDVrVXpIb1F0YlpRMytDa0VRc2ZTWVB5amRGaEZNVXdGTlVRSWdMVi9rV3FudXdCZjkzWk5aWWVEZVZqd3EyTUQxWVdaVThGQ1lvQXVRN0hRPSJdLCJ4NXQjUzI1NiI6ImxxcGhBTVJYWkVXR3BUal92dlB3bEVuczM2WDB6dEVpc2JXY3FqODAwTE0iLCJzaWdUIjoiMjAyNS0wMS0xNVQxMDowMDowMFoifQ\",\"signature\":\"PRNX9SG8ozgXv2tYbedZkT_j02gYrAhA0e2Q0TSgZ8uBbaPFUDhs2IuD_Z2Qz_yGPfxPpNpI3F_dwnLS2ob71g\",\"scope\":{\"documentId\":\"sha256:c4e1d4fa08b3157bfcb5732b50c5e216d60251ec944a539a59fb26e3551f0702\",\"manifest\":{\"cdx\":\"0.1\",\"content\":{\"hash\":\"sha256:5d69e5acc01e8b76df35531f9199eda7f594a972eec7d5718071842062fb39cc\",\"path\":\"content/document.json\"},\"extensions\":[{\"id\":\"cdx.security\",\"required\":true,\"version\":\"0.1\"}],\"state\":\"frozen\"}}}]}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "INTEGRITY-ERROR",
+      "atMost": "REJECT"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-SIGNATURE-NONE-VALID",
+        "atLeast": "INTEGRITY-ERROR",
+        "atMost": "REJECT"
+      }
+    ],
+    "signatures": [
+      {
+        "id": "sig-1",
+        "state": "untrusted"
+      }
+    ]
+  }
+}

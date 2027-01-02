@@ -2,17 +2,20 @@
  * The signatures of one document: the state of each (Security Extension sections 3.7, 3.8 and 9.5),
  * and what they mean for the document (State Machine section 5.4.2).
  *
- * This reader verifies ES256 under a `did:key` or `did:jwk`. It does not evaluate any other credential.
+ * This reader verifies ES256 under a `did:key`, a `did:jwk` or a certificate. It does not evaluate any other credential.
  */
 
 import * as crypto from 'crypto';
 import { CanonicalizationError, isPlainObject, isValidContentHash, jcsOf, nestingExceeded } from './canonicalize.js';
+import { findPaths, type Path } from './cert-path.js';
+import { DerError } from './der.js';
 import { isLocked } from './disposition.js';
-import { JwsEnvelopeError, base64urlDecode, decodeProtectedHeader, jwsSigningInput, validateProtectedHeader } from './jws-envelope.js';
+import { JwsEnvelopeError, base64url, base64urlDecode, decodeProtectedHeader, jwsSigningInput, validateProtectedHeader } from './jws-envelope.js';
 import { KeyResolutionError, jwkThumbprint, keyKind, selfCertifyingKey } from './keyid-resolution.js';
 import { projectManifest, projectSignaturePolicy } from './manifest-projection.js';
 import { evaluateRequiredSigners, type PresentSignerVerdict } from './signature-set.js';
 import { evaluateSignatureState, type SignatureState, type SignatureStateInputs } from './signature-state.js';
+import { certificateOctets, kindOf, readCertificate, type Certificate } from './x509.js';
 
 export const SIGNATURE_CODE = {
   NONE_VALID: 'CDX-E-SIGNATURE-NONE-VALID',
@@ -39,6 +42,10 @@ export interface SignedDocument {
   /** The stored file at an archive path against a declared hash. */
   checkFile(path: string, hash: string): Check;
   trustedDids: ReadonlySet<string>;
+  /** The reader's trust store for signatures (section 3.9), or undefined for a reader that evaluates no certificate. */
+  trustedCertificates: readonly Certificate[] | undefined;
+  /** The time of the verification, in milliseconds of Unix time. */
+  time: number;
 }
 
 export interface SignatureReport {
@@ -70,9 +77,59 @@ const INVALID: SignatureStateInputs = { ...VERIFIED, signatureVerifies: false };
 const UNEVALUATED: SignatureStateInputs = { ...VERIFIED, chainResult: 'unknown' };
 
 /** Whether `signature` is the base64url of an `R || S` signature (section 3.4) of `signingInput`. */
-export function es256Verifies(publicKey: Record<string, string>, signingInput: string, signature: string): boolean {
-  const key = crypto.createPublicKey({ key: publicKey as crypto.JsonWebKey, format: 'jwk' });
+export function es256Verifies(key: crypto.KeyObject, signingInput: string, signature: string): boolean {
   return crypto.verify('sha256', Buffer.from(signingInput, 'utf8'), { key, dsaEncoding: 'ieee-p1363' }, base64urlDecode(signature));
+}
+
+function certificateOf(octets: Buffer): Certificate | undefined {
+  try {
+    return readCertificate(octets);
+  } catch (err) {
+    if (err instanceof DerError) return undefined;
+    throw err;
+  }
+}
+
+/** The certificates that `list` has in base64, without those that this reader cannot read. */
+const readableCertificates = (list: unknown): Certificate[] =>
+  (Array.isArray(list) ? list : []).flatMap((text) => certificateOctets(text) ?? []).flatMap((octets) => certificateOf(octets) ?? []);
+
+/** The validity and the revocation of a path (section 7.4), at the time of the verification. */
+function pathInputs(path: Path, time: number): SignatureStateInputs {
+  const ownAnchor = path.length === 1;
+  const checked = ownAnchor ? path : path.slice(0, -1);
+  return {
+    ...VERIFIED,
+    revocationStatus: ownAnchor ? 'good' : 'unknown',
+    certNotYetValid: checked.some((certificate) => time < certificate.notBefore),
+    certCurrentlyExpired: checked.some((certificate) => time > certificate.notAfter),
+  };
+}
+
+/** The inputs of the state rules for a signature that verifies under `certificate`. `others` came with it, in any order. */
+export function trustInputs(certificate: Certificate, others: readonly Certificate[], store: readonly Certificate[], time: number): SignatureStateInputs {
+  const result = findPaths(certificate, store, others);
+  if (result.chainResult !== 'anchored') return { ...pathInputs([certificate], time), chainResult: result.chainResult };
+  const inputs = result.paths.map((path) => pathInputs(path, time));
+  return inputs.find((of) => evaluateSignatureState(of) === 'valid') ?? inputs[0]; // section 3.9, "Several paths"
+}
+
+/** The inputs of the state rules for a signature with a certificate. `verifies` checks it under a public key. */
+function certificateInputs(entry: Record<string, unknown>, header: Record<string, unknown>, doc: SignedDocument, verifies: (key: crypto.KeyObject) => boolean): SignatureStateInputs {
+  if (doc.trustedCertificates === undefined) return UNEVALUATED;
+  const [first, ...rest] = header.x5c as string[];
+  const octets = certificateOctets(first);
+  if (octets === undefined) return UNEVALUATED;
+  if (base64url(crypto.createHash('sha256').update(octets).digest()) !== header['x5t#S256']) return INVALID;
+  const certificate = certificateOf(octets);
+  const kind = certificate && kindOf(certificate.publicKey);
+  if (certificate === undefined || kind === undefined || ![...KEY_OF_ALGORITHM.values()].includes(kind)) return UNEVALUATED;
+  if (KEY_OF_ALGORITHM.get(header.alg as string) !== kind) return INVALID;
+  if (header.alg !== 'ES256') return UNEVALUATED;
+  if (!verifies(certificate.publicKey)) return INVALID;
+
+  const stapled = isPlainObject(entry.ltv) ? entry.ltv.certificates : undefined;
+  return trustInputs(certificate, [...readableCertificates(rest), ...readableCertificates(stapled)], doc.trustedCertificates, doc.time);
 }
 
 /** Whether a scope attests this document (section 9.5). `projection` is null where none can be computed. */
@@ -102,14 +159,19 @@ function stateInputs(entry: Record<string, unknown>, scope: Record<string, unkno
   if (typeof entry.protected !== 'string' || typeof entry.signature !== 'string') return INVALID;
   const header = decodeProtectedHeader(entry.protected);
   validateProtectedHeader(header);
-  if (typeof header.kid !== 'string' || header.kid.startsWith('did:web:')) return UNEVALUATED;
+  const verifies = (key: crypto.KeyObject): boolean => es256Verifies(key, jwsSigningInput(entry.protected as string, scope), entry.signature as string);
+  if (typeof header.kid !== 'string') {
+    const inputs = certificateInputs(entry, header, doc, verifies);
+    return scopeCheck === 'indeterminate' && evaluateSignatureState(inputs) === 'valid' ? UNEVALUATED : inputs; // State Machine section 5.4.2, note 1
+  }
+  if (header.kid.startsWith('did:web:')) return UNEVALUATED;
 
   const did = header.kid.split('#')[0];
   const jwk = selfCertifyingKey(did);
   if (KEY_OF_ALGORITHM.get(header.alg as string) !== keyKind(jwk)) return INVALID;
   if (header.alg !== 'ES256') return UNEVALUATED;
 
-  if (!es256Verifies(jwk, jwsSigningInput(entry.protected, scope), entry.signature)) return INVALID;
+  if (!verifies(crypto.createPublicKey({ key: jwk as crypto.JsonWebKey, format: 'jwk' }))) return INVALID;
   if (!doc.trustedDids.has(did)) return { ...VERIFIED, chainResult: 'untrusted' };
   return scopeCheck === 'indeterminate' ? UNEVALUATED : VERIFIED; // State Machine section 5.4.2, note 1
 }

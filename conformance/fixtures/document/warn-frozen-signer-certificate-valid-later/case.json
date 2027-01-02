@@ -1,0 +1,53 @@
+{
+  "description": "The document of `integrity-error-signer-certificate-not-yet-valid`, checked within the validity of the certificate. Its `sigT` is earlier than that, and does not count.",
+  "layer": "document",
+  "requires": [
+    "container",
+    "document",
+    "ext:security",
+    "cred:x509",
+    "trust:stores",
+    "clock:virtual"
+  ],
+  "clause": "Security Extension sections 3.7, 3.8",
+  "verificationTime": "2031-06-01T00:00:00Z",
+  "recipe": {
+    "entries": [
+      {
+        "name": "manifest.json",
+        "text": "{\"cdx\":\"0.1\",\"id\":\"sha256:c4e1d4fa08b3157bfcb5732b50c5e216d60251ec944a539a59fb26e3551f0702\",\"state\":\"frozen\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-15T10:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:5d69e5acc01e8b76df35531f9199eda7f594a972eec7d5718071842062fb39cc\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"security\":{\"signatures\":\"security/signatures.json\"},\"extensions\":[{\"id\":\"cdx.security\",\"version\":\"0.1\",\"required\":true}]}"
+      },
+      {
+        "name": "content/document.json",
+        "text": "{\"version\":\"0.1\",\"blocks\":[]}"
+      },
+      {
+        "name": "metadata/dublin-core.json",
+        "text": "{\"version\":\"1.1\",\"terms\":{\"title\":\"Signed Document\",\"creator\":\"A. Author\"}}"
+      },
+      {
+        "name": "security/signatures.json",
+        "text": "{\"version\":\"0.1\",\"documentId\":\"sha256:c4e1d4fa08b3157bfcb5732b50c5e216d60251ec944a539a59fb26e3551f0702\",\"signatures\":[{\"id\":\"sig-1\",\"protected\":\"eyJhbGciOiJFUzI1NiIsImI2NCI6ZmFsc2UsImNyaXQiOlsiYjY0Il0sIng1YyI6WyJNSUlCdFRDQ0FWdWdBd0lCQWdJQkdqQUtCZ2dxaGtqT1BRUURBakFyTVNrd0p3WURWUVFERENCRFJGZ2dWR1Z6ZENCUGRHaGxjaUJTYjI5ME9pQnVaWFpsY2lCMGNuVnpkREFlRncwek1EQXhNREV3TURBd01EQmFGdzB6TXpBeE1ERXdNREF3TURCYU1DWXhKREFpQmdOVkJBTU1HME5FV0NCVVpYTjBJRVZoY214NU9pQnVaWFpsY2lCMGNuVnpkREJaTUJNR0J5cUdTTTQ5QWdFR0NDcUdTTTQ5QXdFSEEwSUFCS0Fydi9WSW8xM2V1OG45c1JKR080WVE1R01UbVBvbWJhN3hkZTNIb0UvSlNFY1Z3L2VWZDAzZGhMbEYyM0x6YTl0UmdiMFAvSUVrb2g4WGRMM1JyTlNqZFRCek1Bd0dBMVVkRXdFQi93UUNNQUF3RGdZRFZSMFBBUUgvQkFRREFnZUFNQk1HQTFVZEpRUU1NQW9HQ0NzR0FRVUZCd01rTUIwR0ExVWREZ1FXQkJTUmNsNnUyaklSSEcyeXR3TTlYNnJkMkFCRUhqQWZCZ05WSFNNRUdEQVdnQlJ6NU5jbzAyTWNvb2tCZWNzeWZRLzNvNkxsZURBS0JnZ3Foa2pPUFFRREFnTklBREJGQWlBUjRnRDdQbGp1Z1g1TzZveVlKbnljU1QySEJrVVMrOTlKbzZRSW9rcHJVUUloQUlOYW1PL21yenR0a211Vm1Ca05nYk4rc3gzaGE0dndwQSt4Ylo0YStKMlUiXSwieDV0I1MyNTYiOiI4S0lwNUlaMFViTXhXeTRRUWZRRDRTc2lCVUlqSi1lMWpMajJKNWUyZEMwIiwic2lnVCI6IjIwMjUtMDEtMTVUMTA6MDA6MDBaIn0\",\"signature\":\"EX0HiN3OeYHh5IxflesSdYGhXxnwowaGOnXb8JXB181MsOC7c_hH4eC6gg0TzRrNenx9T3ciVy2P76AKsKAghQ\",\"scope\":{\"documentId\":\"sha256:c4e1d4fa08b3157bfcb5732b50c5e216d60251ec944a539a59fb26e3551f0702\",\"manifest\":{\"cdx\":\"0.1\",\"content\":{\"hash\":\"sha256:5d69e5acc01e8b76df35531f9199eda7f594a972eec7d5718071842062fb39cc\",\"path\":\"content/document.json\"},\"extensions\":[{\"id\":\"cdx.security\",\"required\":true,\"version\":\"0.1\"}],\"state\":\"frozen\"}}}]}"
+      }
+    ]
+  },
+  "expect": {
+    "documentDisposition": {
+      "atLeast": "WARNING",
+      "atMost": "WARNING"
+    },
+    "findings": [
+      {
+        "code": "CDX-E-SIGNATURE-POLICY-ABSENT",
+        "atLeast": "WARNING",
+        "atMost": "WARNING"
+      }
+    ],
+    "signatures": [
+      {
+        "id": "sig-1",
+        "state": "valid"
+      }
+    ]
+  }
+}

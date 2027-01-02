@@ -29,7 +29,7 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 2,
-          "description": "The highest adapter level whose shipped hooks the adapter implements (0 = vectors, 1 = fixtures + clock, 2 = trust + resolver injection)."
+          "description": "The highest level that the adapter runs cases of (0 = vectors, 1 = fixtures + clock, 2 = trust + resolver injection)."
         },
         "maxCanonicalizationDepth": {
           "type": "integer",

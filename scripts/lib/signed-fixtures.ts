@@ -5,6 +5,7 @@
  * reader.
  */
 
+import { createHash } from 'crypto';
 import { computeDocumentId, hashBytes, jcsOf } from './canonicalize.js';
 import type { Disposition } from './disposition.js';
 import type { AuthoredCase, AuthoredVerdict } from './fixture-corpus.js';
@@ -14,7 +15,7 @@ import type { SignatureState } from './signature-state.js';
 import { TEST_SIGNERS, derSignature, didJwk, type TestSigner } from './test-keys.js';
 import type { ZipEntryRecipe, ZipRecipe } from './zip-writer.js';
 
-type Json = Record<string, unknown>;
+export type Json = Record<string, unknown>;
 
 const { alice, bob, edith, mallory } = TEST_SIGNERS;
 
@@ -34,11 +35,11 @@ const BLAKE3_DOCUMENT_ID = 'blake3:d9ddec027c4b3fe7a6a60aaa484198451065a7c86d029
 
 const SECURITY_EXTENSION = { id: 'cdx.security', version: '0.1', required: true };
 const NEWER_SECURITY_EXTENSION = { id: 'cdx.security', version: '1.0', required: false };
-const requiring = (...signers: Json[]): Json => ({ signaturePolicy: { requiredSigners: signers } });
-const NO_POLICY: Json = { signaturePolicy: undefined };
+export const requiring = (...signers: Json[]): Json => ({ signaturePolicy: { requiredSigners: signers } });
+export const NO_POLICY: Json = { signaturePolicy: undefined };
 
 /** A frozen document that requires a signature by alice, with `overrides` applied. */
-const frozen = (overrides: Json = {}): Json => ({
+export const frozen = (overrides: Json = {}): Json => ({
   cdx: '0.1',
   id: DOCUMENT_ID,
   state: 'frozen',
@@ -52,8 +53,10 @@ const frozen = (overrides: Json = {}): Json => ({
   ...overrides,
 });
 
-interface Signature {
+export interface Signature {
   signer: TestSigner;
+  /** The `x5c` of the signature, from the signing certificate on. Without it, the signature names its key. */
+  certificates?: readonly Buffer[];
   /** What the signature covers, given a scope with the whole manifest projection. */
   scope?: (scope: Json) => Json;
   /** The protected header, given the usual one. Its members are stored in the order they have here. */
@@ -64,8 +67,8 @@ interface Signature {
   stored?: (entry: Json) => Json;
 }
 
-const withMember = (added: Json) => (value: Json): Json => ({ ...value, ...added });
-const without = (...members: string[]) => (value: Json): Json =>
+export const withMember = (added: Json) => (value: Json): Json => ({ ...value, ...added });
+export const without = (...members: string[]) => (value: Json): Json =>
   Object.fromEntries(Object.entries(value).filter(([member]) => !members.includes(member)));
 const contentOnly = without('manifest');
 const reencoded = (encode: (signature: Buffer) => Buffer) => (entry: Json): Json => ({
@@ -73,14 +76,20 @@ const reencoded = (encode: (signature: Buffer) => Buffer) => (entry: Json): Json
   signature: encode(Buffer.from(entry.signature as string, 'base64url')).toString('base64url'),
 });
 const reversed = (value: Json): Json => Object.fromEntries(Object.entries(value).reverse());
-const altered = reencoded((signature) => Buffer.concat([Buffer.from([signature[0] ^ 1]), signature.subarray(1)]));
+export const altered = reencoded((signature) => Buffer.concat([Buffer.from([signature[0] ^ 1]), signature.subarray(1)]));
+
+/** The `x5t#S256` of a certificate (Security Extension section 3.10). */
+export const fingerprint = (certificate: Buffer): string => createHash('sha256').update(certificate).digest('base64url');
 
 function signatureEntry(signature: Signature, id: string, signedManifest: Json): Json {
-  const { signer, scope = (s) => s, header = (h) => h, headerText = (h) => JSON.stringify(h), stored = (e) => e } = signature;
+  const { signer, certificates, scope = (s) => s, header = (h) => h, headerText = (h) => JSON.stringify(h), stored = (e) => e } = signature;
   const projection = JSON.parse(jcsOf(projectManifest(JSON.stringify(signedManifest)))) as Json;
   const signedScope = scope({ documentId: signedManifest.id, manifest: projection });
+  const credential = certificates === undefined
+    ? { kid: signer.did }
+    : { x5c: certificates.map((c) => c.toString('base64')), 'x5t#S256': fingerprint(certificates[0]) };
   const protectedHeader = Buffer.from(
-    headerText(header({ alg: 'ES256', b64: false, crit: ['b64'], kid: signer.did, sigT: '2025-01-15T10:00:00Z' })) as string,
+    headerText(header({ alg: 'ES256', b64: false, crit: ['b64'], ...credential, sigT: '2025-01-15T10:00:00Z' })) as string,
   ).toString('base64url');
   return stored({
     id,
@@ -93,7 +102,7 @@ function signatureEntry(signature: Signature, id: string, signedManifest: Json):
 const signaturesFile = (entries: Json[], version = '0.1', documentId: unknown = DOCUMENT_ID): string =>
   JSON.stringify({ version, documentId, signatures: entries });
 
-interface SignedArchive {
+export interface SignedArchive {
   /** The manifest that the signatures cover. */
   signed?: Json;
   /** The manifest in the archive, where it is not the one that was signed. */
@@ -142,15 +151,15 @@ const between = (atLeast: Disposition, atMost: Disposition, ...codes: string[]):
 });
 const exactly = (disposition: Disposition, ...codes: string[]): AuthoredVerdict => between(disposition, disposition, ...codes);
 
-const CLEAN = exactly('IGNORE');
+export const CLEAN = exactly('IGNORE');
 /** The specification names no failure, and a reader has something to report about a signature. */
-const CLEAN_OR_WARNING = between('IGNORE', 'WARNING');
+export const CLEAN_OR_WARNING = between('IGNORE', 'WARNING');
 /** An integrity error, which a reader may escalate to a refusal (State Machine section 5.4.1). */
 const integrityError = (...codes: string[]): AuthoredVerdict => between('INTEGRITY-ERROR', 'REJECT', ...codes);
-const NONE_VALID = integrityError('CDX-E-SIGNATURE-NONE-VALID');
-const SIGNER_UNSATISFIED = exactly('REJECT', 'CDX-E-REQUIRED-SIGNER-UNSATISFIED');
+export const NONE_VALID = integrityError('CDX-E-SIGNATURE-NONE-VALID');
+export const SIGNER_UNSATISFIED = exactly('REJECT', 'CDX-E-REQUIRED-SIGNER-UNSATISFIED');
 const SIGNER_PENDING = exactly('WARNING', 'CDX-E-REQUIRED-SIGNER-PENDING');
-const POLICY_ABSENT = exactly('WARNING', 'CDX-E-SIGNATURE-POLICY-ABSENT');
+export const POLICY_ABSENT = exactly('WARNING', 'CDX-E-SIGNATURE-POLICY-ABSENT');
 const PROJECTION_MISSING = exactly('REJECT', 'CDX-E-SIGNATURE-PROJECTION-MISSING');
 
 // --- Cases --------------------------------------------------------------------
@@ -158,7 +167,7 @@ const PROJECTION_MISSING = exactly('REJECT', 'CDX-E-SIGNATURE-PROJECTION-MISSING
 /** What a case needs where any reader has the same result. */
 const ANY_READER = ['container', 'document'];
 /** What a case needs where no signature has to be checked. */
-const READER = [...ANY_READER, 'ext:security'];
+export const READER = [...ANY_READER, 'ext:security'];
 /** What a case needs where a signature by a test signer has to be checked. */
 const VERIFIER = [...READER, 'did:key', 'trust:pins'];
 /** `VERIFIER`, for a key that is named by a `did:jwk` alone. */
@@ -167,13 +176,13 @@ const JWK_VERIFIER = [...READER, 'did:jwk', 'trust:pins'];
 /** The states that a case expects, or undefined where it checks none. A case that a reader refuses checks only the states that it names. */
 function expectedSignatures(archive: SignedArchive, expect: AuthoredVerdict, requires: string[]): AuthoredVerdict['signatures'] {
   const { signatures = DEFAULT_SIGNATURES } = archive;
-  if (!requires.includes('trust:pins') || (archive.states === undefined && expect.documentDisposition.atLeast === 'REJECT')) return undefined;
+  if (!['trust:pins', 'trust:stores'].some((capability) => requires.includes(capability)) || (archive.states === undefined && expect.documentDisposition.atLeast === 'REJECT')) return undefined;
   const usual = expect.findings.some((f) => f.code === 'CDX-E-SIGNATURE-NONE-VALID') ? 'invalid' : 'valid';
   return (archive.states ?? signatures.map(() => usual)).map((state, i) =>
     ({ id: idOf(archive, i), ...(Array.isArray(state) ? { anyOf: state } : { state: state as SignatureState }) }));
 }
 
-const signedCase = (
+export const signedCase = (
   name: string, description: string, clause: string, archive: SignedArchive, expect: AuthoredVerdict, requires = VERIFIER,
 ): AuthoredCase => {
   const signatures = expectedSignatures(archive, expect, requires);

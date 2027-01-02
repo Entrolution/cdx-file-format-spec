@@ -5,10 +5,10 @@
  * executable **production rules**.
  *
  * It is a pure function of the ABSTRACT verdicts a real verifier computes — it
- * runs no PKI itself (no chain building, no trust store, no OCSP). A spec-repo
- * gate cannot run real PKI; what it CAN do is pin, once and unambiguously, how a
- * conformant verifier must combine those verdicts into a state, so two
- * implementations cannot disagree on the outcome given the same observations.
+ * runs no PKI itself (no chain building, no trust store, no OCSP). It pins, once
+ * and unambiguously, how a conformant verifier must combine those verdicts into a
+ * state, so two implementations cannot disagree on the outcome given the same
+ * observations.
  *
  * The inputs are bound to observable facts by the normative *derivation rules*
  * in §3.9 (trust anchoring), §3.11 (keyId resolution), §6 (WebAuthn) and §7.4
