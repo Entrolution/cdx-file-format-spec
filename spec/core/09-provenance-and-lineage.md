@@ -440,7 +440,7 @@ A trusted timestamp authority (TSA) issues a signed token over the document hash
 **Verification.** A verifier:
 
 1. Parses `token` and confirms its `messageImprint.hashedMessage` equals `hash`, and that `hash` equals the record `documentId` (Section 6.2). A token whose imprint commits to any other value does not timestamp this document.
-2. Validates the token's TSA certificate chain to a verifier-configured **TSA trust store** — the same store the signature-timestamp path uses (security extension §3.6), distinct from the signature trust anchors (§3.9) and the `did:web` Web-PKI store (§3.11). An in-document token whose TSA does not validate is **not trusted** — never self-authorizing.
+2. Validates the token's TSA certificate chain to a verifier-configured **TSA trust store** — the same store the signature-timestamp path uses (security extension §3.6), distinct from the signature trust anchors (§3.9) and the `did:web` Web-PKI store (§3.11). An in-document token whose TSA does not validate is **not trusted** — never self-authorizing. The rules for the TSA certificate are those of security extension §3.6.
 3. Takes the trusted reference time **T** to be the token's genTime (Section 6.6).
 
 ### 6.4 Blockchain Anchoring

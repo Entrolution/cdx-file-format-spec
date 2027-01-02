@@ -56,7 +56,7 @@ Summary inventory; every row defers to the cited sections.
 | Lifecycle-state & manifest binding | `frozen`/`published` only | Mandatory projection coverage (Security Extension sections 9.7–9.8) | Downgrade residual — reduced to replay/fresh-attestation/unsigned (section 6 below) |
 | Signature-set completeness | Declared required set only | Signed `signaturePolicy.requiredSigners` (Security Extension section 3.12) | Author-asserted; optional-signer stripping undetected; no order binding (OQ-006) |
 | Signing time | Upper bound only, with a validated timestamp | RFC 3161 over the signature (Security Extension section 3.6) | Backdating within a validity window is undetectable (section 8.5) |
-| Long-term validity | Yes, with timestamp + stapled revocation | LTV (Security Extension section 7.5) | Decays without archive timestamps (roadmap) |
+| Long-term validity | Yes, with timestamp + proof of non-revocation for every certificate below the trust anchor | LTV (Security Extension section 7.5) | Decays without archive timestamps (roadmap) |
 | Lineage / version history | Consistency-checked, proven-false rejected | Backwards resolution; REJECTED on cycles/forged tails (Provenance and Lineage section 3.3) | Child-asserted — descent is not *proved* (section 2.1); unresolvable is unverified, never endorsed |
 | Document existence time | Upper bound, per validated proof | Provenance timestamps (Provenance and Lineage section 6) | Antedating undetectable (section 6.7); standalone blockchain type Experimental (section 6.4) |
 | Confidentiality | Yes, when encrypted | AEAD + key wrapping (Security Extension section 4) | Misuse rules are load-bearing (sections 4.6, 8.7); composition rules (section 4.7) |
@@ -95,10 +95,10 @@ Published sources for the PDF classes (informative): Mladenov, Mainka, Meyer zu 
 
 The conformance gates in this repository pin structure, canonical bytes, and decision rules; they **cannot execute the trust model** of a deployment. A green build does not certify cryptographic verification (Security Extension section 8.5). The obligations a conforming verifier MUST perform, consolidated:
 
-- **Certificate-path validation** to a verifier-configured trust store, with revocation via OCSP/CRL and the trusted-time derivation rules (Security Extension sections 3.9, 7.4).
+- **Certificate-path validation** to a verifier-configured trust store, with the validity and the revocation (OCSP/CRL) of every certificate below the anchor and the trusted-time derivation rules (Security Extension sections 3.9, 7.4).
 - **keyId resolution and pinning** — did:key/did:jwk decoding, the did:web HTTPS resolution with its SSRF/redirect/rebinding defences, `jkt` thumbprint matching, and exact pin comparison (Security Extension section 3.11).
 - **WebAuthn verification** — assertion checks plus the credential pin, signing rpId, and UV policy (Security Extension section 6).
-- **TSA validation** for signature timestamps, and stapled-revocation freshness under trusted time for LTV (Security Extension sections 3.6, 7.5).
+- **TSA validation** for signature timestamps, including the key purpose of the TSA certificate, and stapled-revocation freshness under trusted time for LTV (Security Extension sections 3.6, 7.5).
 - **Required-signer satisfaction** — the path-discriminated identity match over `valid` signatures (Security Extension section 3.12).
 - **Provenance-proof validation** — RFC 3161 token parsing, chain access for anchors, confirmation/finality policy (Provenance and Lineage section 6.7).
 - **Decryption discipline** — AEAD tag before plaintext, nonce uniqueness, KDF parameters, and the sign+encrypt composition rules (Security Extension sections 4.5–4.7, 8.7).
@@ -123,6 +123,8 @@ Where every accepted limitation is normatively disclosed. This index is navigati
 | WebAuthn: no liveness, no phishing resistance, no attestation | Security Extension section 6.4 |
 | Hybrid profile limits under single-algorithm break | Security Extension section 8.2 |
 | LTV decay / missing archive timestamps | Security Extension sections 7.5, 8.5 |
+| A stapled revocation response that is older than the revocation | Security Extension section 8.5 |
+| The stolen key of a revoked OCSP responder | Security Extension section 8.5 |
 | Merkle root unbound; proofs not trusted evidence | Provenance and Lineage section 5.2; DD-020 |
 | Child-asserted lineage; provable descent a non-goal | Provenance and Lineage section 2.1 |
 | Access control advisory without encryption | Security Extension sections 5.2–5.3, 9.9 |

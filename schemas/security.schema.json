@@ -63,7 +63,7 @@
     },
     "ltvData": {
       "type": "object",
-      "description": "Unsigned long-term-validation material for a signature (§7.5): certificates and revocation responses stapled AFTER signing and verified independently against the verifier's trust roots, dated by a validated signature-timestamp. Stripping it only weakens a verdict (fail-closed); forged material fails validation. Archive-timestamp renewal for algorithm aging is a subsequent version.",
+      "description": "Unsigned long-term-validation material for a signature (§7.5): certificates and revocation responses stapled AFTER signing and verified independently against the verifier's trust roots. Its absence never counts as proof that a certificate is good (fail-closed); forged material fails validation. Archive-timestamp renewal for algorithm aging is a subsequent version.",
       "properties": {
         "certificates": {
           "type": "array",
@@ -72,7 +72,7 @@
         },
         "revocationInfo": {
           "type": "object",
-          "description": "Stapled revocation responses, verified independently and dated by the validated timestamp genTime T (§7.5)",
+          "description": "Stapled revocation responses, verified independently (§7.5). Proof that a certificate is good needs a validated timestamp with the time T; proof that it is revoked does not",
           "properties": {
             "ocsp": {
               "type": "array",

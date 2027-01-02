@@ -78,6 +78,7 @@ const ground = (): void => {
     chainResult: 'anchored',
     revocationStatus: 'good',
     signingTimeWithinValidity: true,
+    certNotYetValid: false,
     certCurrentlyExpired: false,
     referenceTimeTrusted: false,
   };
