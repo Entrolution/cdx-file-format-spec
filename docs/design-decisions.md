@@ -363,7 +363,7 @@ This document records key design decisions made during the CDX format specificat
 
 **Consequences**:
 - FROZEN/PUBLISHED validation must check for a precise layout when the document asserts page-precise fidelity
-- Layout content hash must match current content (staleness check)
+- Layout content hash must match current content (staleness check; DD-055 says which hash)
 - State transition to FROZEN may fail if a fidelity-asserting document has no precise layout
 - Layout generation is external tooling responsibility
 - Increases document size for frozen documents (layout data)
@@ -1194,6 +1194,25 @@ This document records key design decisions made during the CDX format specificat
 **`null`**: `"security": null`, and `null` for a member of `security`, count as absent. So does `"lineage": null` (Manifest section 4.13). In the other members and paths that the rule covers, `null` is a value of the wrong type.
 
 **The path of an asset index**: It has one correct spelling (Asset Embedding section 3.1). A comparison after normalization accepted a path that the manifest projection refuses, so a document could load and have no valid signature.
+
+---
+
+## DD-055: The `contentHash` of a Precise Layout Is the Document ID
+
+**Decision**: The `contentHash` of a precise layout is the document ID for which the layout was generated. The layout is stale when that value is missing, is not a hash or is not the `id` in the manifest. A stale layout that a frozen or published document declares is an integrity error, and a reader does not render it. In a draft a stale layout is not reported, and in a review document a reader may warn. The other required fields of a presentation file that Presentation Layers section 13.3 does not name need no check by a reader.
+
+**The problem**: Presentation Layers sections 3.4 and 12.6 called the value the "current content hash". That could be the document ID or the hash of the content file, and the examples used both. The table in State Machine section 5.4.2 had no row for a stale layout.
+
+**Alternatives Considered**:
+1. Compare with the hash of the content file
+2. Report a stale layout as a warning in every state
+3. Treat a layout without a `contentHash` as one that cannot be checked
+4. Compare with the document ID, and report an integrity error once the document is frozen (chosen)
+
+**Rationale**:
+- **The document ID is the identity of the content.** The hash of the content file depends on how that file is written, for example on its white space.
+- **A frozen document promises that its layouts fit its content** (Presentation Layers sections 3.4 and 12.7). A signature over the hash of a layout file shows that the file is the one that was signed, not that it was generated for this content.
+- **A layout without a `contentHash` makes no such statement**, so it gets the same result as one for another document.
 
 ---
 

@@ -154,6 +154,21 @@
     }
   },
   "additionalProperties": false,
+  "$comment": "Presentation Layers section 13.3: the type fixes which array holds the layout.",
+  "allOf": [
+    {
+      "if": { "properties": { "type": { "const": "paginated" } }, "required": ["type"] },
+      "then": { "required": ["pages"], "properties": { "pages": true, "sections": false, "breakpoints": false } }
+    },
+    {
+      "if": { "properties": { "type": { "const": "continuous" } }, "required": ["type"] },
+      "then": { "required": ["sections"], "properties": { "pages": false, "sections": true, "breakpoints": false } }
+    },
+    {
+      "if": { "properties": { "type": { "const": "responsive" } }, "required": ["type"] },
+      "then": { "required": ["breakpoints"], "properties": { "pages": false, "sections": false, "breakpoints": true } }
+    }
+  ],
   "$defs": {
     "page": {
       "type": "object",

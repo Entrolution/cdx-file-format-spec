@@ -199,7 +199,7 @@ Array of presentation layer references. Two entries MUST NOT have the same `type
 | `path` | string | Yes | Relative path within archive |
 | `hash` | string | Yes | Hash of file contents |
 | `default` | boolean | No | Whether this is the default presentation |
-| `contentHash` | string | No | Document content hash when this presentation was generated |
+| `contentHash` | string | No | Document ID for which this presentation was generated (Presentation Layers section 11.2) |
 | `generated` | string | No | ISO 8601 timestamp when this presentation was generated |
 
 Presentation types:
@@ -208,7 +208,7 @@ Presentation types:
 - `"responsive"` - Reflowable layout
 - `"precise"` - Exact coordinates for every element (Presentation Layers section 12)
 
-At most one entry MAY set `default: true` (State Machine section 5.4.2). Any other value of `default` counts as absent. A reader need not check the type of `default`, `contentHash` or `generated`. Presentation Layers section 4.3 says how a reader chooses a presentation. A document MAY declare presentations of several types; presentation is outside the document-hash boundary (Document Hashing section 4.1a), so the choice never affects the document ID.
+At most one entry MAY set `default: true` (State Machine section 5.4.2). Any other value of `default` counts as absent. A reader need not check the type of `default`, or the `contentHash` and `generated` of an entry. Presentation Layers section 4.3 says how a reader chooses a presentation. A document MAY declare presentations of several types; presentation is outside the document-hash boundary (Document Hashing section 4.1a), so the choice never affects the document ID.
 
 ### 4.8 `assets` (Optional)
 

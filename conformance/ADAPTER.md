@@ -200,6 +200,7 @@ Notes that bite:
   it is absent), report the `index` of the first one marked `default:true`, else of
   the first one. The §4.3 step-1 target narrowing (screen SHOULD prefer
   continuous/responsive, print SHOULD prefer precise) is advisory and not tested.
+  The candidates contain no stale layout: leaving those out (§12.6) is not tested.
 
 ## Level 1 — Document fixtures (container + document layers)
 

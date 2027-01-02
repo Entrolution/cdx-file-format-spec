@@ -2591,6 +2591,27 @@ test('a layout file is of the type that the manifest gives it, and has the struc
   assert.deepEqual(configCodes({ presentation: [{ ...layoutEntry('paginated'), path: 'parts/gone.json' }] }), ['CDX-E-PART-MISSING-BOUND']);
 });
 
+test('a precise layout is stale in a frozen or published document unless its `contentHash` is the `id` in the manifest', () => {
+  const STALE = 'CDX-E-PRESENTATION-STALE';
+  const id = sha256Of('this document');
+  const reported = (state: string, type: string, file: Record<string, unknown>): boolean => {
+    const text = JSON.stringify(file);
+    const presentation = [{ type, path: 'parts/layout.dat', hash: sha256Of(text), contentHash: id }];
+    return codesFor([...configDoc({ id, state, presentation }), { name: 'parts/layout.dat', text }]).has(STALE);
+  };
+  const pending = JSON.stringify({ ...LAYOUT_FILES.precise, contentHash: 'pending' });
+  const presentation = [{ type: 'precise', path: 'parts/layout.dat', hash: sha256Of(pending) }];
+  assert.ok(codesFor([...configDoc({ id: 'pending', state: 'frozen', presentation }), { name: 'parts/layout.dat', text: pending }]).has(STALE), '`pending` is not a hash');
+  for (const [state, locked] of [['draft', false], ['review', false], ['frozen', true], ['published', true]] as Array<[string, boolean]>) {
+    for (const contentHash of [undefined, null, 5, [id], '', 'pending', id.slice(0, -1), id.toUpperCase(), id.replace('sha256', 'sha3-256'), WRONG_HASH]) {
+      assert.equal(reported(state, 'precise', { ...LAYOUT_FILES.precise, contentHash }), locked, `${state} ${JSON.stringify(contentHash)}`);
+    }
+    assert.equal(reported(state, 'precise', { ...LAYOUT_FILES.precise, contentHash: id }), false, state);
+    assert.equal(reported(state, 'precise', { ...LAYOUT_FILES.precise, pages: [] }), false, 'a file without a page has its own code');
+    assert.equal(reported(state, 'paginated', { ...LAYOUT_FILES.paginated, contentHash: WRONG_HASH }), false, 'a paginated layout has no such rule');
+  }
+});
+
 test('the signatures file is checked as the encryption file when the manifest names it as both', () => {
   const codes = (security: Record<string, string>, support: ReaderSupport): string[] =>
     sorted(codesFor([...configDoc({ security }), { name: 'parts/x.dat', text: '{' }], support));

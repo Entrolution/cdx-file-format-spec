@@ -5,7 +5,8 @@
  * make "which presentation / which breakpoint" reproducible across implementations.
  * The target-narrowing of §4.3 step 1 (screen SHOULD prefer continuous/responsive,
  * print SHOULD prefer precise) is advisory and deliberately not modelled here; only
- * the normative "uses the first…" / "greatest minWidth wins" rules are.
+ * the normative "uses the first…" / "greatest minWidth wins" rules are. The caller
+ * leaves out stale layouts (§12.6).
  *
  * Pure functions over parsed JSON — no filesystem, no module state — so both a gate
  * and the conformance reference adapter can share them.

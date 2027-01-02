@@ -25,7 +25,7 @@
       },
       {
         "name": "presentation/layouts/letter.json",
-        "base64": "eyJ2ZXJzaW9uIjoiMC4xIiwicHJlc2VudGF0aW9uVHlwZSI6InByZWNpc2UiLCJ0YXJnZXRGb3JtYXQiOiL/IiwicGFnZVNpemUiOnsid2lkdGgiOiI4LjVpbiIsImhlaWdodCI6IjExaW4ifSwiY29udGVudEhhc2giOiJzaGEyNTY6NWQ2OWU1YWNjMDFlOGI3NmRmMzU1MzFmOTE5OWVkYTdmNTk0YTk3MmVlYzdkNTcxODA3MTg0MjA2MmZiMzljYyIsImdlbmVyYXRlZEF0IjoiMjAyNS0wMS0xNFQwOTowMDowMFoiLCJwYWdlcyI6W3sibnVtYmVyIjoxLCJlbGVtZW50cyI6W119XX0="
+        "base64": "eyJ2ZXJzaW9uIjoiMC4xIiwicHJlc2VudGF0aW9uVHlwZSI6InByZWNpc2UiLCJ0YXJnZXRGb3JtYXQiOiL/IiwicGFnZVNpemUiOnsid2lkdGgiOiI4LjVpbiIsImhlaWdodCI6IjExaW4ifSwiY29udGVudEhhc2giOiJzaGEyNTY6YzRlMWQ0ZmEwOGIzMTU3YmZjYjU3MzJiNTBjNWUyMTZkNjAyNTFlYzk0NGE1MzlhNTlmYjI2ZTM1NTFmMDcwMiIsImdlbmVyYXRlZEF0IjoiMjAyNS0wMS0xNFQwOTowMDowMFoiLCJwYWdlcyI6W3sibnVtYmVyIjoxLCJlbGVtZW50cyI6W119XX0="
       },
       {
         "name": "security/signatures.json",

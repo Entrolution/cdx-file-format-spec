@@ -96,7 +96,7 @@ const CONTINUOUS = '{"version":"0.1","type":"continuous","defaults":{},"styles":
 const RESPONSIVE = '{"version":"0.1","type":"responsive","defaults":{},"styles":{},"breakpoints":[]}';
 const PRECISE = JSON.stringify({
   version: '0.1', presentationType: 'precise', targetFormat: 'letter', pageSize: { width: '8.5in', height: '11in' },
-  contentHash: hashOf(CONTENT), generatedAt: '2025-01-10T08:00:00Z', pages: [{ number: 1, elements: [] }],
+  contentHash: DOCUMENT_ID, generatedAt: '2025-01-10T08:00:00Z', pages: [{ number: 1, elements: [] }],
 });
 /** A draft that declares `file` as a layout of the given type, with the hash of that file. */
 const layoutFile = (type: string, file: string): Archive => {
@@ -363,6 +363,10 @@ export const MALFORMED_FIXTURES: AuthoredCase[] = [
     }),
   clean('positive-presentation-pages-empty', 'The file of a paginated layout of a draft has an empty `pages`.', 'Presentation Layers section 13.3',
     layoutFile('paginated', changed(PRESENTATION, { pages: [] }))),
+  clean('positive-presentation-stale', 'The `contentHash` of a precise layout of a draft is the ID of another document.', 'Presentation Layers section 12.7; State Machine section 5.4.2', (() => {
+    const { manifest, files } = layoutFile('precise', changed(PRECISE, { contentHash: PARENT }));
+    return { manifest: { ...manifest, id: DOCUMENT_ID }, files };
+  })()),
   malformed('WARNING', 'CDX-E-PRESENTATION-TYPE-MISMATCH')('warn-presentation-type-differs-in-second-entry',
     'The manifest of a draft declares a paginated layout, which is the default, and then a continuous one. The file of the second is a paginated layout.',
     'Presentation Layers section 13.3; State Machine section 5.4.2', {

@@ -25,7 +25,7 @@
       },
       {
         "name": "presentation/layouts/letter.json",
-        "text": "{\"version\":\"0.1\",\"presentationType\":\"precise\",\"targetFormat\":\"letter\",\"pageSize\":{\"width\":\"8.5in\",\"height\":\"11in\"},\"contentHash\":\"sha256:5d69e5acc01e8b76df35531f9199eda7f594a972eec7d5718071842062fb39cc\",\"generatedAt\":\"2025-01-14T09:00:00Z\",\"pages\":[{\"number\":1,\"elements\":[]}]}"
+        "text": "{\"version\":\"0.1\",\"presentationType\":\"precise\",\"targetFormat\":\"letter\",\"pageSize\":{\"width\":\"8.5in\",\"height\":\"11in\"},\"contentHash\":\"sha256:c4e1d4fa08b3157bfcb5732b50c5e216d60251ec944a539a59fb26e3551f0702\",\"generatedAt\":\"2025-01-14T09:00:00Z\",\"pages\":[{\"number\":1,\"elements\":[]}]}"
       },
       {
         "name": "security/signatures.json",

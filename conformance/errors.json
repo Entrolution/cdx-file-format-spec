@@ -1,7 +1,7 @@
 {
   "normative": false,
   "$comment": "NON-NORMATIVE. This vocabulary is a conformance-suite diagnostic aid, not part of the CDX specification. The specification mandates DISPOSITIONS (State Machine section 5.4) and lineage OUTCOMES (Provenance and Lineage section 3.3) \u2014 never error identifiers. A conforming implementation is free to use its own internal errors and map them to these codes in its conformance adapter; it is never required to adopt this vocabulary. A code sharpens a failure report and is never by itself the pass criterion for a MUST \u2014 the normative assertion is the `disposition` each entry records.",
-  "version": "0.30",
+  "version": "0.31",
   "specVersion": "0.1",
   "compatibilityPolicy": {
     "summary": "Codes are append-only and permanently stable once published.",
@@ -694,6 +694,13 @@
       "frozenDisposition": "INTEGRITY-ERROR",
       "dispositionClause": "State Machine section 5.4.2 (A file that an entry of `presentation` in the manifest names and that is not of the entry's `type`).",
       "note": "Independent of CDX-E-PRESENTATION-HASH-MISMATCH: a file that fails both is reported under both. An entry whose `type` the specification does not define is CDX-E-MANIFEST-PRESENTATION-TYPE-UNKNOWN instead."
+    },
+    "CDX-E-PRESENTATION-STALE": {
+      "summary": "A precise layout that a frozen or published document declares has no `contentHash`, or one that is not the document ID.",
+      "clause": "Presentation Layers sections 3.4, 12.6, 12.7; State Machine section 5.4.2",
+      "disposition": "INTEGRITY-ERROR",
+      "dispositionClause": "State Machine section 5.4.2 (A precise layout that the manifest declares and whose file has no `contentHash`, or one that is `pending` or is not the `id` in the manifest).",
+      "note": "Not reported for a draft or review document. The value is compared with the `id` in the manifest, whether or not that `id` matches the content. A file without the structure of a precise layout (Presentation Layers section 13.3) is CDX-E-PRESENTATION-TYPE-MISMATCH."
     },
     "CDX-E-PRESENTATION-UNDECLARED": {
       "summary": "A presentation or precise-layout file is present in the archive but is not declared in `manifest.presentation[]`, so no hash binds it. A `.json` file under `presentation/` that cannot be parsed and that the manifest does not name counts as one.",

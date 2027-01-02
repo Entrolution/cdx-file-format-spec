@@ -190,7 +190,7 @@ const PRESENTATION = presentation([]);
 const LAYOUT_PATH = 'presentation/layouts/letter.json';
 const LAYOUT = JSON.stringify({
   version: '0.1', presentationType: 'precise', targetFormat: 'letter', pageSize: { width: '8.5in', height: '11in' },
-  contentHash: hashOf(CONTENT), generatedAt: '2025-01-14T09:00:00Z', pages: [{ number: 1, elements: [] }],
+  contentHash: DOCUMENT_ID, generatedAt: '2025-01-14T09:00:00Z', pages: [{ number: 1, elements: [] }],
 });
 const FIGURE = '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>';
 const IMAGES = JSON.stringify({
@@ -344,6 +344,18 @@ const declaredContinuous = (file: string, members: Json = {}): SignedArchive => 
   signed: frozen({ ...members, presentation: [{ type: 'continuous', path: 'presentation/continuous.json', hash: hashOf(file) }] }),
   extraParts: [{ name: 'presentation/continuous.json', text: file }],
 });
+const STALE_CLAUSE = 'Presentation Layers sections 3.4, 12.6; State Machine section 5.4.2';
+/** A document that declares a precise layout with these members in its file, and members of its own in the manifest. */
+const declaredPrecise = (layoutMembers: Json, members: Json = {}, entryMembers: Json = {}): SignedArchive => {
+  const text = JSON.stringify({ ...JSON.parse(LAYOUT), ...layoutMembers });
+  return {
+    signed: frozen({ ...members, presentation: [{ type: 'precise', path: LAYOUT_PATH, hash: hashOf(text), ...entryMembers }] }),
+    extraParts: [{ name: LAYOUT_PATH, text }],
+  };
+};
+const STALE: Json = { contentHash: OTHER_DOCUMENT_ID };
+const A4_PATH = 'presentation/layouts/a4.json';
+const STALE_A4 = JSON.stringify({ ...JSON.parse(LAYOUT), ...STALE, targetFormat: 'a4', pageSize: { width: '210mm', height: '297mm' } });
 const TWO_DEFAULTS: Json[] = [
   { ...PAGINATED, default: true }, { type: 'continuous', path: 'presentation/continuous.json', hash: hashOf(CONTINUOUS), default: true },
 ];
@@ -509,6 +521,32 @@ const ESCALATING: DefectCase[] = [
     }, ['CDX-E-PRESENTATION-TYPE-MISMATCH']],
   ['frozen-presentation-sections-missing', 'The file of a continuous layout of a frozen document has no `sections`.',
     LAYOUT_TYPE_CLAUSE, declaredContinuous(CONTINUOUS.replace(',"sections":[]', '')), ['CDX-E-PRESENTATION-TYPE-MISMATCH']],
+  ['frozen-presentation-stale', 'The `contentHash` of a precise layout of a frozen document is the ID of another document. The signature covers the hash of the file.',
+    STALE_CLAUSE, declaredPrecise(STALE), ['CDX-E-PRESENTATION-STALE']],
+  ['published-presentation-stale', 'The `contentHash` of a precise layout of a published document is the ID of another document. The signature covers the hash of the file.',
+    STALE_CLAUSE, declaredPrecise(STALE, PUBLISHED), ['CDX-E-PRESENTATION-STALE']],
+  ['frozen-presentation-stale-content-file-hash', 'The `contentHash` of a precise layout of a frozen document is the hash of the content file, not the document ID.',
+    STALE_CLAUSE, declaredPrecise({ contentHash: hashOf(CONTENT) }), ['CDX-E-PRESENTATION-STALE']],
+  ['frozen-presentation-stale-content-hash-missing', 'A precise layout of a frozen document has no `contentHash`.',
+    STALE_CLAUSE, declaredPrecise({ contentHash: undefined }), ['CDX-E-PRESENTATION-STALE']],
+  ['frozen-presentation-stale-content-hash-pending', 'The `contentHash` of a precise layout of a frozen document is `pending`.',
+    STALE_CLAUSE, declaredPrecise({ contentHash: 'pending' }), ['CDX-E-PRESENTATION-STALE']],
+  ['frozen-presentation-stale-content-hash-mistyped', 'The `contentHash` of a precise layout of a frozen document is the number 5.',
+    STALE_CLAUSE, declaredPrecise({ contentHash: 5 }), ['CDX-E-PRESENTATION-STALE']],
+  ['frozen-presentation-stale-id-pending',
+    'The document ID of a frozen document was set back to `pending` after signing, and the `contentHash` of its precise layout is `pending` too.',
+    'Document Hashing section 7.2; Presentation Layers section 12.6; State Machine section 5.4.2',
+    (({ signed, ...archive }) => ({ ...archive, signed, stored: { ...signed, id: 'pending' } }))(declaredPrecise({ contentHash: 'pending' }, NO_POLICY)),
+    ['CDX-E-DOCUMENT-ID-MISMATCH', 'CDX-E-PRESENTATION-STALE', 'CDX-E-SIGNATURE-NONE-VALID']],
+  ['frozen-presentation-stale-entry-current',
+    'The `contentHash` of a precise layout of a frozen document is the ID of another document. The entry of the layout in the manifest has the right document ID as its `contentHash`.',
+    STALE_CLAUSE, declaredPrecise(STALE, {}, { contentHash: DOCUMENT_ID }), ['CDX-E-PRESENTATION-STALE']],
+  ['frozen-presentation-stale-in-second-entry',
+    'A frozen document declares two precise layouts. The first, which is the default, was generated for this document, and the `contentHash` of the second is the ID of another document.',
+    STALE_CLAUSE, {
+      signed: frozen({ presentation: [{ type: 'precise', path: LAYOUT_PATH, hash: hashOf(LAYOUT), default: true }, { type: 'precise', path: A4_PATH, hash: hashOf(STALE_A4) }] }),
+      extraParts: [{ name: LAYOUT_PATH, text: LAYOUT }, { name: A4_PATH, text: STALE_A4 }],
+    }, ['CDX-E-PRESENTATION-STALE']],
   ['frozen-presentation-undeclared', 'The archive of a frozen document has a layout file that the manifest does not declare.',
     'Presentation Layers sections 12, 12.1; State Machine section 5.4.2',
     { extraParts: [{ name: LAYOUT_PATH, text: LAYOUT }] }, ['CDX-E-PRESENTATION-UNDECLARED']],
@@ -695,6 +733,16 @@ export const SIGNED_FIXTURES: AuthoredCase[] = [
   signedCase('positive-review-signed',
     'A review document with the signature that its signer policy requires.',
     'State Machine section 6.2; Security Extension sections 3.7, 3.12', { signed: REVIEW }, CLEAN),
+  signedCase('positive-frozen-presentation-entry-unchecked',
+    'The entry of a precise layout in the manifest of a frozen document has the ID of another document as its `contentHash`. The `contentHash` in the file is the right document ID.',
+    'Manifest section 4.7; Presentation Layers section 12.6', declaredPrecise({}, {}, STALE), CLEAN_OR_WARNING),
+  signedCase('positive-frozen-presentation-document-id-blake3',
+    'The document ID of a frozen document uses BLAKE3, and a precise layout has that ID as its `contentHash`. A reader without BLAKE3 can still compare the two.',
+    'Document Hashing section 3.2; Presentation Layers section 12.6',
+    { ...declaredPrecise({ contentHash: BLAKE3_DOCUMENT_ID }, { id: BLAKE3_DOCUMENT_ID, hashAlgorithm: 'blake3' }), states: [['valid', 'unknown']] }, CLEAN_OR_WARNING),
+  signedCase('positive-review-presentation-stale',
+    'The `contentHash` of a precise layout of a review document is the ID of another document. A reader may warn about it.',
+    'Presentation Layers sections 12.6, 12.7; State Machine section 5.4.2', declaredPrecise(STALE, { state: 'review' }), CLEAN_OR_WARNING),
   signedCase('positive-frozen-manifest-projection',
     'A frozen document whose manifest declares presentations, assets, extension data files, an access-control policy, extension configuration, a lineage with a null parent and two required signers, with its lists not in canonical order.',
     'Security Extension section 9.7', { signed: RICH, signatures: BOTH, extraParts: RICH_PARTS }, CLEAN),

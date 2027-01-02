@@ -139,8 +139,8 @@ Documents officially released for distribution.
 |------|-----|---------|--------------|
 | DRAFT | REVIEW | `submitForReview()` | None |
 | REVIEW | DRAFT | `revertToDraft()` | No signatures; `id` reset to `pending` |
-| REVIEW | FROZEN | `sign()` | Valid signature |
-| FROZEN | PUBLISHED | `publish()` | Re-sign over the published projection (see note) |
+| REVIEW | FROZEN | `sign()` | Valid signature; the requirements of Presentation Layers section 3.4 |
+| FROZEN | PUBLISHED | `publish()` | Re-sign over the published projection (see note); the requirements of Presentation Layers section 3.4 |
 | REVIEW / FROZEN / PUBLISHED | DRAFT (new) | `fork()` | Parent `id` MUST be a computed content hash (not `pending`); creates new document |
 
 > **Note**: `fork()` records the parent's document ID as `lineage.parent`, which MUST be a computed content hash resolvable by `resolve()` (Provenance and Lineage, section 3). A document whose `id` is still `pending` — every `draft`, and any `review` document reverted by `revertToDraft()` before its next `draft → review` transition — therefore MUST NOT be forked; compute its ID first (via `draft → review`, section 4.2). This is why the DRAFT state (section 3.2) does not list `fork()` among its permitted operations while REVIEW, FROZEN, and PUBLISHED do. A `frozen` or `published` document whose `id` is still `pending` (section 5.4.2) MUST NOT be forked either; its content can be reused only in a new document that names no parent.
@@ -196,9 +196,10 @@ Becomes:
 
 Actions:
 1. Verify document ID matches current content
-2. Create signature over the scope — the document ID plus the manifest projection, since the target state `frozen` requires manifest coverage (Security Extension section 9.8)
-3. Store signature in security layer
-4. Update state to "frozen"
+2. Check the requirements of Presentation Layers section 3.4
+3. Create signature over the scope — the document ID plus the manifest projection, since the target state `frozen` requires manifest coverage (Security Extension section 9.8)
+4. Store signature in security layer
+5. Update state to "frozen"
 
 ### 4.4 Fork
 
@@ -268,7 +269,7 @@ When loading a frozen/published document:
 
 ### 5.4 Failure Dispositions
 
-Validation can fail in many ways. This section defines, normatively and in one place, what a conformant reader does for each failure class, keyed by document state. It is the canonical reconciliation of the per-class rules stated throughout the specification (Container Format sections 3.1, 3.5, 4.2, 5.3, 6.1, 9.1 and 9.3, Manifest sections 4.2, 4.7 to 4.13, 4.15 and 4.17, Content Blocks sections 2.2, 5, 5.1, 7.1 and 8.1, Document Hashing sections 4.3.1, 4.3.2, 6.3 and 7.2, Anchors and References sections 3, 7.2 and 7.3, Presentation Layers sections 13.3 and 13.4, Asset Embedding sections 3.1, 3.2, 4.3, 8 and 11.1, Provenance and Lineage sections 3.3 and 6.7, and the Security Extension sections 3.4, 3.7, 3.12, 9.4, 9.7, 9.8 and 9.9); where a referenced section describes the *mechanism* of a check it remains authoritative for that mechanism, while the *disposition* — what the reader does when the check fails — is defined here.
+Validation can fail in many ways. This section defines, normatively and in one place, what a conformant reader does for each failure class, keyed by document state. It is the canonical reconciliation of the per-class rules stated throughout the specification (Container Format sections 3.1, 3.5, 4.2, 5.3, 6.1, 9.1 and 9.3, Manifest sections 4.2, 4.7 to 4.13, 4.15 and 4.17, Content Blocks sections 2.2, 5, 5.1, 7.1 and 8.1, Document Hashing sections 4.3.1, 4.3.2, 6.3 and 7.2, Anchors and References sections 3, 7.2 and 7.3, Presentation Layers sections 12.6, 13.3 and 13.4, Asset Embedding sections 3.1, 3.2, 4.3, 8 and 11.1, Provenance and Lineage sections 3.3 and 6.7, and the Security Extension sections 3.4, 3.7, 3.12, 9.4, 9.7, 9.8 and 9.9); where a referenced section describes the *mechanism* of a check it remains authoritative for that mechanism, while the *disposition* — what the reader does when the check fails — is defined here.
 
 #### 5.4.1 Disposition Vocabulary
 
@@ -311,6 +312,7 @@ A second axis is **integrity-binding**. A defect in material bound to the docume
 | A `signaturePolicy` in the manifest that is not well-formed (Security Extension section 3.12; note 1) | REJECT | REJECT |
 | An entry of `presentation` in the manifest with a string `type` that Manifest section 4.7 does not list | WARNING | INTEGRITY-ERROR |
 | A file that an entry of `presentation` in the manifest names and that is not of the entry's `type`, or that does not have the structure of its type (Presentation Layers section 13.3) | WARNING | INTEGRITY-ERROR |
+| A precise layout that the manifest declares and whose file has no `contentHash`, or one that is `pending` or is not the `id` in the manifest (Presentation Layers section 12.6) | — (a reader MAY warn about a `review` document) | INTEGRITY-ERROR |
 | More than one entry of `presentation` in the manifest with `default: true` (Manifest section 4.7) | WARNING | WARNING |
 | An object in an extension config slot of the manifest with a `hash` that binds nothing: neither the object nor the value of its `hash` is a `{path, hash}` reference (Security Extension section 9.7) | WARNING | WARNING |
 | An unsafe path declared in the manifest. The paths this row governs are `content.path`, each `presentation[].path`, `metadata.dublinCore`, `metadata.jsonld`, `provenance`, `phantoms.clusters`, `collaboration.comments`, `collaboration.changes`, `security.signatures`, `security.encryption`, `security.accessControl.path`, `semantic.bibliography.path`, `semantic.glossary.path`, `academic.numbering.path`, and the `path` of any other `{path, hash}` reference in an extension config slot. Each MUST be one or more `/`-separated segments of ASCII letters, digits, `.`, `_` and `-`, with no segment empty, `.` or `..` | REJECT | REJECT |

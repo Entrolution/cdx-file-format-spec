@@ -10,7 +10,7 @@
     "entries": [
       {
         "name": "manifest.json",
-        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:5d69e5acc01e8b76df35531f9199eda7f594a972eec7d5718071842062fb39cc\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"presentation\":[{\"type\":\"precise\",\"path\":\"presentation/precise.json\",\"hash\":\"sha256:fab4d9b0e41b2d0cf903394c4573f369a15549527be470f63d8898c76a0b15e1\"}]}"
+        "text": "{\"cdx\":\"0.1\",\"id\":\"pending\",\"state\":\"draft\",\"created\":\"2025-01-10T08:00:00Z\",\"modified\":\"2025-01-10T08:00:00Z\",\"content\":{\"path\":\"content/document.json\",\"hash\":\"sha256:5d69e5acc01e8b76df35531f9199eda7f594a972eec7d5718071842062fb39cc\"},\"metadata\":{\"dublinCore\":\"metadata/dublin-core.json\"},\"presentation\":[{\"type\":\"precise\",\"path\":\"presentation/precise.json\",\"hash\":\"sha256:a7a729f92e49cd4983a55bed7571001f973a1fba3885d0bcbddcd4db620fd81a\"}]}"
       },
       {
         "name": "content/document.json",
@@ -22,7 +22,7 @@
       },
       {
         "name": "presentation/precise.json",
-        "text": "{\"version\":\"0.1\",\"presentationType\":\"precise\",\"targetFormat\":\"letter\",\"pageSize\":{\"width\":\"8.5in\",\"height\":\"11in\"},\"contentHash\":\"sha256:5d69e5acc01e8b76df35531f9199eda7f594a972eec7d5718071842062fb39cc\",\"generatedAt\":\"2025-01-10T08:00:00Z\"}"
+        "text": "{\"version\":\"0.1\",\"presentationType\":\"precise\",\"targetFormat\":\"letter\",\"pageSize\":{\"width\":\"8.5in\",\"height\":\"11in\"},\"contentHash\":\"sha256:c4e1d4fa08b3157bfcb5732b50c5e216d60251ec944a539a59fb26e3551f0702\",\"generatedAt\":\"2025-01-10T08:00:00Z\"}"
       }
     ]
   },

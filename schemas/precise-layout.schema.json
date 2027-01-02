@@ -36,7 +36,7 @@
       "additionalProperties": false
     },
     "contentHash": {
-      "description": "Hash of content when layout was generated. Must match current content hash for FROZEN/PUBLISHED.",
+      "description": "Document ID for which the layout was generated. Must be the current document ID for FROZEN/PUBLISHED.",
       "$ref": "https://cdx.dev/schemas/anchor.schema.json#/$defs/contentHash"
     },
     "generatedAt": {
