@@ -1216,6 +1216,139 @@ This document records key design decisions made during the CDX format specificat
 
 ---
 
+## DD-056: The Value of `sigT` Does Not Make a Signature Invalid
+
+**Decision**: A verifier checks that `sigT` is well-formed and compares it with no time to decide the state of a signature (Security Extension sections 3.7 and 3.8). It may warn about a `sigT` that is later than its own clock. This settles the question formerly recorded as OQ-013.
+
+**The problem**: Security Extension section 3.7 required a `sigT` that is "not after the reference time". With a validated timestamp, a later `sigT` therefore made the signature `invalid`. Without one, the reference time was `sigT` itself, so the rule had no effect.
+
+**Alternatives Considered**:
+1. Make a signature `invalid` if `sigT` is later than a validated timestamp
+2. Also make it `invalid` if `sigT` is later than the clock of the verifier
+3. Never decide the state by the value of `sigT` (chosen)
+
+**Rationale**:
+- **`sigT` proves nothing.** The signer states it, and section 3.8 already ignores a `sigT` outside the validity of the certificate.
+- **The clocks of a signer and a timestamp service can differ.** Under alternative 1, a clock that is a few seconds fast makes a good signature `invalid`.
+- **Under alternative 2, the state of a signature with a `did:key` depends on the clock of the verifier.**
+
+---
+
+## DD-057: A Certificate in the Trust Store Is Not Checked for Revocation
+
+**Decision**: A certificate that the verifier has configured as trusted is not checked for revocation, whether it is a root, a signing certificate or the certificate of a timestamp service (Security Extension sections 3.6, 3.9 and 7.4). Stored proof of its revocation has no effect. Its validity period still counts if it is the signing certificate or the certificate of the timestamp service.
+
+**The problem**: The text required every signing certificate and every timestamp certificate to be shown not revoked. The specification does not say how to store such proof for a timestamp certificate (section 7.5), so a timestamp could not count offline.
+
+**Alternatives Considered**:
+1. Check every certificate, and accept that no timestamp counts offline
+2. Add a place for proof about the timestamp certificate
+3. Let the trust store decide (chosen)
+
+**Rationale**:
+- **The trust store is how a verifier says whom it trusts.** To revoke a certificate in it, the verifier removes the certificate. Pinned keys work the same way (section 3.11).
+- **Alternative 2 is part of archive timestamps**, which are left to a later version (section 7.5).
+
+**Consequences**:
+- **A verifier that lists a certificate has to follow news about it.** No document can tell it that the certificate was revoked.
+- **A timestamp certificate below a listed root still needs an online check.**
+
+---
+
+## DD-058: Every Certificate Below the Trust Anchor Counts
+
+**Decision**: The validity period and the revocation status of each certificate of the path below the trust anchor decide the state of a signature (Security Extension section 7.4).
+
+**The problem**: Section 7.4 named only "the certificate". A signature under a revoked or an expired intermediate authority could be `valid`. Without a validated timestamp, no rule covered a certificate that is not yet valid.
+
+**Alternatives Considered**:
+1. Check the signing certificate only
+2. Make a path with an expired or a revoked authority `untrusted`
+3. Apply the same rules to each certificate below the anchor (chosen)
+
+**Rationale**:
+- **Whoever holds the key of a revoked authority can issue certificates in any name.**
+- **An authority and its signers often expire together.** Under alternative 2, such a signature is `untrusted` and not `expired`.
+- **A certificate that is not yet valid is not an expired one.** Nothing makes it good at the time of verification.
+
+---
+
+## DD-059: What Stored Revocation Material Shows
+
+**Decision**: Stored proof that a certificate is revoked makes a signature `revoked` with or without a validated timestamp. Stored proof that a certificate is good needs one. A revocation that is dated after a validated timestamp does not count against the signature (Security Extension sections 7.4 and 7.5). Stored proof that a certificate is good counts only if the certificate of its signer was valid at the time of the timestamp, and if the certificates below the trust anchor in the path of that signer, other than that of an OCSP responder, are shown not revoked too. An OCSP response without `nextUpdate` speaks only for the time of its `thisUpdate`. The answer to an online check has to meet the same conditions at the time of the check.
+
+**The problem**: Without a validated timestamp, section 7.4 treated all stored material as `unknown`, also proof of a revocation. The text did not say what a later revocation means that an online check reports, at what time the certificate of the signer of a response has to be valid, or what a response without `nextUpdate` shows.
+
+**Alternatives Considered**:
+1. Ignore all stored material without a validated timestamp
+2. Count every revocation, whenever it took place
+3. Distinguish proof of a revocation from proof that a certificate is good (chosen)
+
+**Rationale**:
+- **Old proof that a certificate is good says nothing about today.** Proof of a revocation does not become outdated in this way.
+- **A validated timestamp shows that the signature existed before the revocation.** Long-term validation exists to preserve that (section 7.5).
+- **Whoever steals the key of an expired responder can write any date into a response.** The time of the timestamp is the only one that they cannot choose.
+- **An authority can have several certificates.** Whoever steals the key of a revoked one can sign a revocation list that leaves out another revoked certificate.
+- **A service that leaves out `nextUpdate` says that newer information is always available** (RFC 6960 section 4.2.2.1).
+
+**Consequences**:
+- **A later revocation does not replace proof that the certificate was good.** Without such proof for the time of the timestamp, the signature is `unknown`.
+- **After a certificate expired, an online check does not show that it was good at the time of the timestamp.** An authority can take such a certificate off its list (RFC 5280 section 3.3). Without a timestamp, such a check can still lead to `expired`.
+
+---
+
+## DD-060: A Wrong Certificate Path Is `untrusted`, an Unreadable Certificate Is `unknown`
+
+**Decision**: If there is no valid path, a complete one that fails the path check makes a signature `untrusted`. A signing certificate that a verifier cannot read makes it `unknown`. A trust anchor that issued a certificate is held to the limits in its own certificate: whether it may issue certificates, how many authorities may follow it, and for which names (Security Extension section 3.9).
+
+**The problem**: Section 3.9 named the states for a self-signed certificate, an untrusted root and a missing intermediate. It did not name them for a certificate with a wrong signature, for an issuer that is not an authority or for a certificate that cannot be read. RFC 5280 does not check the trust anchor.
+
+**Alternatives Considered**:
+1. Make a signature with a wrong path `invalid`
+2. Make both `unknown`
+3. Distinguish a path that is wrong from one that cannot be judged (chosen)
+
+**Rationale**:
+- **A wrong path says nothing against the signature itself.** The signature verifies under the key of its certificate, and only the trust in that certificate is missing.
+- **A verifier can support a kind of certificate that another one does not.** `unknown` is the state for what a verifier cannot judge, as for a key identifier that cannot be decoded (DD-045).
+- **A verifier can list a signing certificate.** Without a check of the anchor, its holder could issue certificates in any name, and an authority with limits would lose them when a verifier lists it.
+
+---
+
+## DD-061: A Timestamp Certificate Has To Be One for Timestamps Only
+
+**Decision**: A timestamp counts only if the certificate of the timestamp service has timestamping as its only key purpose, marked critical (Security Extension section 3.6). This also holds for a certificate that is itself in the trust store for timestamps.
+
+**The problem**: RFC 3161 section 2.3 requires this purpose, and the Security Extension did not mention it. A verifier that trusts an authority for timestamps could accept a timestamp signed with any certificate of that authority.
+
+**Alternatives Considered**:
+1. Leave the check to the verifier
+2. Require it only for a certificate that is not itself in the trust store
+3. Require it for every timestamp certificate (chosen)
+
+**Rationale**:
+- **Without the check, the holder of an ordinary certificate can backdate a signature.**
+- **One rule is simpler**, and every timestamp service that follows RFC 3161 satisfies it.
+
+---
+
+## DD-062: One Valid Certificate Path Is Enough
+
+**Decision**: If several certificate paths are valid, a signature is `valid` if any of them makes it `valid` (Security Extension section 3.9). If none does, a verifier may report the state that any of them gives.
+
+**The problem**: An authority that renews its certificate has two certificates with one name and one key. Both give a valid path, and one of them can have expired or be revoked. The text did not say which path decides.
+
+**Alternatives Considered**:
+1. Let the least favorable path decide
+2. Let the verifier choose
+3. Let one path that gives `valid` decide (chosen)
+
+**Rationale**:
+- **Under alternative 1, anyone can break a signature.** They add an old certificate to `ltv.certificates`, which no signature covers.
+- **Under alternative 2, one verifier says `valid` and another does not.**
+
+---
+
 ## Open Questions
 
 ### OQ-001: Binary Variant
@@ -1261,14 +1394,6 @@ Should signatures be able to bind *over* other signatures ("notarized after sign
 
 **Status**: Open; disclosed as a residual limitation (security extension §3.12)
 **Considerations**: The required-signer set declares which signers, never in what order; a signature-timestamp bounds when a signature existed but establishes no inter-signature order. A counter-signature scope (covering another signature's bytes) is the classic mechanism, but it breaks the current "independent, unordered set" model and its re-signing ergonomics. Relevant to the legal profile's notarization narrative (security extension §9.6).
-
-### OQ-013: A Signing Time Later Than the Time of Verification
-
-Should a signature whose `sigT` is in the future be `invalid`?
-
-**Status**: Open. The conformance suite has no test for it.
-
-**Considerations**: Security Extension §3.7 requires `sigT` to be "not after the reference time". Without a validated timestamp, the reference time is `sigT` itself (§3.8), so the check cannot fail. Comparing with the verifier's own clock would make the state of a signature with a `kid` depend on that clock. The state of a certificate signature already does (§7.4).
 
 ## Strategic Insights
 

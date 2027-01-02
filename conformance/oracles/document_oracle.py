@@ -3761,7 +3761,8 @@ def _dispositions():
 # Fixtures without a failure in which a reader has, or may have, something to report, for which
 # section 5.4.2 names no disposition.
 REPORTED = {"positive-frozen-document-id-blake3", "positive-frozen-second-signature-not-valid",
-            "positive-frozen-presentation-document-id-blake3", "positive-frozen-presentation-entry-unchecked", "positive-frozen-signature-rule-order", "positive-frozen-signature-states", "positive-frozen-timestamp-unverifiable",
+            "positive-frozen-presentation-document-id-blake3", "positive-frozen-presentation-entry-unchecked", "positive-frozen-signature-rule-order", "positive-frozen-signature-states", "positive-frozen-signing-time-after-timestamp-time",
+            "positive-frozen-signing-time-future", "positive-frozen-signing-time-past", "positive-frozen-timestamp-unverifiable",
             "positive-manifest-unchecked-members",
             "positive-manifest-unchecked-advisory-members",
             "positive-review-presentation-stale",
